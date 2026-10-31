@@ -2,6 +2,7 @@
 	import { reveal } from '$lib/actions/reveal';
 	import { gloss } from '$lib/glossary';
 	import Emulator from '$lib/components/Emulator.svelte';
+	import BootEvidence from '$lib/components/BootEvidence.svelte';
 	import Callout from '$lib/components/Callout.svelte';
 	import Footer from '$lib/components/Footer.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -15,13 +16,13 @@
 
 <Seo
 	title="Try swift-os in your browser"
-	description="Boot swift-os in your browser — qemu-system-aarch64 compiled to WebAssembly, emulating the same AArch64 machine as a local run. No install, no backend."
+	description="Explore a real SwiftOS boot log: memory isolation, signed storage, networking, and native Swift tools. Try the browser demo or run the OS locally."
 />
 
 <main id="main" class="wrap wrap-wide" style="padding-block:var(--sp-8)">
 	<header style="max-width:48rem;margin-bottom:var(--sp-6)" use:reveal>
 		<span class="eyebrow">Try it · in your browser</span>
-		<h1 style="margin-top:1rem">Boot swift-os — no install.</h1>
+		<h1 style="margin-top:1rem">See swift-os come to life.</h1>
 		{#if live}
 			<p class="lead" style="margin-top:1rem">
 				This runs <code>qemu-system-aarch64</code> compiled to <span class="gloss" data-gloss="embedded swift" use:gloss>WebAssembly</span>,
@@ -30,15 +31,15 @@
 			</p>
 		{:else}
 			<p class="lead" style="margin-top:1rem">
-				The in-browser VM runs <code>qemu-system-aarch64</code> compiled to
-				<span class="gloss" data-gloss="embedded swift" use:gloss>WebAssembly</span>, emulating the same
-				<code>-M virt</code> machine as <code>make run</code>. The pinned WASM bundle is not published yet, so
-				this page currently plays a <strong>recording</strong> of that boot and then hands off to a simulated
-				shell. To drive the real thing today, <a href="/quickstart">run it locally</a> — it is three
-				<code>make</code> commands.
+				Explore a real boot capture, from memory isolation to native Swift commands.
+				Below it, an illustrative boot playback and simulated shell let you explore the interface.
+				The live WebAssembly VM is not published yet; to execute commands on the OS,
+				<a href="/quickstart">run it locally</a>.
 			</p>
 		{/if}
 	</header>
+
+	<BootEvidence />
 
 	<div use:reveal>
 		<Emulator />

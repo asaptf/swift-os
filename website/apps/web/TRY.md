@@ -15,6 +15,20 @@ Keyboard input in the **live** VM is real: `xterm-pty` gives a bidirectional
 PTY, so keystrokes go straight to the guest serial console. The demo shell
 (`src/lib/qemu/shell.ts`) is a fixed-command stand-in, not a real OS.
 
+## Boot evidence explorer
+
+The first section imports `docs/assets/boot.log` directly at build time. Four
+selectable milestones show verbatim excerpts with original line numbers; a
+case-insensitive filter also works over the full capture. This is the recorded
+single-CPU session dated August 13, 2026, not current server telemetry. Boot
+self-tests were skipped in that capture; it is not an SMP or inference benchmark.
+The illustrative terminal playback below is separate from this source evidence.
+
+Run `npm run test:evidence` with Node 22.6+ to verify every excerpt marker and
+documentation destination. Run `npm run check` and `npm run build:static` for the
+Svelte and production-static gates. No CMS or emulator download is needed to
+browse the capture.
+
 ## Pieces
 
 | File | Role |
