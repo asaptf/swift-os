@@ -22,7 +22,9 @@
 
 private let userStackTop: UInt = 0x9000_0000
 private let userStackPages = 512 // 2 MiB — npm install deep libc/npm call stacks exceed 512 KiB
-private let kernelStackPages = 2 // per-process EL1 stack; freed on reap
+// Signed-image verification nests Ed25519 field arithmetic beneath storage/syscall
+// frames. The former 8 KiB stack overwrote adjacent user pages during OS install.
+private let kernelStackPages = 8 // 32 KiB per-process EL1 stack; freed on reap
 private let userHeapBase: UInt = 0xA000_0000
 
 // Track B — anonymous mmap arena. The valid user window is [0x8000_0000,
@@ -211,7 +213,7 @@ private struct ProcessSlotStripeField<T> {
 private var pState = ProcessSlotField<Int32>()
 private var pParent = ProcessSlotField<Int>()   // parent slot, -1 = kernel
 private var pTtbr0 = ProcessSlotField<UInt>()
-private var pKstack = ProcessSlotField<UInt>() // kernel stack base (2 frames), freed on reap
+private var pKstack = ProcessSlotField<UInt>() // kernel stack base (kernelStackPages frames), freed on reap
 private var pExit = ProcessSlotField<Int>()
 private var pKilled = ProcessSlotField<Bool>()
 private var pWait = ProcessSlotField<Int>() // slot waited on / waitAny
@@ -4048,9 +4050,9 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     if slot < 0 { return Errno.again.code } // EAGAIN: process table full
     if !anonVmasCopy(slot, creator) { return Errno.noMem.code }
 
-    let kstack = pmmAllocPages(2)
+    let kstack = pmmAllocPages(kernelStackPages)
     if kstack == 0 { return Errno.noMem.code } // ENOMEM
-    let kstackTop = kstack + 2 * PageAllocator.pageSize
+    let kstackTop = kstack + UInt(kernelStackPages) * PageAllocator.pageSize
 
     // Craft a first-run context that lands in user_thread_launch_arg, which
     // installs the shared TTBR0 and eret's to entry(arg) on the given stack.

@@ -148,9 +148,12 @@ private func isDirMode(_ mode: UInt32) -> Bool { (mode & sIFMT) == sIFDIR }
 
 // Flush /data to stable media. datafs fsync flushes the whole device write
 // cache (kernel/fs/datafs.swift datafsFlush), so syncing any /data fd is enough.
-private func syncData() {
+@discardableResult
+private func syncData() -> Bool {
     let fd = sOpen(cz(pWww), oRdOnly)
-    if fd >= 0 { _ = swiftos_fsync(fd); _ = swiftos_close(fd) }
+    if fd < 0 { return false }
+    defer { _ = swiftos_close(fd) }
+    return swiftos_fsync(fd) == 0
 }
 
 // ---- directory traversal ---------------------------------------------------
@@ -233,8 +236,7 @@ private func copyFile(_ src: [CChar], _ dst: [CChar]) -> Bool {
             off += Int(w)
         }
     }
-    _ = swiftos_fsync(outFd)
-    return true
+    return swiftos_fsync(outFd) == 0
 }
 
 // Recursively copy the contents of src into dst. dst must already exist.
@@ -266,6 +268,30 @@ private func promote(_ from: [CChar]) -> Bool {
     return true
 }
 
+// Seed the initial TLS pair once, as one directory rename. Later OS updates
+// must never replace a certificate renewed on the persistent volume.
+private func seedTLS() -> Bool {
+    let current = cz("/data/tls/current")
+    if statMode(current) != nil {
+        return statMode(cz("/data/tls/current/server.crt")) != nil &&
+               statMode(cz("/data/tls/current/server.key")) != nil
+    }
+    _ = sMkdir(cz("/data/tls"))
+    let next = cz("/data/tls/seed-next")
+    if statMode(next) != nil { deleteTree(next) }
+    if sMkdir(next) < 0 { return false }
+    let key = cz("/data/tls/seed-next/server.key")
+    if !copyFile(cz("/usr/etc/nginx/certs/server.crt"), cz("/data/tls/seed-next/server.crt")) ||
+       !copyFile(cz("/usr/etc/nginx/certs/server.key"), key) { return false }
+    let protected = key.withUnsafeBufferPointer { swiftos_chmod($0.baseAddress!, 0o600) }
+    if protected != 0 { return false }
+    if !syncData() { return false }
+    if sRename(next, current) != 0 { return false }
+    if !syncData() { return false }
+    put("swupdate: seed: TLS pair installed on /data\n")
+    return true
+}
+
 private func seed() -> Int32 {
     // /data must be mounted (datafs present), or there is nowhere durable to seed.
     guard let dm = statMode(cz(pData)), isDirMode(dm) else {
@@ -273,6 +299,7 @@ private func seed() -> Int32 {
         return 0
     }
     _ = sMkdir(cz(pWww))   // idempotent; ignore EEXIST
+    if !seedTLS() { put("swupdate: seed: TLS pair unavailable\n"); return 1 }
 
     // A live docroot already exists — normal reboot. Clear any stray staging dir
     // left by a crash *before* the swap began, then we are done.
@@ -306,16 +333,15 @@ private func seed() -> Int32 {
         put("swupdate: seed: no baked default site to seed from\n")
         return 1
     }
-    if statMode(cz(pCur)) != nil { deleteTree(cz(pCur)) }
-    if sMkdir(cz(pCur)) < 0 && statMode(cz(pCur)) == nil {
-        put("swupdate: seed: mkdir current failed\n")
-        return 1
-    }
-    if !copyTree(cz(pBaked), cz(pCur)) {
+    let initial = cz("/data/www/seed-initial")
+    if statMode(initial) != nil { deleteTree(initial) }
+    if sMkdir(initial) < 0 { return 1 }
+    if !copyTree(cz(pBaked), initial) || !syncData() {
         put("swupdate: seed: copy from baked default failed\n")
         return 1
     }
-    syncData()
+    if statMode(cz(pCur)) != nil { deleteTree(cz(pCur)) }
+    if sRename(initial, cz(pCur)) != 0 || !syncData() { return 1 }
     put("swupdate: seed: seeded /data/www/current from baked default\n")
     return 0
 }

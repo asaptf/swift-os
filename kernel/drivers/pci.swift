@@ -9,9 +9,8 @@
 // modern device structures. virtio_transport.swift turns that into a working
 // virtqueue; the device drivers (virtio-rng first) stay transport-agnostic.
 //
-// Scope: enough to find a modern virtio 1.0 device on bus 0 and resolve its
-// COMMON / NOTIFY / ISR / DEVICE config structures. No bridges, no MSI-X, no
-// multi-bus recursion (QEMU virt / the VM put virtio functions on bus 0).
+// Recursively follows configured PCI bridges and resolves modern virtio
+// COMMON / NOTIFY / ISR / DEVICE structures. MSI-X is not used.
 
 let PCI_VENDOR_VIRTIO: UInt16 = 0x1AF4
 
@@ -83,11 +82,14 @@ private func pciCfg(_ b: UInt32, _ d: UInt32, _ f: UInt32, _ off: UInt32) -> UIn
     platform.pcieEcamBase
         + (UInt(b) << 20) + (UInt(d) << 15) + (UInt(f) << 12) + UInt(off)
 }
+// Extract narrow config fields from aligned dwords. Live Hetzner diagnostics
+// showed a multifunction header in the dword but traversal skipped functions
+// 1–7 with byte reads; aligned reads restore discovery of SCSI, RNG, and USB.
 private func pciRead8(_ b: UInt32, _ d: UInt32, _ f: UInt32, _ o: UInt32) -> UInt8 {
-    mmio_read8(pciCfg(b, d, f, o))
+    UInt8(truncatingIfNeeded: pciRead32(b, d, f, o & ~3) >> ((o & 3) * 8))
 }
 private func pciRead16(_ b: UInt32, _ d: UInt32, _ f: UInt32, _ o: UInt32) -> UInt16 {
-    mmio_read16(pciCfg(b, d, f, o))
+    UInt16(truncatingIfNeeded: pciRead32(b, d, f, o & ~3) >> ((o & 3) * 8))
 }
 private func pciRead32(_ b: UInt32, _ d: UInt32, _ f: UInt32, _ o: UInt32) -> UInt32 {
     mmio_read32(pciCfg(b, d, f, o))
@@ -192,6 +194,9 @@ private func pciResolveFunction(_ b: UInt32, _ d: UInt32, _ f: UInt32,
     out.bus = b; out.dev = d; out.fn = f; out.deviceType = deviceType
     let bars = pciAssignBars(b, d, f)
     pciResolveVirtioCaps(b, d, f, bars, into: &out)
+    if !out.valid {
+        klog(.error, "pci", "virtio capabilities unresolved", UInt64(b) << 32 | UInt64(deviceType))
+    }
     return out.valid ? out : nil
 }
 
@@ -203,6 +208,9 @@ private func pciResolveFunction(_ b: UInt32, _ d: UInt32, _ f: UInt32,
 // windows; we just follow them. `depth` bounds the recursion as a loop guard.
 private func pciScanBusForVirtio(_ bus: UInt32, _ deviceType: UInt32, _ depth: Int) -> VirtioPciDevice? {
     if depth > 32 { return nil }
+    if deviceType == 8 {
+        klog(.info, "pci", "storage scan bus:device0", UInt64(bus) << 32 | UInt64(pciRead32(bus, 0, 0, 0)))
+    }
     var d: UInt32 = 0
     while d < 32 {
         if pciRead16(bus, d, 0, CFG_VENDOR) != 0xFFFF {
@@ -354,4 +362,22 @@ private func pciScanBusForClass(_ bus: UInt32, _ cls: UInt8, _ sub: UInt8,
 func pciFindByClass(classCode: UInt8, subclass: UInt8, progIf: UInt8) -> PciClassDevice? {
     if platform.pcieEcamBase == 0 { return nil }
     return pciScanBusForClass(0, classCode, subclass, progIf, 0)
+}
+
+// Capture firmware bridge routing when storage discovery fails. Linux may
+// reassign these registers, so Rescue's lspci output is not a boot snapshot.
+func pciLogRootRouting() {
+    if platform.pcieEcamBase == 0 { return }
+    for d: UInt32 in 0..<32 {
+        for f: UInt32 in 0..<8 {
+            let id = pciRead32(0, d, f, 0)
+            if id & 0xFFFF == 0xFFFF { continue }
+            let bdf = UInt64(d * 8 + f) << 32
+            klog(.info, "pci", "root identity (devfn:config)", bdf | UInt64(id))
+            klog(.info, "pci", "root header (devfn:config)", bdf | UInt64(pciRead32(0, d, f, 0x0C)))
+            if pciRead8(0, d, f, CFG_HEADER_TYPE) & 0x7F == HEADER_TYPE_BRIDGE {
+                klog(.info, "pci", "bridge buses (devfn:config)", bdf | UInt64(pciRead32(0, d, f, 0x18)))
+            }
+        }
+    }
 }

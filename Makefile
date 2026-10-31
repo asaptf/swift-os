@@ -186,6 +186,7 @@ SWIFT_SRCS := \
 	kernel/drivers/virtio_transport.swift \
 	kernel/drivers/virtio_net.swift \
 	kernel/drivers/virtio_blk.swift \
+	kernel/drivers/virtio_scsi.swift \
 	kernel/drivers/virtio_rng.swift \
 	kernel/drivers/virtio_gpu.swift \
 	kernel/drivers/virtio_input.swift \
@@ -238,6 +239,7 @@ SWIFT_SRCS := \
 	kernel/fs/swosboot.swift \
 	kernel/fs/updatestore.swift \
 	kernel/fs/esp.swift \
+	kernel/fs/gpt.swift \
 	kernel/fs/datafs.swift \
 	kernel/mm/page_allocator.swift \
 	kernel/mm/pmm.swift \
@@ -835,7 +837,7 @@ BASE_EXEC_ELFS := \
 .PHONY: virtio-transport-test
 .PHONY: uvkeyonce-test
 .PHONY: uvenv-test
-build: $(KERNEL_ELF)
+build: $(KERNEL_ELF) $(KERNEL_BIN)
 .PHONY: ssh-runtime-entropy-test
 .PHONY: sshd-ipv6-listener-test
 .PHONY: sshd-ipv6-supervision-test
@@ -1945,8 +1947,11 @@ KERNEL_OBJS := $(BOOT_OBJ) $(EXC_OBJ) $(SWITCH_OBJ) $(USER_ENTRY_OBJ) $(HEAP_OBJ
 
 $(KERNEL_ELF): $(KERNEL_OBJS) $(LINKER)
 	$(LDBIN) $(LD_FLAGS) $(KERNEL_OBJS) -o $@
-	$(OBJCOPY) -O binary $@ $(KERNEL_BIN)
 	@echo "Built $(KERNEL_ELF)"
+
+# Explicit dependency prevents parallel UEFI builds from packaging an older binary.
+$(KERNEL_BIN): $(KERNEL_ELF)
+	$(OBJCOPY) -O binary $< $@
 
 run: build $(QEMU_DTB) base-image $(DATA_IMG)
 	$(QEMU) $(QEMU_FLAGS)
@@ -4779,3 +4784,37 @@ tools-check:
 	@echo "LDBIN   = $(LDBIN)";   $(LDBIN) --version | head -1
 	@echo "OBJCOPY = $(OBJCOPY)"; $(OBJCOPY) --version | head -1
 	@echo "QEMU    = $(QEMU)";    $(QEMU) --version | head -1
+
+# Single-disk Hetzner installation: runtime SCSI access, base A/B and /data.
+$(BUILD)/systemdisk: tools/systemdisk.swift | $(BUILD)/.dir
+	$(HOST_SWIFTC) -parse-as-library -O $< -o $@
+
+.PHONY: system-disk
+SYSTEM_DATA_MIB ?= 1024
+SYSTEM_BASE_SLOT_BYTES ?= 134217728
+system-disk: build uefi updatestore $(BUILD)/systemdisk
+	$(UPDATESTORE) $(BUILD)/system-store.img A $(BASE_IMG) $(BASE_IMG) --slot-bytes $(SYSTEM_BASE_SLOT_BYTES) --slot-a-version 1 --slot-b-version 1 --min-version 1
+	rm -f $(BUILD)/swift-os-system.img
+	$(BUILD)/systemdisk $(BUILD)/swift-os-system.img $(ESP_DIR) $(BUILD)/system-store.img $(SYSTEM_DATA_MIB)
+
+$(BUILD)/gpt_test: tests/gpt_test.swift kernel/fs/gpt.swift kernel/fs/swosboot.swift
+	$(HOST_SWIFTC) kernel/fs/swosboot.swift kernel/fs/gpt.swift tests/gpt_test.swift -o $@
+
+$(BUILD)/user_system_disk_probe.o: tests/system_disk_probe.swift userland/lib/swift_user.h
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c $< -o $@
+
+$(BUILD)/systemdiskprobe.elf: $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_system_disk_probe.o userland/user.ld
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_system_disk_probe.o -o $@
+
+.PHONY: system-disk-fixture system-disk-test gpt-test
+gpt-test: $(BUILD)/gpt_test
+	$(BUILD)/gpt_test
+
+system-disk-fixture: build uefi updatestore $(BUILD)/systemdisk $(BUILD)/systemdiskprobe.elf $(BUILD)/datafs_legacy_fixture $(SYSPACK) $(SSHKEY)
+	tests/system_disk_fixture.sh
+
+system-disk-test: gpt-test system-disk-fixture
+	tests/system_disk_test.sh
+
+$(BUILD)/datafs_legacy_fixture: tests/datafs_legacy_fixture.swift
+	$(HOST_SWIFTC) -parse-as-library $< -o $@

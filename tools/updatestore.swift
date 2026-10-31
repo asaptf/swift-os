@@ -86,9 +86,10 @@ struct UpdateStoreTool {
     static func main() {
         let args = CommandLine.arguments
         let usageStr = "usage: updatestore <out.img> <active:A|B> <slot-A-image> <slot-B-image>"
-            + " [--min-version N] [--slot-a-version N] [--slot-b-version N]"
+            + " [--slot-bytes N] [--min-version N] [--slot-a-version N] [--slot-b-version N]"
         guard args.count >= 5 else { fail(usageStr) }
         // Optional `--flag N` pairs after the four positional args (OS-3/OS-5).
+        var slotBytes: UInt64 = 0
         var minSystemVersion: UInt64 = 0
         var slot0Version: UInt64 = 0
         var slot1Version: UInt64 = 0
@@ -96,6 +97,7 @@ struct UpdateStoreTool {
         while i < args.count {
             guard i + 1 < args.count, let v = UInt64(args[i + 1]) else { fail(usageStr) }
             switch args[i] {
+            case "--slot-bytes": slotBytes = v
             case "--min-version": minSystemVersion = v
             case "--slot-a-version": slot0Version = v
             case "--slot-b-version": slot1Version = v
@@ -116,10 +118,13 @@ struct UpdateStoreTool {
             fail("cannot read slot-B image \(args[4])")
         }
 
+        if slotBytes != 0 && (slotBytes % 512 != 0 || slotBytes < UInt64(max(imgA.count, imgB.count)) || slotBytes > 512 * 1024 * 1024) {
+            fail("slot-bytes must be sector aligned, fit both images, and be at most 512 MiB")
+        }
         let slot0LBA = UInt64(MANIFEST_SECTORS)
-        let slot0Sectors = UInt64(sectors(imgA.count))
+        let slot0Sectors = max(UInt64(sectors(imgA.count)), slotBytes / 512)
         let slot1LBA = slot0LBA + slot0Sectors
-        let slot1Sectors = UInt64(sectors(imgB.count))
+        let slot1Sectors = max(UInt64(sectors(imgB.count)), slotBytes / 512)
 
         // Generations: slot A is gen 1, slot B is gen 2 (B is the "newer" slot
         // in the demo so a switch to B exercises selection, then fallback to A).
@@ -144,14 +149,10 @@ struct UpdateStoreTool {
         image.append(Data(repeating: 0, count: (MANIFEST_SECTORS - 2) * SECTOR))
         // Slot 0 image, padded to a sector boundary.
         image.append(imgA)
-        if imgA.count % SECTOR != 0 {
-            image.append(Data(repeating: 0, count: SECTOR - imgA.count % SECTOR))
-        }
+        image.append(Data(repeating: 0, count: Int(slot0Sectors) * SECTOR - imgA.count))
         // Slot 1 image, padded to a sector boundary.
         image.append(imgB)
-        if imgB.count % SECTOR != 0 {
-            image.append(Data(repeating: 0, count: SECTOR - imgB.count % SECTOR))
-        }
+        image.append(Data(repeating: 0, count: Int(slot1Sectors) * SECTOR - imgB.count))
 
         do {
             let url = URL(fileURLWithPath: outPath)

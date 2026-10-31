@@ -9436,3 +9436,56 @@ Closes the health-confirm half of OS self-update and the anti-rollback loop:
 **OS-5 complete.** Remaining OS work is **OS-6** (aggregate trial-boot e2e +
 real-HW Console gate). Optional polish: init-driven `confirm --auto` after
 services come up. See `docs/OS_UPDATE_AUDIT.md`.
+
+### Single-disk hosting image and runtime update path (2026-10-31)
+
+The hosting system disk is now accessible at runtime through modern PCI
+virtio-scsi, including when the controller sits behind a PCIe bridge. A validated
+GPT exposes independent base A/B and durable datafs partitions; the existing ESP
+selector activates the signed kernel and base together. See
+[SYSTEM_DISK.md](SYSTEM_DISK.md) for layout, build commands, signing-key retention,
+operator update/confirm steps, and the remaining limits.
+
+The end-to-end test exposed two bugs hidden by earlier output-marker checks:
+
+- `kernel.bin` was a side effect of linking `kernel.elf`. A parallel UEFI build
+  could package an older binary. It now has an explicit dependency and recipe.
+- The 8 KiB process EL1 stack was insufficient for the signed-kernel install
+  call chain. GDB showed the caller's saved FP/LR intact after userland bundle
+  verification, then overwritten with Ed25519 field limbs during kernel install;
+  the command printed success before returning into address `0x24b4` (SIGSEGV).
+  Process and user-thread EL1 stacks now reserve 32 KiB. The acceptance requires
+  a zero SSH command exit status, then boots and confirms the installed image.
+  This increases reserved memory by 24 KiB per process/thread; unmapped kernel
+  stack guard pages remain separate hardening work.
+
+Fresh hosting datafs volumes reserve 1,024 inodes. Mount reads and validates the
+persisted geometry, so existing 256-inode volumes remain usable without format
+or expansion. Allocation/free writes only the changed bitmap block, avoiding a
+whole-volume bitmap rewrite per 4 KiB allocation on large data partitions.
+Production TLS credentials are seeded once into `/data/tls/current`; initial
+site seeding flushes a complete staging directory before publishing it.
+
+QEMU scsi-hd implements SYNCHRONIZE CACHE(10), not the 16-byte variant. The driver
+uses opcode `0x35` for a whole-LUN flush; it never reports an unsupported flush
+as successful. Reference: [QEMU scsi-disk implementation](https://github.com/qemu/qemu/blob/master/hw/scsi/scsi-disk.c).
+
+The live Hetzner topology has target 0 / LUN 0 as a CD-ROM and target 0 / LUN 1
+as the system disk. Enumerating only LUN 0 cannot discover persistent storage.
+The transport now issues bounded REPORT LUNS, accepts short discovery responses
+with checked residual lengths, and uses INQUIRY to filter direct-access disks.
+The QEMU acceptance reproduces this topology explicitly; storage discovery also
+emits structured logs available through the authorized log-export interface.
+
+### Hetzner PCI discovery investigation (2026-10-31)
+
+Live structured diagnostics show root-port function 0's header dword as
+`0x00810000` (multifunction bridge), while the recursive storage search visits
+only buses 0, 1, and 9. Direct root-function inspection also sees functions 1–7
+and their secondary buses 2–8. Rescue Linux sees SCSI at `06:00.0`; its MCFG
+base is `0x4010000000`, segment 0, buses 0–255. This rules out missing root
+functions and incorrect ECAM base, but does not yet prove the cause of the
+inconsistent traversal. PCI byte/halfword reads now extract fields from aligned
+32-bit config reads; live validation found SCSI on bus 6 / LUN 1, mounted `/data`, and restored
+trusted HTTPS for `/try`. The kernel/base slots were confirmed using SwiftOS,
+which also exercised persistent ESP metadata writes.

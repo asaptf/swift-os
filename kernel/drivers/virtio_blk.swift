@@ -76,7 +76,7 @@ private var blkCapacity: UInt64 = 0 // device capacity in 512-byte sectors
 private var blkActiveDevice = -1
 private var blkFlushOK: Bool = false // current device negotiated VIRTIO_BLK_F_FLUSH
 
-private let maxBlkDevices = 8
+private let maxBlkDevices = 16
 private let maxSwosbaseImages = 4
 private var blkDeviceMmio = [UInt](repeating: 0, count: maxBlkDevices)
 private var blkDeviceCapacity = [UInt64](repeating: 0, count: maxBlkDevices)
@@ -97,6 +97,14 @@ private var blkDeviceReady = [Bool](repeating: false, count: maxBlkDevices)
 private var blkDeviceIsPci = [Bool](repeating: false, count: maxBlkDevices)
 private var blkDevicePci = [VirtioPciTransport](repeating: VirtioPciTransport(VirtioPciDevice()),
                                                 count: maxBlkDevices)
+// Logical partitions share the physical device's queue state. Offsets and
+// capacities belong to the logical view; DMA/transport state belongs to parent.
+private var blkDeviceParent = Array(0..<maxBlkDevices)
+private var blkDeviceOffset = [UInt64](repeating: 0, count: maxBlkDevices)
+private var blkDeviceScsiTarget = [Int](repeating: -1, count: maxBlkDevices)
+private var blkDeviceScsiLun = [UInt16](repeating: 0, count: maxBlkDevices)
+private var blkActiveVolume = -1
+private var blkSectorOffset: UInt64 = 0
 private var blkDeviceCount = 0
 private var swosbaseDevice = [Int](repeating: -1, count: maxSwosbaseImages)
 private var swosbaseCount = 0
@@ -219,14 +227,17 @@ private func blkSaveActiveState() {
     blkDeviceFlushOK[blkActiveDevice] = blkFlushOK
 }
 
-private func blkLoadActiveState(_ index: Int) {
+private func blkLoadActiveState(_ volume: Int) {
+    let index = blkDeviceParent[volume]
+    blkActiveVolume = volume
+    blkSectorOffset = blkDeviceOffset[volume]
     blkMmio = blkDeviceMmio[index]
     blkRingBase = blkDeviceRingBase[index]
     blkDataBase = blkDeviceDataBase[index]
     blkQn = blkDeviceQn[index]
     blkAvailIdx = blkDeviceAvailIdx[index]
     blkLastUsed = blkDeviceLastUsed[index]
-    blkCapacity = blkDeviceCapacity[index]
+    blkCapacity = blkDeviceCapacity[volume]
     blkFlushOK = blkDeviceFlushOK[index]
     blkActiveDevice = index
 }
@@ -238,6 +249,8 @@ private func blkBringUp(_ index: Int) -> UInt64 {
     blkSaveActiveState()
     blkMmio = blkDeviceMmio[index]
     blkActiveDevice = index
+    blkActiveVolume = index
+    blkSectorOffset = 0
 
     if blkDeviceRingBase[index] == 0 {
         let r = pmm_alloc_page()
@@ -324,9 +337,9 @@ private func blkBringUpXport<T: VirtioTransportOps>(_ t: inout T, _ index: Int) 
 
 private func blkSelectDevice(_ index: Int) -> Bool {
     if index < 0 || index >= blkDeviceCount { return false }
-    if blkActiveDevice == index { return true }
+    if blkActiveVolume == index { return true }
     blkSaveActiveState()
-    if blkDeviceReady[index] {
+    if blkDeviceReady[blkDeviceParent[index]] {
         blkLoadActiveState(index)
         return blkActiveUsable()
     }
@@ -418,7 +431,12 @@ private func blkBounceIsDataFs() -> Bool {
 private func blkDoRead(_ sector: UInt64) -> Int32 {
     if !blkActiveUsable() { return -1 }
     if blkCapacity != 0 && sector >= blkCapacity { return -2 }
+    let sector = sector + blkSectorOffset
 
+    if blkDeviceScsiTarget[blkActiveDevice] >= 0 {
+        return virtioScsiTransfer(UInt8(blkDeviceScsiTarget[blkActiveDevice]), lun: blkDeviceScsiLun[blkActiveDevice], sector: sector,
+                                  count: 1, buffer: blkDataBase + OFF_BOUNCE, write: false)
+    }
     let hdr = blkDataBase + OFF_HDR
     let status = blkDataBase + OFF_STATUS
     let bounce = blkDataBase + OFF_BOUNCE
@@ -469,7 +487,12 @@ private func blkDoRead(_ sector: UInt64) -> Int32 {
 private func blkDoWriteBounce(_ sector: UInt64) -> Int32 {
     if !blkActiveUsable() { return -1 }
     if blkCapacity != 0 && sector >= blkCapacity { return -2 }
+    let sector = sector + blkSectorOffset
 
+    if blkDeviceScsiTarget[blkActiveDevice] >= 0 {
+        return virtioScsiTransfer(UInt8(blkDeviceScsiTarget[blkActiveDevice]), lun: blkDeviceScsiLun[blkActiveDevice], sector: sector,
+                                  count: 1, buffer: blkDataBase + OFF_BOUNCE, write: true)
+    }
     let hdr = blkDataBase + OFF_HDR
     let status = blkDataBase + OFF_STATUS
     let bounce = blkDataBase + OFF_BOUNCE
@@ -532,7 +555,12 @@ private func blkDoWrite(_ sector: UInt64, _ src: UnsafeRawPointer?) -> Int32 {
 private func blkDoMulti(_ sector: UInt64, _ count: Int, write: Bool) -> Int32 {
     if !blkActiveUsable() { return -1 }
     if count < 1 || count > BLK_MULTI_SECTORS { return -4 }
-    if blkCapacity != 0 && sector &+ UInt64(count) > blkCapacity { return -2 }
+    if sector >= blkCapacity || UInt64(count) > blkCapacity - sector { return -2 }
+    let sector = sector + blkSectorOffset
+    if blkDeviceScsiTarget[blkActiveDevice] >= 0 {
+        return virtioScsiTransfer(UInt8(blkDeviceScsiTarget[blkActiveDevice]), lun: blkDeviceScsiLun[blkActiveDevice], sector: sector,
+                                  count: count, buffer: blkMultiBase, write: write)
+    }
 
     let hdr = blkDataBase + OFF_HDR
     let status = blkDataBase + OFF_STATUS
@@ -583,6 +611,9 @@ private func blkDoMulti(_ sector: UInt64, _ count: Int, write: Bool) -> Int32 {
 // survive a host crash even with a write-back host cache (no cache=writethrough).
 private func blkDoFlush() -> Int32 {
     if !blkActiveUsable() { return -1 }
+    if blkDeviceScsiTarget[blkActiveDevice] >= 0 {
+        return virtioScsiFlush(UInt8(blkDeviceScsiTarget[blkActiveDevice]), lun: blkDeviceScsiLun[blkActiveDevice])
+    }
     if !blkFlushOK { return 0 } // device has no volatile write cache to flush
 
     let hdr = blkDataBase + OFF_HDR
@@ -629,6 +660,8 @@ private func blkDoFlush() -> Int32 {
 func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
     blkMmio = 0
     blkActiveDevice = -1
+    blkActiveVolume = -1
+    blkSectorOffset = 0
     blkFlushOK = false
     blkDeviceCount = 0
     swosbaseCount = 0
@@ -654,6 +687,9 @@ func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
         blkDeviceFlushOK[j] = false
         blkDeviceReady[j] = false
         blkDeviceIsPci[j] = false
+        blkDeviceParent[j] = j
+        blkDeviceOffset[j] = 0
+        blkDeviceScsiTarget[j] = -1
     }
     for j in 0..<maxSwosbaseImages { swosbaseDevice[j] = -1 }
 
@@ -748,6 +784,73 @@ func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
             k += 1
         }
         if found > 0 { uartPuts("V4: virtio-blk-pci disks enumerated\n") }
+    }
+
+    // Hetzner's system disk is virtio-scsi, unlike optional virtio-blk volumes.
+    if virtioScsiInit() {
+        if blkMultiBase == 0 { blkMultiBase = pmm_alloc_pages(BLK_MULTI_PAGES) }
+        if blkMultiBase != 0 {
+            for target in 0..<256 {
+                for lun in virtioScsiLuns(UInt8(target), scratch: blkMultiBase) {
+                    if blkDeviceCount >= maxBlkDevices - 2 { break }
+                    let capacity = virtioScsiCapacity(UInt8(target), lun: lun, scratch: blkMultiBase)
+                    if capacity == 0 { continue }
+                    let index = blkDeviceCount
+                    let ring = pmm_alloc_page(), data = pmm_alloc_page()
+                    if ring == 0 || data == 0 { break }
+                    blkDeviceCount += 1
+                    blkDeviceCapacity[index] = capacity
+                    blkDeviceRingBase[index] = ring
+                    blkDeviceDataBase[index] = data
+                    blkDeviceScsiTarget[index] = target
+                    blkDeviceScsiLun[index] = lun
+                    blkDeviceReady[index] = true
+                    blkDeviceFlushOK[index] = true
+                    if firstIndex < 0 { firstIndex = index }
+                    _ = blkSelectDevice(index)
+                    if blkDoRead(1) == 0 && blkBounceIsEfiPart() && espDev < 0 { espDev = index }
+                    uartPuts("virtio-scsi: disk ready, target "); uartPutUInt(UInt64(target))
+                    uartPuts(" LUN "); uartPutUInt(UInt64(lun)); uartPuts("\n")
+                    klog(.info, "storage", "virtio-scsi disk ready", UInt64(target) << 16 | UInt64(lun))
+                }
+            }
+        }
+    }
+
+    // Expose only validated, explicitly typed SwiftOS GPT partitions. The ESP
+    // continues to address the entire parent disk through the existing API.
+    let physicalCount = blkDeviceCount
+    for disk in 0..<physicalCount {
+        if !blkSelectDevice(disk) || blkDoRead(1) != 0 { continue }
+        guard let header = gptHeader(UnsafeRawPointer(bitPattern: blkDataBase)!,
+                                      sectors: blkCapacity) else { continue }
+        var table = [UInt8](repeating: 0, count: ((header.entryCount * 128 + 511) / 512) * 512)
+        let tableSectors = table.count / 512
+        let readOK = table.withUnsafeMutableBytes { bytes -> Bool in
+            for n in 0..<tableSectors {
+                if blkDoRead(header.entriesLBA + UInt64(n)) != 0 { return false }
+                bytes.baseAddress!.advanced(by: n * 512).copyMemory(from: UnsafeRawPointer(bitPattern: blkDataBase)!, byteCount: 512)
+            }
+            return true
+        }
+        if !readOK { continue }
+        guard let partitions = table.withUnsafeBytes({ gptPartitions($0.baseAddress!, header: header) }) else { continue }
+        for partition in partitions {
+            if blkDeviceCount >= maxBlkDevices { break }
+            let index = blkDeviceCount
+            blkDeviceCount += 1
+            blkDeviceParent[index] = disk
+            blkDeviceOffset[index] = partition.first
+            blkDeviceCapacity[index] = partition.count
+            _ = blkSelectDevice(index)
+            if blkDoRead(0) != 0 { continue }
+            if partition.kind == 1 && blkBounceIsSwosboot() && storeDev < 0 { storeDev = index }
+            if partition.kind == 2 && blkBounceIsDataFs() && blkDataDeviceCount < maxDataVolumes {
+                if dataFsDev < 0 { dataFsDev = index }
+                blkDataDevices[blkDataDeviceCount] = index
+                blkDataDeviceCount += 1
+            }
+        }
     }
 
     blkEspDevice = espDev

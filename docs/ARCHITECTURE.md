@@ -176,7 +176,9 @@ tmpfs is intentionally ephemeral. Data loss on reboot is acceptable by design.
 State that must survive reboot but is not system policy lives on the persistent
 `/data` tier (datafs, delivered by the D-series):
 
-- a writable virtio-blk "data" disk, identified by the sector-0 magic `SWDATAFS`;
+- a writable volume identified by sector-0 magic `SWDATAFS`: a dedicated
+  virtio-blk disk or an isolated GPT partition on the hosting virtio-scsi system
+  disk (see [single-disk hosting](SYSTEM_DISK.md));
 - a small inode-table + block-bitmap filesystem (one index block per file), with
   no journaling;
 - crash-safety relies on honest `fsync`/`fdatasync`/`sync` flushing to disk plus

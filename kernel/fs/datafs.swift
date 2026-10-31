@@ -33,7 +33,7 @@
 
 private let DFS_BS = 4096
 private let DFS_INODE_SIZE = 128
-private let DFS_INODE_COUNT = 256
+private let DFS_INODE_COUNT = 1024 // New hosting volumes; existing volumes retain their recorded count.
 private let DFS_NAME_MAX = 100              // 128 - DI_NAME header bytes
 private let DFS_PTRS_PER_INDEX = DFS_BS / 4 // 1024 data-block pointers per file
 private let DFS_VERSION: UInt32 = 2          // V2a: superblock carries UUID + label
@@ -79,6 +79,7 @@ private struct DfsVolume {
     var mounted = false
     var device = -1          // bound virtio-blk device index (-1 = unbound)
     var totalBlocks = 0
+    var inodeCount = 0
     var inodeBlock = 0
     var inodeBlocks = 0
     var bitmapBlock = 0
@@ -157,9 +158,13 @@ private func dfsBitSet(_ vol: Int, _ blk: Int, _ v: Bool) {
     let mask = UInt8(1) << UInt8(blk & 7)
     if v { p[blk >> 3] |= mask } else { p[blk >> 3] &= ~mask }
 }
-private func dfsBitmapFlush(_ vol: Int) {
-    _ = dfsWriteAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock),
-                   dfsVolumes[vol].bitmapPtr, dfsVolumes[vol].bitmapBlocks * DFS_BS)
+private func dfsBitmapFlush(_ vol: Int, changedBit: Int? = nil) {
+    // Allocation/free changes one bitmap block, even on a large hosting disk.
+    // Formatting still writes the complete bitmap once.
+    let first = changedBit.map { $0 / (DFS_BS * 8) } ?? 0
+    let count = changedBit == nil ? dfsVolumes[vol].bitmapBlocks : 1
+    _ = dfsWriteAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock + first),
+                   dfsVolumes[vol].bitmapPtr + UInt(first * DFS_BS), count * DFS_BS)
 }
 // Allocate a free data block, zero it, write the bitmap through. -1 if full.
 private func dfsAllocBlock(_ vol: Int) -> Int {
@@ -167,7 +172,7 @@ private func dfsAllocBlock(_ vol: Int) -> Int {
     while b < dfsVolumes[vol].totalBlocks {
         if !dfsBitGet(vol, b) {
             dfsBitSet(vol, b, true)
-            dfsBitmapFlush(vol)
+            dfsBitmapFlush(vol, changedBit: b)
             dfsZeroBlock(vol, b)
             return b
         }
@@ -178,7 +183,7 @@ private func dfsAllocBlock(_ vol: Int) -> Int {
 private func dfsFreeBlock(_ vol: Int, _ b: Int) {
     if b >= dfsVolumes[vol].dataStart && b < dfsVolumes[vol].totalBlocks {
         dfsBitSet(vol, b, false)
-        dfsBitmapFlush(vol)
+        dfsBitmapFlush(vol, changedBit: b)
     }
 }
 
@@ -188,11 +193,11 @@ private func dfsInodeOff(_ vol: Int, _ ino: Int) -> UInt64 {
 }
 // Load inode `ino` into the volume's inoPtr. Returns false on I/O error / bad index.
 private func dfsLoadInode(_ vol: Int, _ ino: Int) -> Bool {
-    if ino < 0 || ino >= DFS_INODE_COUNT { return false }
+    if ino < 0 || ino >= dfsVolumes[vol].inodeCount { return false }
     return dfsReadAt(vol, dfsInodeOff(vol, ino), dfsVolumes[vol].inoPtr, DFS_INODE_SIZE)
 }
 private func dfsStoreInode(_ vol: Int, _ ino: Int) -> Bool {
-    if ino < 0 || ino >= DFS_INODE_COUNT { return false }
+    if ino < 0 || ino >= dfsVolumes[vol].inodeCount { return false }
     return dfsWriteAt(vol, dfsInodeOff(vol, ino), dfsVolumes[vol].inoPtr, DFS_INODE_SIZE)
 }
 
@@ -282,7 +287,8 @@ private func dfsGenUuid(_ vol: Int) {
 
 // Write the superblock header (only sector 0, so the D0 boot counter survives).
 private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
-    let inodeBlocks = (DFS_INODE_COUNT * DFS_INODE_SIZE + DFS_BS - 1) / DFS_BS
+    let inodeCount = totalBlocks >= 128 ? DFS_INODE_COUNT : 256
+    let inodeBlocks = (inodeCount * DFS_INODE_SIZE + DFS_BS - 1) / DFS_BS
     let inodeBlock = 1
     let bitmapBlock = inodeBlock + inodeBlocks
     let bitsPerBlock = DFS_BS * 8
@@ -290,6 +296,7 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     let dataStart = bitmapBlock + bitmapBlocks
     if dataStart >= totalBlocks { return false }
 
+    dfsVolumes[vol].inodeCount = inodeCount
     dfsVolumes[vol].totalBlocks = totalBlocks
     dfsVolumes[vol].inodeBlock = inodeBlock
     dfsVolumes[vol].inodeBlocks = inodeBlocks
@@ -305,7 +312,7 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     dfsSetU32(sb, SB_VERSION, DFS_VERSION)
     dfsSetU32(sb, SB_BLOCKSIZE, UInt32(DFS_BS))
     dfsSetU32(sb, SB_TOTALBLOCKS, UInt32(totalBlocks))
-    dfsSetU32(sb, SB_INODECOUNT, UInt32(DFS_INODE_COUNT))
+    dfsSetU32(sb, SB_INODECOUNT, UInt32(inodeCount))
     dfsSetU32(sb, SB_INODEBLOCK, UInt32(inodeBlock))
     dfsSetU32(sb, SB_INODEBLOCKS, UInt32(inodeBlocks))
     dfsSetU32(sb, SB_BITMAPBLOCK, UInt32(bitmapBlock))
@@ -399,11 +406,22 @@ func datafsMount(_ vol: Int, _ device: Int,
         dfsVolumes[vol].uuidLo = dfsU64(z, SB_UUID)
         dfsVolumes[vol].uuidHi = dfsU64(z, SB_UUID + 8)
         dfsVolumes[vol].totalBlocks = Int(dfsU32(z, SB_TOTALBLOCKS))
+        dfsVolumes[vol].inodeCount = Int(dfsU32(z, SB_INODECOUNT))
         dfsVolumes[vol].inodeBlock = Int(dfsU32(z, SB_INODEBLOCK))
         dfsVolumes[vol].inodeBlocks = Int(dfsU32(z, SB_INODEBLOCKS))
         dfsVolumes[vol].bitmapBlock = Int(dfsU32(z, SB_BITMAPBLOCK))
         dfsVolumes[vol].bitmapBlocks = Int(dfsU32(z, SB_BITMAPBLOCKS))
         dfsVolumes[vol].dataStart = Int(dfsU32(z, SB_DATASTART))
+        let v = dfsVolumes[vol]
+        if !dfsHasMagic(z) || dfsU32(z, SB_BLOCKSIZE) != UInt32(DFS_BS) ||
+           v.totalBlocks < 16 || v.totalBlocks > totalBlocks ||
+           v.inodeCount < 1 || v.inodeCount > DFS_INODE_COUNT || v.inodeBlock != 1 ||
+           v.inodeBlocks != (v.inodeCount * DFS_INODE_SIZE + DFS_BS - 1) / DFS_BS ||
+           v.bitmapBlock != v.inodeBlock + v.inodeBlocks ||
+           v.bitmapBlocks != (v.totalBlocks + DFS_BS * 8 - 1) / (DFS_BS * 8) ||
+           v.dataStart != v.bitmapBlock + v.bitmapBlocks || v.dataStart >= v.totalBlocks {
+            dfsZeroBuf(z, DFS_BS); return false
+        }
         dfsZeroBuf(z, DFS_BS)
         if dfsVolumes[vol].bitmapPtr == 0 {
             guard let bm = swiftos_kernel_alloc(UInt(dfsVolumes[vol].bitmapBlocks * DFS_BS), 16) else { return false }
@@ -483,7 +501,7 @@ func datafsPeekUuid(_ device: Int) -> (lo: UInt64, hi: UInt64, formatted: Bool) 
 }
 
 // --- inode introspection (used by the VFS mirror) ---------------------------
-func datafsInodeCount() -> Int { DFS_INODE_COUNT }
+func datafsInodeCount(_ vol: Int) -> Int { dfsValidVol(vol) ? dfsVolumes[vol].inodeCount : 0 }
 func datafsRootInode() -> Int { 0 }
 func datafsInodeUsed(_ vol: Int, _ ino: Int) -> Bool {
     if !dfsLoadInode(vol, ino) { return false }
@@ -532,7 +550,7 @@ func datafsCreate(_ vol: Int, _ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
     // Find a free inode (skip 0 = root).
     var ino = 1
     var free = -1
-    while ino < DFS_INODE_COUNT {
+    while ino < dfsVolumes[vol].inodeCount {
         if dfsLoadInode(vol, ino) && dfsU8(ino0, DI_TYPE) == DFS_T_FREE { free = ino; break }
         ino += 1
     }

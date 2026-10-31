@@ -1233,6 +1233,21 @@ dedicated block device. Per-stage findings land in `docs/NOTES.md` (LM-series).
   `docs/NOTES.md` (LM6). Remaining recorded direction: LM2 (multi-core matmul,
   blocked on the S-series scheduler ungate).
 
+### Hosting disk integration — single-disk A/B and persistent state (2026-10-31)
+
+The existing signed kernel/base installer now reaches the hosting system disk
+through virtio-scsi PCI. A CRC/bounds-checked GPT separates ESP kernel slots,
+base slots, and persistent datafs; ordinary kernel/base updates preserve `/data`.
+Acceptance covers 1/2/4-CPU boots, successful command exit and installation of
+distinct signed kernel/base bytes, confirmation/replay rejection, three-trial
+rollback, 300 durable files, and old 256-inode datafs compatibility. Production
+HTTPS/site seeding is checked across two boots. See [SYSTEM_DISK.md](SYSTEM_DISK.md)
+and the corresponding [implementation notes](NOTES.md).
+
+Remaining limits are explicit: firmware-loader update, automatic certificate
+renewal, unmapped kernel-stack guards, and expanding an existing datafs inode
+table are not delivered by this integration.
+
 ## Phase 2 — toward a full hosting/embedded OS (record, don't build yet)
 
 Once Phase 1 lands (real handles + IPC, basic SMP, at least one driver out of the kernel), the forward build-out makes swift-os a complete OS for its product profiles. Recorded here so Phase 1 decisions don't foreclose it; **not** to be implemented early:

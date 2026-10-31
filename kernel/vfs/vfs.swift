@@ -2223,7 +2223,7 @@ private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
 // recursing into directories. Called once per directory at mount.
 private func datafsMirror(_ vol: Int, _ parentVNode: Int, _ parentInode: Int) {
     var nameBuf = [UInt8](repeating: 0, count: 128)
-    let count = datafsInodeCount()
+    let count = datafsInodeCount(vol)
     var ino = 0
     while ino < count {
         if ino != datafsRootInode() && datafsInodeUsed(vol, ino) && datafsInodeParent(vol, ino) == parentInode {
