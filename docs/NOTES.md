@@ -9489,3 +9489,73 @@ inconsistent traversal. PCI byte/halfword reads now extract fields from aligned
 32-bit config reads; live validation found SCSI on bus 6 / LUN 1, mounted `/data`, and restored
 trusted HTTPS for `/try`. The kernel/base slots were confirmed using SwiftOS,
 which also exercised persistent ESP metadata writes.
+
+### Native automatic TLS renewal (2026-10-31)
+
+The hosting profile now starts supervised crond with boot/twelve-hour ACME
+checks. Renewal uses remaining certificate lifetime rather than file existence,
+persistent account/retry state, a dedicated HTTP-01 root independent of website
+swaps, and a flushed candidate/previous/live directory transaction. The boot
+seeder restores the previous pair after an interrupted publication. nginx is
+validated and reloaded, with a persistent retry marker and operator-readable
+`/data/acme/renewal-status`. See [AUTOMATIC_TLS.md](AUTOMATIC_TLS.md).
+
+Live endpoint inspection exposed ECDSA/SHA-384 issuer signatures at Let's Encrypt.
+The native verifier now supports P-384 and SHA-384; TLS advertises implemented
+P-256/P-384 handshake algorithms and separate supported certificate algorithms.
+The verification-only curve arithmetic adapts the existing Montgomery/Jacobian
+P-256 implementation to twelve limbs, validates point coordinates and the curve
+equation, and rejects malformed DER signature magnitudes. Parameters follow
+[SEC 2 v2 section 2.5.1](https://www.secg.org/sec2-v2.pdf); SHA-384 follows
+[FIPS 180-4](https://csrc.nist.gov/files/pubs/fips/180-4/final/docs/fips180-4.pdf).
+OpenSSL-generated boundary/signature fixtures and the real ACME chain were
+checked independently. The ACME client uses configured DNS, aborts on missing
+entropy, verifies the issued leaf against the requested key/domain/trust roots,
+and decodes bounded HTTP/1.1 chunked certificate responses.
+
+The original image cannot execute an uploaded updater from tmpfs/datafs: ELF
+execution intentionally requires an image/package extent. Its 16 MiB early
+kernel heap also cannot hold an entire production SWSYS package as a tmpfs file.
+A small signed maintenance base supplies the new multipart updater using the
+existing base/kernel staging commands. It retains SSH identity and is temporary;
+ordinary future updates do not require provider Rescue/Rebuild.
+
+A long QEMU transport run on the original hosting kernel faulted in trap_return
+at SP/FAR `0x80014000`. Investigation found that single-page PMM allocation was
+low-zone bounded, but contiguous allocation used the entire physical range.
+EL1 stacks, ELF staging and DMA buffers dereference returned PAs directly;
+a contiguous run above `0x80000000` is outside the identity map under a process
+TTBR0 and can overlap its user VA. `pmmAllocPages` now uses the same low-zone
+boundary as `pmmAllocPage`, returning allocation failure rather than an
+inaccessible kernel pointer. The adversarial allocator test reserves all low
+frames, demonstrates the old unbounded run crossing that exact boundary, and
+checks bounded failure, unchanged accounting and exact-boundary success.
+
+The live-nginx reload gate exposed another boundary mismatch: the kernel returns
+`Errno.addrInUse` as 98, whereas the target newlib header defines EADDRINUSE as
+112. Upstream nginx intentionally tolerates this error during `-t`, but could
+not recognize the raw kernel value and rejected an otherwise valid config while
+the live listener was running. The existing C/newlib bind shim now translates
+this specific error to the target macro. This C change stays inside the allowed
+syscall/libc bridge; the existing C socket ABI probe compares the actual target
+macro via `socketprobe bind-errno`, included in `tests/socket_test.sh`. Kernel
+errno numbers and native Swift syscall results are unchanged.
+
+Acceptance: host renewal-policy, ACME framing/token, independent P-384/SHA-384,
+X.509, TLS and allocator regressions passed; the full production image booted
+with one and two CPUs. Native fault injection checked reload retry and recovery
+of a distinct previous TLS pair. A fresh version-2 single-disk image seeded an
+empty data volume and served publicly trusted HTTPS. On Hetzner, the complete
+signed multipart update installed from SwiftOS, production Let's Encrypt
+issuance succeeded, and an external trusted client observed the new served
+certificate before and after reboot. The boot renewal check ran, and both
+kernel/base slots were health-confirmed. Documentation checks passed.
+
+The post-reboot credential audit exposed a pre-existing datafs metadata gap:
+`vfsChmod` changed only its in-memory node, so private-key mode 0600 reverted
+to the inode's creation mode on remount. datafs now writes through chmod to
+the existing inode mode field before updating the VFS node; I/O failure returns
+EIO instead of reporting success. A subsequent fsync flushes it. The two-boot
+`tests/datafs_test.sh` now checks file mode 0600 and directory mode 0700 as well
+as file contents, and passed with the corrected kernel. Existing installed
+credentials need a one-time chmod after booting that kernel.

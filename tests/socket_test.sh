@@ -89,6 +89,8 @@ await "M12c: shell ready" 120 || drive_fail "root shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line '/bin/socketprobe flags'
 await "SOCKETPROBE-FLAGS-OK" 120 || drive_fail "/bin/socketprobe flags did not report success"
+send_line '/bin/socketprobe bind-errno'
+await "SOCKETPROBE-BIND-ERRNO-OK" 120 || drive_fail "bind errno did not match newlib"
 
 python3 - "$HOST_CLIENT_PORT" >"$HOST_CLIENT_LOG" 2>&1 <<'PY' &
 import socket
@@ -162,6 +164,7 @@ for marker in \
   "socketprobe: accept4 flags OK" \
   "socketprobe: server exchange OK" \
   "SOCKETPROBE-FLAGS-OK" \
+  "SOCKETPROBE-BIND-ERRNO-OK" \
   "SOCKETPROBE-CLIENT-OK" \
   "SOCKETPROBE-SERVER-OK"; do
   if grep -qF "$marker" <<<"$clean"; then

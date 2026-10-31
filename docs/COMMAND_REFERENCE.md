@@ -994,7 +994,7 @@ Connect to a TLS server, perform the current TLS 1.3 client flow, and print
 decrypted response body bytes.
 
 ```text
-tlsget [ip] [port] [host]
+tlsget [--cafile <pem>] [--insecure|-k] [ip] [port] [host]
 ```
 
 Examples:
@@ -1007,9 +1007,10 @@ Notes:
 
 - The default target is `10.0.2.2:443` with host `localhost`.
 - The client sends an HTTPS `GET / HTTP/1.1` request after the handshake.
-- Certificate verification is not complete in this branch. Treat `tlsget` as a
-  TLS runtime smoke path and interoperability test, not as a production trust
-  decision.
+- Certificate verification defaults on using `/etc/ssl/cert.pem`; `--cafile`
+  overrides the roots. `--insecure` is for isolated development fixtures.
+- Authenticated TLS 1.3 handshakes support ECDSA P-256/P-384. Unknown signature
+  schemes fail closed; this is not a general-purpose browser TLS stack.
 
 Acceptance coverage: `tests/tls_test.sh`.
 
@@ -1041,33 +1042,43 @@ Acceptance coverage: `tests/dns_test.sh`.
 
 Obtain an HTTPS certificate end to end from an ACME (RFC 8555) directory over the
 in-tree TLS 1.3 stack, driving directory → newNonce → newAccount → newOrder →
-authz → http-01 → finalize → certificate. A fresh P-256 account key and
-certificate key are generated; the issued PEM chain and key are written under the
+authz → http-01 → finalize → certificate. The P-256 account identity is
+persisted and a fresh certificate key is generated for each issuance; the issued PEM chain and key are written under the
 state directory and `fsync`ed for durability.
 
 ```text
-acme <ip> <port> <dir-path> <domain> <webroot> <statedir> [--force] [--ca <pem>]
+acme renew [--force]
+acme <host> <port> <dir-path> <domain> <webroot> <statedir> [--force] [--probe] [--ca <pem>] [--insecure]
 ```
 
 Examples:
 
 ```sh
-/bin/acme 10.0.2.2 14010 /directory site.swos /data/www /data/acme
-/bin/acme 10.0.2.2 14010 /directory site.swos /data/www /data/acme --force
+/bin/acme renew
+/bin/acme renew --force
+# Isolated mock server, with its own trusted CA:
+/bin/acme 10.0.2.2 14010 /directory site.swos /data/www /data/acme --ca /tmp/mock-ca.pem
 ```
 
 Notes:
 
-- The ACME directory is reached at `https://<ip>:<port><dir-path>`.
+- The directory is reached at `https://<host>:<port><dir-path>` using configured
+  DNS. `--probe` authenticates and fetches the directory without creating an order.
 - `webroot` is the served directory; the http-01 token file is written under
   `<webroot>/.well-known/acme-challenge/<token>`.
 - `statedir` holds the persistent `account.key` and per-domain `cert.pem` /
   `key.pem`. An existing certificate is kept unless `--force` is given.
-- `--ca <pem>` enables TLS server-certificate verification against the given
-  roots. Without it the client does not verify the server certificate — fine for
-  the mock/Pebble harness, not for production trust.
+- TLS verification defaults on using `/etc/ssl/cert.pem`. `--ca <pem>` overrides
+  those roots; `--insecure` is reserved for isolated mock fixtures. Issued chains
+  are checked against the requested domain and generated key when verifying.
+- The production profile runs `acme renew` at boot and every twelve hours. It
+  retains the live TLS pair on issuance failure and validates/reloads nginx after
+  publishing a replacement. See [AUTOMATIC_TLS.md](AUTOMATIC_TLS.md).
+- Last check state is available at `/data/acme/renewal-status`. `renew --force`
+  bypasses the renewal window/retry delay for an explicit rotation check.
 
-Acceptance coverage: `tests/acme_mock_test.sh`, `tests/acme_persist_test.sh`, `tests/acme_verify_test.sh`.
+Acceptance coverage: `tests/acme_mock_test.sh`, `tests/acme_persist_test.sh`,
+`tests/acme_verify_test.sh`, `tests/cert_renewal_test.swift`, `tests/p384_test.sh`.
 
 ## Interactive And Application Commands
 

@@ -46,7 +46,10 @@ QP=""; CURLOG=""
 # serial login path this test drives is available. Do not use the shared
 # build/base.img (may be prod-flavoured / headless from a prior test step).
 printf 'inputd\nsshd\ncrond\n' >"$SERVICES"
-if ! ( cd "$ROOT" && make BASE_IMG="$BASE_IMG" BASE_ROOT="$BASE_ROOT" SWOS_SERVICES_FILE="$SERVICES" base-image ) >"$WORK/base-image.log" 2>&1; then
+if [[ -n "${DATAFS_TEST_BASE_IMAGE:-}" ]]; then
+  # Allow a prebuilt interactive image for focused kernel-only regressions.
+  cp "$DATAFS_TEST_BASE_IMAGE" "$BASE_IMG" || exit 2
+elif ! ( cd "$ROOT" && make BASE_IMG="$BASE_IMG" BASE_ROOT="$BASE_ROOT" SWOS_SERVICES_FILE="$SERVICES" base-image ) >"$WORK/base-image.log" 2>&1; then
   echo "FAIL: could not build datafs base image" >&2
   cat "$WORK/base-image.log" >&2
   exit 2
@@ -75,7 +78,7 @@ dtb_args=()
 await() {  # await MARKER [MAXSEC]
   local marker="$1" max="${2:-60}" n=0
   while (( n < max * 10 )); do
-    grep -qF "$marker" "$CURLOG" 2>/dev/null && return 0
+    grep -qF -- "$marker" "$CURLOG" 2>/dev/null && return 0
     sleep 0.1; n=$((n + 1))
   done
   return 1
@@ -126,6 +129,9 @@ login
 send "echo $PERSISTMARK > /data/persist.txt"
 send 'mkdir /data/subdir'
 send "echo $NESTMARK > /data/subdir/inner.txt"
+send 'chmod 600 /data/persist.txt'
+send 'chmod 700 /data/subdir'
+send 'sync'
 send 'ls /data'
 await "persist.txt" 30 || fail "persist.txt not created under /data (boot 1)"
 await "subdir" 20      || fail "subdir not created under /data (boot 1)"
@@ -141,9 +147,12 @@ send 'cat /data/persist.txt'
 await "$PERSISTMARK" 30 || fail "/data/persist.txt did NOT survive reboot"
 send 'cat /data/subdir/inner.txt'
 await "$NESTMARK" 30 || fail "/data/subdir/inner.txt did NOT survive reboot"
+send 'ls -ld /data/persist.txt /data/subdir'
+await '-rw-------' 30 || fail "file chmod did NOT survive reboot"
+await 'drwx------' 30 || fail "directory chmod did NOT survive reboot"
 send 'exit'
 sleep 0.3
 stop_qemu
 
-echo "PASS: /data datafs files persist across reboot (D1 acceptance)"
+echo "PASS: /data datafs files and chmod persist across reboot (D1 acceptance)"
 exit 0

@@ -12,6 +12,32 @@
 private let OID_ECDSA_SHA256: [UInt8] = [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02]      // 1.2.840.10045.4.3.2
 private let OID_RSA_SHA256: [UInt8]   = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B] // 1.2.840.113549.1.1.11
 
+private let OID_ECDSA_SHA384: [UInt8] = [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x03]
+
+func ecdsaP384VerifyDER(point97: [UInt8], hash48: [UInt8], derSig: [UInt8]) -> Bool {
+    if point97.count != 97 || point97[0] != 4 || hash48.count != 48 { return false }
+    guard let seq = derAt(derSig, 0), seq.tag == 0x30, seq.end == derSig.count else { return false }
+    let kids = derChildren(derSig, seq)
+    if kids.count != 2 { return false }
+    func magnitude(_ t: DERTLV) -> [UInt8]? {
+        if t.tag != 2 || t.cstart == t.end || derSig[t.cstart] & 0x80 != 0 { return nil }
+        var bytes = Array(derSig[t.cstart..<t.end])
+        if bytes.count > 1 && bytes[0] == 0 {
+            if bytes[1] & 0x80 == 0 { return nil }
+            bytes.removeFirst()
+        }
+        if bytes.count > 48 { return nil }
+        return [UInt8](repeating: 0, count: 48 - bytes.count) + bytes
+    }
+    guard let r = magnitude(kids[0]), let sigS = magnitude(kids[1]) else { return false }
+    let x = Array(point97[1..<49]), y = Array(point97[49..<97])
+    return x.withUnsafeBytes { xp in y.withUnsafeBytes { yp in hash48.withUnsafeBytes { hp in
+        r.withUnsafeBytes { rp in sigS.withUnsafeBytes { sp in
+            p384Verify(xp.baseAddress!, yp.baseAddress!, hp.baseAddress!, rp.baseAddress!, sp.baseAddress!)
+        } }
+    } } }
+}
+
 /// An ASN.1 INTEGER's magnitude, leading zeros stripped, left-padded to 32 bytes
 /// (for an ECDSA P-256 r/s component). Returns [] if it does not fit.
 private func intTo32(_ b: [UInt8], _ t: DERTLV) -> [UInt8] {
@@ -45,6 +71,13 @@ func ecdsaP256VerifyDER(point65: [UInt8], hash32: [UInt8], derSig: [UInt8]) -> B
 /// Verify `child`'s signature against `issuer`'s public key. Does NOT check
 /// names, validity, or basic constraints — that is the chain-walk's job (V2).
 func x509VerifyChainLink(child: X509Cert, issuer: X509Cert) -> Bool {
+    if child.sigAlgOID == OID_ECDSA_SHA384 {
+        var digest = [UInt8](repeating: 0, count: 48)
+        child.tbs.withUnsafeBytes { msg in digest.withUnsafeMutableBytes { out in
+            sha384(msg.baseAddress!, child.tbs.count, out.baseAddress!)
+        } }
+        return ecdsaP384VerifyDER(point97: issuer.spkiKey, hash48: digest, derSig: child.signature)
+    }
     var h = [UInt8](repeating: 0, count: 32)
     child.tbs.withUnsafeBytes { tp in
         h.withUnsafeMutableBytes { hp in sha256(tp.baseAddress!, child.tbs.count, hp.baseAddress!) }

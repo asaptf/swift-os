@@ -93,6 +93,41 @@ func parseHTTPResponse(_ data: [UInt8]) -> HTTPResponse? {
     }
 
     var body = Array(data[(sep + 4)...])
+    // ACME certificate responses can exceed HTTP servers' automatic
+    // Content-Length buffering threshold and use HTTP/1.1 chunked encoding.
+    if let encoding = headers.first(where: { eqASCIICaseless($0.name, a("Transfer-Encoding")) }) {
+        if !eqASCIICaseless(encoding.value, a("chunked")) { return nil }
+        if headers.contains(where: { eqASCIICaseless($0.name, a("Content-Length")) }) { return nil }
+        var cursor = 0, decoded: [UInt8] = []
+        while cursor < body.count {
+            let eol = findSeq(body, a("\r\n"), cursor)
+            if eol < 0 { return nil }
+            var size = 0, digits = 0
+            for c in body[cursor..<eol] {
+                if c == 59 { break } // chunk extension
+                let digit: Int
+                if c >= 48 && c <= 57 { digit = Int(c - 48) }
+                else if c >= 65 && c <= 70 { digit = Int(c - 65) + 10 }
+                else if c >= 97 && c <= 102 { digit = Int(c - 97) + 10 }
+                else { return nil }
+                if size > (262144 - digit) / 16 { return nil }
+                size = size * 16 + digit; digits += 1
+            }
+            if digits == 0 { return nil }
+            cursor = eol + 2
+            if size == 0 {
+                if cursor + 2 > body.count { return nil }
+                if (body[cursor] != 13 || body[cursor + 1] != 10) &&
+                   findSeq(body, a("\r\n\r\n"), cursor) < 0 { return nil }
+                return HTTPResponse(status: status, headers: headers, body: decoded)
+            }
+            if size > body.count - cursor || decoded.count + size > 262144 { return nil }
+            decoded += body[cursor..<(cursor + size)]; cursor += size
+            if cursor + 2 > body.count || body[cursor] != 13 || body[cursor + 1] != 10 { return nil }
+            cursor += 2
+        }
+        return nil
+    }
     // honor Content-Length if present and shorter
     for h in headers where eqASCIICaseless(h.name, a("Content-Length")) {
         var n = 0
@@ -358,3 +393,12 @@ func acmeChallengeReadyPayload() -> [UInt8] { a("{}") }
 
 /// POST-as-GET uses an empty payload (signed protected header, no payload).
 func acmePostAsGetPayload() -> [UInt8] { [] }
+
+// HTTP-01 tokens become path components. Reject traversal and non-base64url
+// input before touching the filesystem, even from an authenticated CA endpoint.
+func acmeHTTPTokenValid(_ token: [UInt8]) -> Bool {
+    !token.isEmpty && token.count <= 256 && token.allSatisfy {
+        ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) ||
+        ($0 >= 48 && $0 <= 57) || $0 == 45 || $0 == 95
+    }
+}

@@ -523,6 +523,12 @@ func datafsInodeMode(_ vol: Int, _ ino: Int) -> UInt32 {
     if !dfsLoadInode(vol, ino) { return 0 }
     return dfsU32(dfsVolumes[vol].inoPtr, DI_MODE)
 }
+// Write through permission changes; fsync flushes the device cache afterward.
+func datafsSetMode(_ vol: Int, _ ino: Int, _ mode: UInt32) -> Bool {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || !dfsLoadInode(vol, ino) { return false }
+    dfsSetU32(dfsVolumes[vol].inoPtr, DI_MODE, mode & 0o7777)
+    return dfsStoreInode(vol, ino)
+}
 func datafsInodeMtime(_ vol: Int, _ ino: Int) -> UInt64 {
     if !dfsLoadInode(vol, ino) { return 0 }
     return dfsU64(dfsVolumes[vol].inoPtr, DI_MTIME)

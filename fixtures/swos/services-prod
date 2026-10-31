@@ -5,3 +5,4 @@ nginx-supervised
 sshd-supervised
 inputd
 llmd-supervised
+crond-supervised

@@ -137,6 +137,15 @@ struct ACMETest {
         let (_, plGet) = checkJWS(jwsGet, pubX, pubY, "post-as-get")
         check(plGet == "", "POST-as-GET signed payload is empty string")
 
+        check(acmeHTTPTokenValid(bytes("MOCKTOKEN-abc123_xyz")), "base64url challenge token accepted")
+        for token in ["", "../account.key", "a/b", "abc=", "a%2fb"] {
+            check(!acmeHTTPTokenValid(bytes(token)), "unsafe challenge path refused")
+        }
+        let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ntest\r\n3;extension=x\r\n123\r\n0\r\n\r\n"
+        check(parseHTTPResponse(bytes(chunked))?.body == bytes("test123"), "chunked ACME body decoded")
+        for malformed in ["Z\r\nx\r\n0\r\n\r\n", "4\r\nx", "FFFFFFFFFFFFFFFF\r\n", "1\r\nxXX0\r\n\r\n"] {
+            check(parseHTTPResponse(bytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + malformed)) == nil, "bad chunk rejected")
+        }
         if failed {
             FileHandle.standardError.write(Data("acme_test: FAILED\n".utf8))
             exit(1)

@@ -1244,8 +1244,12 @@ rollback, 300 durable files, and old 256-inode datafs compatibility. Production
 HTTPS/site seeding is checked across two boots. See [SYSTEM_DISK.md](SYSTEM_DISK.md)
 and the corresponding [implementation notes](NOTES.md).
 
-Remaining limits are explicit: firmware-loader update, automatic certificate
-renewal, unmapped kernel-stack guards, and expanding an existing datafs inode
+Automatic native TLS renewal is integrated in the production profile, including
+persistent account/retry state and recovery of interrupted certificate swaps.
+See [AUTOMATIC_TLS.md](AUTOMATIC_TLS.md).
+
+Remaining limits are explicit: firmware-loader update, unmapped kernel-stack
+guards, and expanding an existing datafs inode
 table are not delivered by this integration.
 
 ## Phase 2 — toward a full hosting/embedded OS (record, don't build yet)

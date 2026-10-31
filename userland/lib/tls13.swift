@@ -456,11 +456,16 @@ final class TLS13Client {
         e16(43); e16(3); e8(2); e16(0x0304)
         // supported_groups (10): list of one = x25519 (0x001d).
         e16(10); e16(4); e16(2); e16(0x001d)
-        // signature_algorithms (13): a permissive set (we don't verify, but the
-        // server may require the extension to be present). Offer common schemes.
-        let sigs: [Int] = [0x0403, 0x0804, 0x0401, 0x0805, 0x0501, 0x0806, 0x0601, 0x0203]
+        // Advertise only implemented handshake schemes when authenticating.
+        // X.509 issuer algorithms are negotiated separately below.
+        let sigs: [Int] = verifyEnabled ? [0x0403, 0x0503] :
+            [0x0403, 0x0503, 0x0804, 0x0401, 0x0805, 0x0501, 0x0806, 0x0601, 0x0203]
         e16(13); e16(2 + sigs.count * 2); e16(sigs.count * 2)
         for s in sigs { e16(s) }
+        if verifyEnabled {
+            // signature_algorithms_cert (50): ECDSA SHA-256/SHA-384 and RSA SHA-256.
+            e16(50); e16(8); e16(6); e16(0x0403); e16(0x0503); e16(0x0401)
+        }
         // key_share (51): one entry: group x25519, our 32-byte public key.
         e16(51); e16(2 + 2 + 2 + 32); e16(2 + 2 + 32); e16(0x001d); e16(32)
         for b in ephPublic { ext.append(b) }
@@ -821,7 +826,7 @@ final class TLS13Client {
     }
 
     /// Verify the server CertificateVerify (RFC 8446 §4.4.3) signature over the
-    /// CH..Certificate transcript with the leaf key (ECDSA-P256 only), then run
+    /// CH..Certificate transcript with the leaf key (ECDSA P-256/P-384), then run
     /// the full chain/host/date validation. Sets lastError and returns false on
     /// any failure.
     private func verifyCertificateVerify(full: UnsafeRawPointer, fullLen: Int) -> Bool {
@@ -846,8 +851,15 @@ final class TLS13Client {
             h.withUnsafeMutableBytes { hp in sha256(cp.baseAddress!, content.count, hp.baseAddress!) }
         }
 
-        if scheme != 0x0403 { lastError = 124; return false }   // ecdsa_secp256r1_sha256 only
-        if !ecdsaP256VerifyDER(point65: leaf.spkiKey, hash32: h, derSig: sig) { lastError = 125; return false }
+        if scheme == 0x0403 {
+            if !ecdsaP256VerifyDER(point65: leaf.spkiKey, hash32: h, derSig: sig) { lastError = 125; return false }
+        } else if scheme == 0x0503 {
+            var digest = [UInt8](repeating: 0, count: 48)
+            content.withUnsafeBytes { cp in digest.withUnsafeMutableBytes { out in
+                sha384(cp.baseAddress!, content.count, out.baseAddress!)
+            } }
+            if !ecdsaP384VerifyDER(point97: leaf.spkiKey, hash48: digest, derSig: sig) { lastError = 125; return false }
+        } else { lastError = 124; return false }
 
         if !x509VerifyChain(leaf: leaf, intermediates: chainInters, roots: trustRoots,
                             hostname: expectHostname, now: verifyNow) { lastError = 126; return false }

@@ -1245,7 +1245,7 @@ $(BUILD)/user_tcpget.o: userland/tcpget.swift userland/lib/swift_user.h Makefile
 
 # /bin/tlsget links the pure-Swift TLS 1.3 client + crypto into one module
 # (mirrors the host tls_handshake_test target and the console-login+sha256 rule).
-TLS_SWIFT_SRCS := userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift
+TLS_SWIFT_SRCS := userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift
 $(BUILD)/user_tlsget.o: userland/tlsget.swift $(TLS_SWIFT_SRCS) userland/lib/asn1.swift userland/lib/truststore.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/tlsget.swift $(TLS_SWIFT_SRCS) userland/lib/asn1.swift userland/lib/truststore.swift -o $@
 
@@ -1264,7 +1264,7 @@ SC2_CONTROL_SRCS := \
 	swiftcube/control/Channel.swift swiftcube/control/Controller.swift swiftcube/control/Agent.swift \
 	swiftcube/control/SC2Boot.swift \
 	userland/lib/tls13.swift userland/lib/asn1.swift userland/lib/x509.swift \
-	userland/lib/x509_verify.swift userland/lib/rsa.swift \
+	userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift \
 	kernel/crypto/p256.swift kernel/crypto/sha256.swift kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift
 # SC3: the Cell-supervisor seam + slet reconcile loop. These compile into the on-device
 # `slet` ELF (proving the whole reconcile loop is Embedded-Swift-clean); the host
@@ -1324,8 +1324,8 @@ $(BUILD)/user_swupdate.o: userland/swupdate.swift $(SWUPDATE_SWIFT_SRCS) userlan
 
 # /bin/acme links the ACME message layer + JOSE/ASN.1 + P-256 over the same
 # TLS 1.3 client as tlsget, all into one Embedded module.
-ACME_SWIFT_SRCS := userland/lib/acme.swift userland/lib/jose.swift userland/lib/asn1.swift \
-  userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift userland/lib/rsa.swift \
+ACME_SWIFT_SRCS := userland/acme_renew.swift userland/lib/cert_renewal.swift userland/lib/acme.swift userland/lib/jose.swift userland/lib/asn1.swift \
+  userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift \
   kernel/crypto/p256.swift kernel/crypto/sha256.swift \
   kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift
 $(BUILD)/user_acme.o: userland/acme_client.swift $(ACME_SWIFT_SRCS) userland/lib/swift_user.h Makefile | $(BUILD)/.dir
@@ -2233,7 +2233,7 @@ CONTROL_CORE = \
 	swiftcube/control/Agent.swift
 CONTROL_TLS_DEPS = \
 	userland/lib/tls13.swift userland/lib/asn1.swift userland/lib/x509.swift \
-	userland/lib/x509_verify.swift userland/lib/rsa.swift \
+	userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift \
 	kernel/crypto/p256.swift kernel/crypto/sha256.swift \
 	kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift
 control-test: | $(BUILD)/.dir
@@ -2658,7 +2658,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(BUILD)/identity_test
 	$(HOST_SWIFTC) tests/x25519_test.swift kernel/crypto/x25519.swift -o $(BUILD)/x25519_test
 	$(BUILD)/x25519_test
-	$(HOST_SWIFTC) tests/tls_handshake_test.swift userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift -o $(BUILD)/tls_handshake_test
+	$(HOST_SWIFTC) tests/tls_handshake_test.swift userland/lib/tls13.swift userland/lib/x509.swift userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift kernel/crypto/x25519.swift kernel/crypto/chacha20poly1305.swift -o $(BUILD)/tls_handshake_test
 	$(BUILD)/tls_handshake_test
 	$(HOST_SWIFTC) tests/llm_engine_test.swift userland/lib/llama2.swift -o $(BUILD)/llm_engine_test
 	$(BUILD)/llm_engine_test
@@ -2674,13 +2674,16 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(BUILD)/jose_test
 	$(HOST_SWIFTC) -O tests/acme_test.swift userland/lib/acme.swift userland/lib/jose.swift userland/lib/asn1.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift -o $(BUILD)/acme_test
 	$(BUILD)/acme_test
+	$(HOST_SWIFTC) tests/cert_renewal_test.swift userland/lib/cert_renewal.swift -o $(BUILD)/cert_renewal_test
+	$(BUILD)/cert_renewal_test
+	./tests/p384_test.sh
 	$(HOST_SWIFTC) -O tests/x509_test.swift userland/lib/x509.swift -o $(BUILD)/x509_test
 	$(BUILD)/x509_test
 	$(HOST_SWIFTC) -O tests/rsa_test.swift userland/lib/rsa.swift kernel/crypto/sha256.swift -o $(BUILD)/rsa_test
 	$(BUILD)/rsa_test
-	$(HOST_SWIFTC) -O tests/x509_verify_test.swift userland/lib/x509.swift userland/lib/x509_verify.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift -o $(BUILD)/x509_verify_test
+	$(HOST_SWIFTC) -O tests/x509_verify_test.swift userland/lib/x509.swift userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift -o $(BUILD)/x509_verify_test
 	$(BUILD)/x509_verify_test
-	$(HOST_SWIFTC) -O tests/x509_chain_test.swift userland/lib/x509.swift userland/lib/x509_verify.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift -o $(BUILD)/x509_chain_test
+	$(HOST_SWIFTC) -O tests/x509_chain_test.swift userland/lib/x509.swift userland/lib/x509_verify.swift kernel/crypto/p384.swift kernel/crypto/sha384.swift userland/lib/rsa.swift kernel/crypto/p256.swift kernel/crypto/sha256.swift -o $(BUILD)/x509_chain_test
 	$(BUILD)/x509_chain_test
 	./tests/tls_verify_test.sh
 	$(RUNTEST) ./tests/tls_truststore_test.sh
@@ -4353,7 +4356,7 @@ $(KERNELBOOT): tools/kernelboot.swift kernel/crypto/sha256.swift kernel/crypto/e
 
 kernelboot: $(KERNELBOOT)
 
-$(BASE_IMG): $(BASEPACK) $(BASE_SEED_FILES) $(BASE_EXEC_ELFS) $(PKGHELLO_PKG) $(PKGREPO_PUB) $(MODEL_BIN) $(MODEL_TOK) $(MODEL15_Q8) $(MODEL_TOK32) $(MODELMANIFEST) $(MODELSIGN) $(SIGNING_SEED) $(SIGNING_PUB) $(IMG_SIGNING_SEED) $(IMG_SIGNING_PUB) $(SSHD_HOST_SEED_FILE) $(SSHD_KEX_SEED_FILE) $(SSHD_AUTHORIZED_KEYS_FILE) $(NET_IPV6_CONFIG_FILE) $(SWOS_SERVICES_FILE) $(SQLITE_BIN) $(NGINX_BIN) $(NGINX_CERT) $(SITE_SIGNING_PUB) $(SITE_TEST_DEPS) $(OS_STAGE_DEPS) $(KINSTALL_TEST_DEPS) Makefile
+$(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPACK) $(BASE_SEED_FILES) $(BASE_EXEC_ELFS) $(PKGHELLO_PKG) $(PKGREPO_PUB) $(MODEL_BIN) $(MODEL_TOK) $(MODEL15_Q8) $(MODEL_TOK32) $(MODELMANIFEST) $(MODELSIGN) $(SIGNING_SEED) $(SIGNING_PUB) $(IMG_SIGNING_SEED) $(IMG_SIGNING_PUB) $(SSHD_HOST_SEED_FILE) $(SSHD_KEX_SEED_FILE) $(SSHD_AUTHORIZED_KEYS_FILE) $(NET_IPV6_CONFIG_FILE) $(SWOS_SERVICES_FILE) $(SQLITE_BIN) $(NGINX_BIN) $(NGINX_CERT) $(SITE_SIGNING_PUB) $(SITE_TEST_DEPS) $(OS_STAGE_DEPS) $(KINSTALL_TEST_DEPS) Makefile
 	rm -rf $(BASE_ROOT)
 	mkdir -p $(BASE_ROOT)
 	cp -R base/. $(BASE_ROOT)/
@@ -4365,6 +4368,7 @@ $(BASE_IMG): $(BASEPACK) $(BASE_SEED_FILES) $(BASE_EXEC_ELFS) $(PKGHELLO_PKG) $(
 	if [ -n "$(SSHD_AUTHORIZED_KEYS_FILE)" ]; then cp "$(SSHD_AUTHORIZED_KEYS_FILE)" $(BASE_ROOT)/etc/ssh/authorized_keys; fi
 	if [ -n "$(NET_IPV6_CONFIG_FILE)" ]; then cp "$(NET_IPV6_CONFIG_FILE)" $(BASE_ROOT)/etc/swos/net-ipv6; fi
 	if [ -n "$(SWOS_SERVICES_FILE)" ]; then cp "$(SWOS_SERVICES_FILE)" $(BASE_ROOT)/etc/swos/services; fi
+	if [ "$(BASE_PROFILE)" = prod ]; then cp fixtures/swos/crontab-prod $(BASE_ROOT)/etc/crontab; cp fixtures/swos/acme-domain-prod $(BASE_ROOT)/etc/swos/acme-domain; fi
 	mkdir -p $(BASE_ROOT)/bin
 	mkdir -p $(BASE_ROOT)/etc/pkg
 	mkdir -p $(BASE_ROOT)/packages

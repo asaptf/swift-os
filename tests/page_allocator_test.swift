@@ -204,6 +204,20 @@ struct PageAllocatorTest {
             }
         }
 
+        var zoneBitmap = [UInt64](repeating: 0, count: 1)
+        zoneBitmap.withUnsafeMutableBufferPointer { buffer in
+            var allocator = PageAllocator(base: 0x7FFF_8000, pageCount: 16, bitmap: buffer.baseAddress!)
+            allocator.reserve(base: 0x7FFF_8000, count: 8)
+            let before = allocator.freePages
+            expect(allocator.allocateContiguousInRange(8, 0, 8) == nil, "kernel runs cannot escape exhausted low zone")
+            expect(allocator.freePages == before, "failed bounded run leaves allocator unchanged")
+            expect(allocator.allocateContiguous(8) == 0x8000_0000, "unbounded run demonstrates high-zone hazard")
+            expect(allocator.allocateContiguousInRange(1, -1, 8) == nil, "negative range refused")
+            expect(allocator.allocateContiguousInRange(1, 0, 17) == nil, "out-of-range upper bound refused")
+            for i in 0..<8 { allocator.free(0x7FFF_8000 + UInt(i) * PageAllocator.pageSize) }
+            expect(allocator.allocateContiguousInRange(8, 0, 8) == 0x7FFF_8000, "low run may end exactly at zone boundary")
+        }
+
         print("PASS: page allocator unit + adversarial + concurrent stress tests")
     }
 }

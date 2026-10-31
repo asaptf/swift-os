@@ -68,6 +68,8 @@ specific audience.
 | Read the recorded SwiftCube orchestrator design (record-only design note) | [SwiftCube Design](SWIFTCUBE_DESIGN.md) |
 | Understand the immutable base image | [Base Image](BASE_IMAGE.md) |
 | Understand the A/B update-store image, target commands, and rollback flow | [Update Store](UPDATE_STORE.md) |
+| Build a single GPT hosting disk with coordinated kernel/base updates and persistent `/data` | [System Disk](SYSTEM_DISK.md) |
+| Operate native HTTPS certificate renewal and recover interrupted rotations | [Automatic TLS Renewal](AUTOMATIC_TLS.md) |
 | Build, inspect, boot, test, and troubleshoot package, repository, ports, and static-host artifacts | [Package Guide](PACKAGE_GUIDE.md) |
 | Understand package format and package-manager direction | [Package Management](PACKAGE_MANAGEMENT.md) |
 | Design package recipes, seed package fixtures, CI smoke tests, static-host, and hosted URL publishing | [Package Build Automation Guide](PACKAGE_BUILD_AUTOMATION.md) |

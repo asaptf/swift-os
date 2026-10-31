@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // socketprobe.c - C/newlib socket and fd-flag compatibility proof.
 
 #include <errno.h>
@@ -232,7 +233,36 @@ static int run_server(const char *port) {
     return 0;
 }
 
+// Exercise the target newlib errno macro rather than a host/Linux constant.
+static int run_bind_errno(void) {
+    int first = socket(AF_INET, SOCK_STREAM, 0);
+    int second = socket(AF_INET, SOCK_STREAM, 0);
+    if (first < 0 || second < 0) { return 1; }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(45009);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    int one = 1;
+    setsockopt(first, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(second, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    if (bind(first, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(first, 1) != 0) {
+        close(first); close(second); return 1;
+    }
+    errno = 0;
+    int rc = bind(second, (struct sockaddr *)&addr, sizeof(addr));
+    int result = errno;
+    close(second); close(first);
+    if (rc != -1 || result != EADDRINUSE) {
+        printf("socketprobe: bind errno=%d expected=%d rc=%d\n", result, EADDRINUSE, rc);
+        return 1;
+    }
+    printf("SOCKETPROBE-BIND-ERRNO-OK\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "bind-errno") == 0) { return run_bind_errno(); }
     if (argc >= 2 && strcmp(argv[1], "flags") == 0) {
         return run_flags();
     }
@@ -242,6 +272,6 @@ int main(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[1], "server") == 0) {
         return run_server(argv[2]);
     }
-    printf("usage: socketprobe flags | client HOST PORT | server PORT\n");
+    printf("usage: socketprobe flags | bind-errno | client HOST PORT | server PORT\n");
     return 2;
 }

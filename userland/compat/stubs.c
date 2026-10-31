@@ -2509,7 +2509,11 @@ W int bind(int fd, const struct sockaddr *addr, socklen_t len) {
     unsigned short port = 0;
     int family = sockaddr_endpoint(addr, len, 0, &port);
     if (family < 0) { return -1; }
-    return sysret(sys3(SYS_BIND, fd, (long)port, 0));
+    long r = sys3(SYS_BIND, fd, (long)port, 0);
+    // The kernel ABI uses Errno.addrInUse (98); newlib's EADDRINUSE is 112.
+    // Translate at the libc boundary so callers such as nginx -t can classify it.
+    if (r == -98) { errno = EADDRINUSE; return -1; }
+    return sysret(r);
 }
 
 W int connect(int fd, const struct sockaddr *addr, socklen_t len) {

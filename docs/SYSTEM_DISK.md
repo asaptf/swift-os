@@ -99,9 +99,9 @@ The production nginx config reads `/data/tls/current/server.crt` and
 pair into a staging directory, restricts the private key, flushes, and renames
 the directory into place. Subsequent boots/OS updates retain the existing pair.
 Renewals can therefore replace the pair on `/data` and reload nginx without
-rebuilding the base image. Certificate issuance and scheduled renewal are
-separate operator actions; a Certbot timer in temporary Rescue Linux does not
-survive returning to SwiftOS.
+rebuilding the base image. The production profile schedules native renewal
+inside SwiftOS; see [AUTOMATIC_TLS.md](AUTOMATIC_TLS.md). A Certbot timer in
+temporary Rescue Linux is not used.
 
 New hosting data volumes reserve 1,024 inodes (files and directories). Existing
 volumes retain the inode count recorded in their superblock, including the older
@@ -109,6 +109,10 @@ volumes retain the inode count recorded in their superblock, including the older
 Tiny volumes retain 256 inodes. The approximately 4 MiB per-file limit and lack
 of a filesystem journal still apply. Initial site seeding publishes its directory
 only after the complete copy has been flushed.
+
+Permission changes made with `chmod` write through to datafs inode metadata;
+`fsync` or `sync` makes those changes durable. The two-boot
+`tests/datafs_test.sh` checks retained file contents and modes 0600/0700.
 
 ## Acceptance
 

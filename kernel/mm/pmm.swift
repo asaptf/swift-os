@@ -177,7 +177,11 @@ func pmmAllocPageHigh() -> UInt {
 @_cdecl("pmm_alloc_pages")
 func pmmAllocPages(_ count: Int) -> UInt {
     pmmWithAllocator(default: UInt(0)) { allocator in
-        allocator.allocateContiguous(count) ?? 0
+        // Contiguous clients (EL1 stacks, ELF staging, DMA buffers) dereference
+        // the returned PA directly. Like pmmAllocPage, stay in the low identity
+        // map; a high frame can alias/unmap a user VA under the process TTBR0.
+        let lowEnd = pmmLowZoneFrames > 0 ? pmmLowZoneFrames : allocator.pageCount
+        return allocator.allocateContiguousInRange(count, 0, lowEnd) ?? 0
     }
 }
 

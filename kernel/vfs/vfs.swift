@@ -5075,10 +5075,8 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     return 0
 }
 
-// chmod/chown — change a tmpfs node's permission bits / owning principal. The
-// base FS is read-only, so only tmpfs nodes are mutable; like the other
-// namespace mutations (M13b) this requires capTmpWrite. Cosmetic for ls -l,
-// since tmpfs is ephemeral, but completes the M13c ownership story.
+// chmod/chown change writable nodes under capTmpWrite. datafs chmod writes
+// through to its inode so a later fsync preserves permissions across reboot.
 func vfsChmod(path pathVA: UInt, mode: UInt) -> Int {
     guard let path = userCString(pathVA) else { return Errno.invalid.code }
     if !mayWriteTmp() { return Errno.access.code }
@@ -5088,7 +5086,11 @@ func vfsChmod(path pathVA: UInt, mode: UInt) -> Int {
     if node == -1 { return Errno.noEntry.code }
     if !confinedAllows(node) { return Errno.access.code }
     if nodes[node].readOnly { return Errno.readOnly.code }
-    nodes[node].mode = UInt32(mode & 0o7777)
+    let bits = UInt32(mode & 0o7777)
+    if nodes[node].dataFs && !datafsSetMode(nodes[node].dfsVolume, nodes[node].dfsInode, bits) {
+        return Errno.io.code
+    }
+    nodes[node].mode = bits
     return 0
 }
 

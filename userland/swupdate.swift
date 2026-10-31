@@ -276,6 +276,16 @@ private func seedTLS() -> Bool {
         return statMode(cz("/data/tls/current/server.crt")) != nil &&
                statMode(cz("/data/tls/current/server.key")) != nil
     }
+    // A renewal may have stopped between retiring current and publishing next.
+    // Restore the last known working pair before nginx starts; never reseed it
+    // with an older baked certificate after a crash.
+    let previous = cz("/data/tls/renew-prev")
+    if statMode(cz("/data/tls/renew-prev/server.crt")) != nil &&
+       statMode(cz("/data/tls/renew-prev/server.key")) != nil {
+        if sRename(previous, current) != 0 || !syncData() { return false }
+        put("swupdate: seed: recovered previous TLS pair\n")
+        return true
+    }
     _ = sMkdir(cz("/data/tls"))
     let next = cz("/data/tls/seed-next")
     if statMode(next) != nil { deleteTree(next) }
@@ -868,6 +878,7 @@ private func confirm(auto: Bool) -> Int32 {
 private func usage() {
     put("usage: swupdate seed | swupdate apply-local <bundle.swsite> | swupdate site <https-url>\n")
     put("       swupdate os <https-url> | swupdate os-apply-local <bundle.swsys>\n")
+    put("       swupdate os-apply-parts <part-0> ... <part-N>\n")
     put("       swupdate confirm [--auto]\n")
 }
 
@@ -902,6 +913,27 @@ func main(_ argc: Int32,
     if cstrEq(cmdp, "os") {
         guard argc >= 3, let p = argv[2] else { usage(); return 2 }
         return osUpdate(p)
+    }
+    if cstrEq(cmdp, "os-apply-parts") {
+        // datafs currently limits a single file to 4 MiB. Reassemble bounded
+        // transport parts in memory, then apply the SAME signed-bundle verifier
+        // before any staging or selector changes. Part order is argv order.
+        if argc < 3 || argc > 34 { usage(); return 2 }
+        var bundle: [UInt8] = []
+        for arg in 2..<Int(argc) {
+            guard let p = argv[arg] else { return 2 }
+            var path: [CChar] = []
+            var i = 0
+            while p[i] != 0 && i < 4096 { path.append(p[i]); i += 1 }
+            if i == 4096 { return 2 }
+            path.append(0)
+            guard let part = readFileFully(path, 4 * 1024 * 1024), !part.isEmpty,
+                  part.count <= maxOsBundleBytes - bundle.count else {
+                put("swupdate: cannot read bounded OS bundle part\n"); return 1
+            }
+            bundle += part
+        }
+        return applyOsBundleBytes(bundle)
     }
     if cstrEq(cmdp, "os-apply-local") {
         guard argc >= 3, let p = argv[2] else { usage(); return 2 }

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Check on boot and every twelve hours; the client persists retry backoff.
+@reboot /bin/acme renew
+@every 12h /bin/acme renew

@@ -107,9 +107,14 @@ struct PageAllocator {
 
     /// Allocate `count` physically contiguous frames. Returns the base address.
     mutating func allocateContiguous(_ count: Int) -> UInt? {
-        if count <= 0 || count > freePages { return nil }
-        var start = 0
-        while start + count <= pageCount {
+        allocateContiguousInRange(count, 0, pageCount)
+    }
+
+    mutating func allocateContiguousInRange(_ count: Int, _ lo: Int, _ hi: Int) -> UInt? {
+        if lo < 0 || hi < lo || hi > pageCount || count <= 0 ||
+           count > freePages || count > hi - lo { return nil }
+        var start = lo
+        while start <= hi - count {
             var run = 0
             while run < count && !test(start + run) { run += 1 }
             if run == count {

@@ -15,9 +15,10 @@
 #
 # Usage: acme_mock_server.py PORT CERT KEY BASE_URL ISSUED_PEM CSR_OUT REQLOG
 
-import sys, ssl, json, base64
+import sys, ssl, json, base64, os, subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+OPENSSL   = os.environ.get("OPENSSL", "openssl")
 PORT      = int(sys.argv[1])
 CERT      = sys.argv[2]
 KEY       = sys.argv[3]
@@ -131,8 +132,20 @@ class Handler(BaseHTTPRequestHandler):
                 with open(CSR_OUT, "wb") as f:
                     f.write(der)
                 log(f"captured CSR {len(der)}B")
+                if os.environ.get("ACME_SIGN_CSR") == "1":
+                    global ISSUED_PEM
+                    subprocess.run([OPENSSL, "x509", "-req", "-inform", "DER", "-in", CSR_OUT,
+                                    "-CA", CERT, "-CAkey", KEY, "-set_serial", "1001",
+                                    "-days", "2", "-copy_extensions", "copyall",
+                                    "-out", CSR_OUT + ".pem"], check=True, capture_output=True)
+                    with open(CSR_OUT + ".pem", "rb") as issued:
+                        ISSUED_PEM = issued.read()
+
             except Exception as e:
                 log(f"CSR capture failed: {e}")
+                if os.environ.get("ACME_SIGN_CSR") == "1":
+                    self._json(500, {"status": "invalid"})
+                    return
             STATE["finalized"] = True
             self._json(200, {
                 "status": "valid",

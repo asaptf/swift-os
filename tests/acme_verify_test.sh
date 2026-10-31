@@ -34,6 +34,10 @@ if [[ ! -x "$OPENSSL" ]]; then
   command -v openssl >/dev/null 2>&1 && OPENSSL="$(command -v openssl)" || { echo "SKIP: openssl" >&2; exit 0; }
 fi
 
+# Fixture options require OpenSSL 3 rather than the macOS LibreSSL command.
+if [[ "$($OPENSSL version)" == LibreSSL* && -x /opt/homebrew/opt/openssl@3/bin/openssl ]]; then
+    OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl
+fi
 W="$(mktemp -d -t swiftos-acmev.XXXXXX)"; LOG="$(mktemp -t swiftos-acmev-log.XXXXXX)"
 PIDFILE="$(mktemp -t swiftos-acmev-pid.XXXXXX)"; INFIFO="$(mktemp -u -t swiftos-acmev-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""; SPID=""
@@ -55,7 +59,7 @@ trap 'stop_all; exec 3>&- 2>/dev/null; rm -rf "$W" "$LOG" "$PIDFILE" "$INFIFO"' 
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'subjectAltName=IP:10.0.2.2' >/dev/null 2>&1
 cp "$W/cert.pem" "$W/issued.pem"
 
-"$PYTHON" "$ROOT/tests/acme_mock_server.py" "$PORT" "$W/cert.pem" "$W/key.pem" \
+OPENSSL="$OPENSSL" ACME_SIGN_CSR=1 "$PYTHON" "$ROOT/tests/acme_mock_server.py" "$PORT" "$W/cert.pem" "$W/key.pem" \
   "https://10.0.2.2:$PORT" "$W/issued.pem" "$W/csr.der" "$W/reqlog.txt" >/dev/null 2>&1 &
 SPID=$!; disown "$SPID" 2>/dev/null||true
 listening=0

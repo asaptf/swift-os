@@ -15,9 +15,7 @@
 // JWS, CSR) is userland/lib/{acme,jose,asn1}.swift; the transport mirrors
 // /bin/tlsget over userland/lib/tls13.swift.
 //
-// ⚠️ Like tlsget, the TLS client does NOT verify the server certificate — fine
-//    for the mock/Pebble test harness, but real Let's Encrypt use needs X.509
-//    verification (a separate track; see the tls13.swift header).
+// Production renewal authenticates the ACME endpoint with the system CA store.
 
 private let oRdOnly: Int32 = 0
 private let oWrOnly: Int32 = 1
@@ -32,12 +30,12 @@ private var gVerifyNow: UInt64 = 0
 
 // MARK: - small output helpers
 
-private func a(_ s: StaticString) -> [UInt8] {
+func acmeBytes(_ s: StaticString) -> [UInt8] {
     var out = [UInt8](); s.withUTF8Buffer { bp in for b in bp { out.append(b) } }; return out
 }
 private func emit(_ b: [UInt8]) { b.withUnsafeBytes { _ = swiftos_write(1, $0.baseAddress!, UInt($0.count)) } }
-private func emitLine(_ s: StaticString) { var b = a(s); b.append(0x0A); emit(b) }
-private func emitKV(_ s: StaticString, _ v: [UInt8]) { var b = a(s); b += v; b.append(0x0A); emit(b) }
+func emitLine(_ s: StaticString) { var b = acmeBytes(s); b.append(0x0A); emit(b) }
+func emitKV(_ s: StaticString, _ v: [UInt8]) { var b = acmeBytes(s); b += v; b.append(0x0A); emit(b) }
 
 private func cstr(_ p: UnsafeMutablePointer<CChar>?) -> [UInt8] {
     guard let p = p else { return [] }
@@ -48,37 +46,21 @@ private func cstr(_ p: UnsafeMutablePointer<CChar>?) -> [UInt8] {
 
 // MARK: - entropy (mirrors tlsget)
 
-private func fillRandom(_ buf: UnsafeMutableRawPointer, _ n: Int) {
+private func fillRandom(_ buf: UnsafeMutableRawPointer, _ n: Int) -> Bool {
     var off = 0
     while off < n {
         let r = swiftos_random(buf + off, UInt(n - off))
         if r <= 0 { break }
         off += Int(r)
     }
-    if off == n { return }
-    var probe: UInt64 = 0
-    var x = UInt64(swiftos_time())
-        ^ (UInt64(bitPattern: Int64(swiftos_getpid())) &* 0x9E37_79B9_7F4A_7C15)
-        ^ withUnsafeMutablePointer(to: &probe) { UInt64(UInt(bitPattern: $0)) }
-        ^ UInt64(off)
-    if x == 0 { x = 0x9E37_79B9_7F4A_7C15 }
-    var i = off
-    while i < n {
-        x = x &* 6364136223846793005 &+ 1442695040888963407
-        var z = x
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        z = z ^ (z >> 31)
-        buf.storeBytes(of: UInt8((z >> 24) & 0xFF), toByteOffset: i, as: UInt8.self)
-        i += 1
-    }
+    return off == n
 }
 
 /// A fresh P-256 keypair (private scalar in [1,n-1]) and its public X/Y.
 private func genKey() -> (priv: [UInt8], x: [UInt8], y: [UInt8])? {
     for _ in 0..<16 {
         var priv = [UInt8](repeating: 0, count: 32)
-        priv.withUnsafeMutableBytes { fillRandom($0.baseAddress!, 32) }
+        if !priv.withUnsafeMutableBytes({ fillRandom($0.baseAddress!, 32) }) { return nil }
         var x = [UInt8](repeating: 0, count: 32)
         var y = [UInt8](repeating: 0, count: 32)
         var ok = false
@@ -111,12 +93,12 @@ private func parseURL(_ url: String) -> Target? {
     let bytes = Array(url.utf8)
     var i = 0
     // skip scheme
-    if let s = findSubseq(bytes, a("://"), 0) { i = s + 3 }
+    if let s = findSubseq(bytes, acmeBytes("://"), 0) { i = s + 3 }
     // authority up to '/'
     var authEnd = i
     while authEnd < bytes.count && bytes[authEnd] != 0x2F { authEnd += 1 }
     let authority = Array(bytes[i..<authEnd])
-    let path = authEnd < bytes.count ? Array(bytes[authEnd...]) : a("/")
+    let path = authEnd < bytes.count ? Array(bytes[authEnd...]) : acmeBytes("/")
     // split host:port
     var host = authority
     var port: UInt16 = 443
@@ -133,7 +115,7 @@ private func parseURL(_ url: String) -> Target? {
         host.append(0)
         ip = host.withUnsafeBufferPointer { bp in
             bp.baseAddress!.withMemoryRebound(to: CChar.self, capacity: host.count) {
-                swiftos_resolve($0, 0x0A00_0203, 53)
+                swiftos_resolve($0, swiftos_net_dns4(), 53)
             }
         }
         host.removeLast()
@@ -161,6 +143,12 @@ private func httpsExchange(_ t: Target, _ request: [UInt8]) -> [UInt8]? {
     let fd = swiftos_socket_stream()
     if fd < 0 { return nil }
     if swiftos_connect(fd, t.ip, t.port) != 0 { _ = swiftos_close(fd); return nil }
+    let started = UInt64(swiftos_time())
+    func readable() -> Bool {
+        if UInt64(swiftos_time()) > started + 120 { return false }
+        var pollfd: (Int32, Int16, Int16) = (fd, 1, 0)
+        return withUnsafeMutablePointer(to: &pollfd) { swiftos_poll($0, 1, 15000) > 0 }
+    }
     let client = TLS13Client()
     if gVerifyEnabled {
         client.enableVerification(rootsDER: gVerifyRoots,
@@ -169,8 +157,10 @@ private func httpsExchange(_ t: Target, _ request: [UInt8]) -> [UInt8]? {
     }
     var sk = [UInt8](repeating: 0, count: 32)
     var ch = [UInt8](repeating: 0, count: 32)
-    sk.withUnsafeMutableBytes { fillRandom($0.baseAddress!, 32) }
-    ch.withUnsafeMutableBytes { fillRandom($0.baseAddress!, 32) }
+    if !sk.withUnsafeMutableBytes({ fillRandom($0.baseAddress!, 32) }) ||
+       !ch.withUnsafeMutableBytes({ fillRandom($0.baseAddress!, 32) }) {
+        _ = swiftos_close(fd); return nil
+    }
     sk.withUnsafeBytes { skp in ch.withUnsafeBytes { chp in
         client.startHandshake(randomSK: skp.baseAddress!, randomCH: chp.baseAddress!) } }
 
@@ -204,6 +194,7 @@ private func httpsExchange(_ t: Target, _ request: [UInt8]) -> [UInt8]? {
     case .needMoreData: break
     }
     while !done && !failed {
+        if !readable() { _ = swiftos_close(fd); return nil }
         let r = swiftos_read(fd, buf, UInt(rxCap))
         if r <= 0 { failed = true; break }
         client.feedTLS(buf, Int(r))
@@ -222,6 +213,7 @@ private func httpsExchange(_ t: Target, _ request: [UInt8]) -> [UInt8]? {
 
     var resp = [UInt8]()
     while resp.count < 262144 {
+        if !readable() { _ = swiftos_close(fd); return nil }
         let r = swiftos_read(fd, buf, UInt(rxCap))
         if r <= 0 { break }
         client.feedTLS(buf, Int(r))
@@ -243,22 +235,22 @@ private func buildHTTP(method: [UInt8], host: [UInt8], port: UInt16,
     var req = method
     req.append(0x20)
     req += path
-    req += a(" HTTP/1.1\r\nHost: ")
+    req += acmeBytes(" HTTP/1.1\r\nHost: ")
     req += host
     req.append(0x3A)
     req += decimal(UInt(port))
-    req += a("\r\n")
+    req += acmeBytes("\r\n")
     if post {
-        req += a("Content-Type: application/jose+json\r\nContent-Length: ")
+        req += acmeBytes("Content-Type: application/jose+json\r\nContent-Length: ")
         req += decimal(UInt(body.count))
-        req += a("\r\n")
+        req += acmeBytes("\r\n")
     }
-    req += a("Connection: close\r\n\r\n")
+    req += acmeBytes("Connection: close\r\n\r\n")
     req += body
     return req
 }
 
-private func decimal(_ v: UInt) -> [UInt8] {
+func decimal(_ v: UInt) -> [UInt8] {
     if v == 0 { return [0x30] }
     var out = [UInt8](); var x = v
     while x > 0 { out.insert(UInt8(0x30 + (x % 10)), at: 0); x /= 10 }
@@ -276,10 +268,10 @@ private func doRequest(method: [UInt8], url: String, body: [UInt8], post: Bool) 
 
 private func signedPOST(url: String, protectedHdr: [UInt8], payload: [UInt8], priv: [UInt8]) -> HTTPResponse? {
     guard let jws = jwsFlattenedES256(protectedJSON: protectedHdr, payloadJSON: payload, priv32: priv) else { return nil }
-    return doRequest(method: a("POST"), url: url, body: jws, post: true)
+    return doRequest(method: acmeBytes("POST"), url: url, body: jws, post: true)
 }
 
-private func writeFile(_ path: [UInt8], _ data: [UInt8]) -> Bool {
+func writeFile(_ path: [UInt8], _ data: [UInt8]) -> Bool {
     var p = path; p.append(0)
     let fd = p.withUnsafeBufferPointer { bp in
         bp.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) {
@@ -287,37 +279,38 @@ private func writeFile(_ path: [UInt8], _ data: [UInt8]) -> Bool {
         }
     }
     if fd < 0 { return false }
+    if withCPath(path, { swiftos_chmod($0, 0o600) }) != 0 { _ = swiftos_close(fd); return false }
     var ok = true
     data.withUnsafeBytes {
         if swiftos_write(fd, $0.baseAddress!, UInt($0.count)) != Int(data.count) { ok = false }
     }
-    _ = swiftos_fsync(fd)   // durability: the cert must survive reboot on /data
+    if swiftos_fsync(fd) != 0 { ok = false }
     _ = swiftos_close(fd)
     return ok
 }
 
-private func mkdirC(_ path: [UInt8]) {
+func mkdirC(_ path: [UInt8]) {
     var p = path; p.append(0)
     _ = p.withUnsafeBufferPointer { bp in
         bp.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) { swiftos_mkdir($0) }
     }
 }
 
-private func withCPath<T>(_ path: [UInt8], _ body: (UnsafePointer<CChar>) -> T) -> T {
+func withCPath<T>(_ path: [UInt8], _ body: (UnsafePointer<CChar>) -> T) -> T {
     var p = path; p.append(0)
     return p.withUnsafeBufferPointer { bp in
         bp.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) { body($0) }
     }
 }
 
-private func fileExists(_ path: [UInt8]) -> Bool {
+func fileExists(_ path: [UInt8]) -> Bool {
     var mode: UInt32 = 0, uid: UInt32 = 0, gid: UInt32 = 0, nlink: UInt32 = 0
     var size: UInt = 0, mtime: UInt = 0
     return withCPath(path) { swiftos_stat($0, &mode, &uid, &gid, &nlink, &size, &mtime) } == 0
 }
 
 /// Read up to `cap` bytes of a file, or nil if it cannot be opened.
-private func readFile(_ path: [UInt8], _ cap: Int) -> [UInt8]? {
+func readFile(_ path: [UInt8], _ cap: Int) -> [UInt8]? {
     let fd = withCPath(path) { swiftos_open($0, oRdOnly) }
     if fd < 0 { return nil }
     var out = [UInt8]()
@@ -337,7 +330,7 @@ private func readFile(_ path: [UInt8], _ cap: Int) -> [UInt8]? {
 /// fresh one. Returns the key and whether it was newly generated.
 private func loadOrCreateAccountKey(_ statedir: [UInt8]) -> (key: (priv: [UInt8], x: [UInt8], y: [UInt8]), fresh: Bool)? {
     mkdirC(statedir)
-    var keyPath = statedir; keyPath += a("/account.key")
+    var keyPath = statedir; keyPath += acmeBytes("/account.key")
     if let raw = readFile(keyPath, 32), raw.count == 32 {
         var x = [UInt8](repeating: 0, count: 32)
         var y = [UInt8](repeating: 0, count: 32)
@@ -347,7 +340,7 @@ private func loadOrCreateAccountKey(_ statedir: [UInt8]) -> (key: (priv: [UInt8]
         if ok { return ((raw, x, y), false) }
     }
     guard let k = genKey() else { return nil }
-    if !writeFile(keyPath, k.priv) { return nil }
+    if !writeFile(keyPath, k.priv) || withCPath(keyPath, { swiftos_chmod($0, 0o600) }) != 0 { return nil }
     return (k, true)
 }
 
@@ -358,8 +351,14 @@ func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
+    if argc >= 2 && cstr(argv?[1]) == acmeBytes("renew") {
+        if argc == 2 { return renewProduction() }
+        if argc == 3 && cstr(argv?[2]) == acmeBytes("--force") { return renewProduction(force: true) }
+        return 2
+    }
     if argc < 7 {
-        emitLine("acme: usage: acme <ip> <port> <dir-path> <domain> <webroot> <statedir> [--force] [--ca <file>] [--insecure]")
+        emitLine("acme: usage: acme renew [--force]")
+        emitLine("acme: or acme <host> <port> <dir-path> <domain> <webroot> <statedir> [--force] [--probe] [--ca <file>] [--insecure]")
         return 2
     }
     let ipStr = String(decoding: cstr(argv?[1]), as: UTF8.self)
@@ -369,14 +368,16 @@ func main(_ argc: Int32,
     let webroot = cstr(argv?[5])
     let statedir = cstr(argv?[6])
     var force = false
+    var probe = false
     var caPath: [UInt8]? = nil
     var insecure = false
     var ai = 7
     while ai < Int(argc) {
         let arg = cstr(argv?[ai])
-        if arg == a("--force") { force = true; ai += 1 }
-        else if arg == a("--ca") && ai + 1 < Int(argc) { caPath = cstr(argv?[ai + 1]); ai += 2 }
-        else if arg == a("--insecure") { insecure = true; ai += 1 }
+        if arg == acmeBytes("--force") { force = true; ai += 1 }
+        else if arg == acmeBytes("--probe") { probe = true; ai += 1 }
+        else if arg == acmeBytes("--ca") && ai + 1 < Int(argc) { caPath = cstr(argv?[ai + 1]); ai += 2 }
+        else if arg == acmeBytes("--insecure") { insecure = true; ai += 1 }
         else { ai += 1 }
     }
 
@@ -384,7 +385,7 @@ func main(_ argc: Int32,
     // trust store (/etc/ssl/cert.pem); --ca overrides the roots and --insecure
     // disables it (bring-up / mock servers only).
     if !insecure {
-        let caBytes = caPath ?? a("/etc/ssl/cert.pem")
+        let caBytes = caPath ?? acmeBytes("/etc/ssl/cert.pem")
         guard let pem = readFile(caBytes, 1 << 18) else {
             emitLine("acme: FAIL read ca"); return 1
         }
@@ -400,30 +401,32 @@ func main(_ argc: Int32,
 
     // Persistent state layout under <statedir>: account.key, <domain>/{cert,key}.pem
     var certDir = statedir; certDir.append(0x2F); certDir += Array(domain.utf8)
-    var certPath = certDir; certPath += a("/cert.pem")
-    var keyPath = certDir; keyPath += a("/key.pem")
+    var certPath = certDir; certPath += acmeBytes("/cert.pem")
+    var keyPath = certDir; keyPath += acmeBytes("/key.pem")
 
     // Idempotency / renewal guard: an existing cert is kept unless --force.
-    if !force && fileExists(certPath) {
+    if !force && !probe && fileExists(certPath) {
         emitLine("acme: certificate already present")
         return 0
     }
+
+    // 1. directory
+    var durl = acmeBytes("https://")
+    durl += Array(ipStr.utf8); durl.append(0x3A); durl += Array(portStr.utf8); durl += Array(dirPath.utf8)
+    let dirURL = String(decoding: durl, as: UTF8.self)
+    guard let dr = doRequest(method: acmeBytes("GET"), url: dirURL, body: [], post: false),
+          let dir = parseDirectory(dr.body) else { emitLine("acme: FAIL directory"); return 1 }
+    emitLine("acme: directory ok")
+    if probe { return 0 }
 
     guard let accPair = loadOrCreateAccountKey(statedir) else { emitLine("acme: FAIL account key"); return 1 }
     let acc = accPair.key
     emitLine(accPair.fresh ? "acme: account key generated" : "acme: account key loaded")
     guard let cert = genKey() else { emitLine("acme: FAIL keygen"); return 1 }
 
-    // 1. directory
-    var durl = a("https://")
-    durl += Array(ipStr.utf8); durl.append(0x3A); durl += Array(portStr.utf8); durl += Array(dirPath.utf8)
-    let dirURL = String(decoding: durl, as: UTF8.self)
-    guard let dr = doRequest(method: a("GET"), url: dirURL, body: [], post: false),
-          let dir = parseDirectory(dr.body) else { emitLine("acme: FAIL directory"); return 1 }
-    emitLine("acme: directory ok")
 
     // 2. nonce
-    guard let nr = doRequest(method: a("HEAD"), url: dir.newNonce, body: [], post: false),
+    guard let nr = doRequest(method: acmeBytes("HEAD"), url: dir.newNonce, body: [], post: false),
           var nonce = httpHeader(nr, "Replay-Nonce") else { emitLine("acme: FAIL nonce"); return 1 }
     emitLine("acme: nonce ok")
 
@@ -451,12 +454,18 @@ func main(_ argc: Int32,
         if let n = httpHeader(azr, "Replay-Nonce") { nonce = n }
 
         let keyAuth = acmeKeyAuthorization(Array(chal.token.utf8), acc.x, acc.y)
+        if !acmeHTTPTokenValid(Array(chal.token.utf8)) {
+            emitLine("acme: FAIL invalid HTTP-01 token"); return 1
+        }
         // write <webroot>/.well-known/acme-challenge/<token>
         mkdirC(webroot)
-        var d1 = webroot; d1 += a("/.well-known"); mkdirC(d1)
-        var d2 = d1; d2 += a("/acme-challenge"); mkdirC(d2)
+        var d1 = webroot; d1 += acmeBytes("/.well-known"); mkdirC(d1)
+        var d2 = d1; d2 += acmeBytes("/acme-challenge"); mkdirC(d2)
         var f = d2; f.append(0x2F); f += Array(chal.token.utf8)
         if !writeFile(f, keyAuth) { emitLine("acme: FAIL write challenge"); return 1 }
+        // Tokens are scratch state, including when validation fails. Do not
+        // consume persistent datafs inodes on every scheduled retry.
+        defer { _ = withCPath(f) { swiftos_unlink($0) } }
         emitLine("acme: wrote challenge file")
 
         // tell server the challenge is ready
@@ -467,14 +476,14 @@ func main(_ argc: Int32,
 
         // poll the authorization until valid
         var valid = false
-        for _ in 0..<20 {
+        for _ in 0..<60 {
             let protPoll = acmeProtectedKID(nonce: nonce, url: authzURL, kid: kid)
             guard let pr = signedPOST(url: authzURL, protectedHdr: protPoll, payload: acmePostAsGetPayload(), priv: acc.priv),
                   let pa = parseAuthorization(pr.body) else { break }
             if let n = httpHeader(pr, "Replay-Nonce") { nonce = n }
             if acmeEq(pa.status, "valid") { valid = true; break }
             if acmeEq(pa.status, "invalid") { break }
-            swiftos_nanosleep(0, 200_000_000)
+            swiftos_nanosleep(1, 0)
         }
         if !valid { emitLine("acme: FAIL authz not valid"); return 1 }
         emitLine("acme: authorization valid")
@@ -492,9 +501,9 @@ func main(_ argc: Int32,
     // 7. poll order until a certificate is ready
     var certURL = fo.certificate
     var tries = 0
-    while certURL == nil && tries < 20 {
+    while certURL == nil && tries < 60 {
         tries += 1
-        swiftos_nanosleep(0, 200_000_000)
+        swiftos_nanosleep(1, 0)
         let protPoll = acmeProtectedKID(nonce: nonce, url: orderURL, kid: kid)
         guard let pr = signedPOST(url: orderURL, protectedHdr: protPoll, payload: acmePostAsGetPayload(), priv: acc.priv),
               let po = parseOrder(pr.body) else { break }
@@ -509,11 +518,24 @@ func main(_ argc: Int32,
     guard let cr = signedPOST(url: cu, protectedHdr: protCert, payload: acmePostAsGetPayload(), priv: acc.priv)
         else { emitLine("acme: FAIL cert download"); return 1 }
 
+    if gVerifyEnabled {
+        let chain = pemReadCertificates(cr.body).compactMap { parseX509($0) }
+        let roots = gVerifyRoots.compactMap { parseX509($0) }
+        guard let leaf = chain.first,
+              leaf.spkiKey == [4] + cert.x + cert.y,
+              x509VerifyChain(leaf: leaf, intermediates: Array(chain.dropFirst()),
+                              roots: roots, hostname: domain, now: gVerifyNow) else {
+            emitLine("acme: FAIL issued certificate verification"); return 1
+        }
+    }
     // Persist the chain and a PEM EC key (nginx ssl_certificate / _key form).
     mkdirC(certDir)
     if !writeFile(certPath, cr.body) { emitLine("acme: FAIL write cert"); return 1 }
     let keyPEM = ecPrivateKeyPEM(priv32: cert.priv, pubX: cert.x, pubY: cert.y)
     if !writeFile(keyPath, keyPEM) { emitLine("acme: FAIL write key"); return 1 }
+    if withCPath(keyPath, { swiftos_chmod($0, 0o600) }) != 0 {
+        emitLine("acme: FAIL protect certificate key"); return 1
+    }
     emitKV("acme: certificate obtained bytes=", decimal(UInt(cr.body.count)))
     return 0
 }
