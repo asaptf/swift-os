@@ -27,22 +27,26 @@ testable correctness, achieved by **removing legacy** rather than emulating it. 
   - `~Copyable` structs with `deinit` for resource ownership.
   - Classes only after the heap is up, and sparingly (ARC has a cost).
 - **Isolation:** real MMU-based isolation; one address space per process. **SMP is delivered**
-  (S0–S5: per-CPU scheduling, cross-CPU TLB shootdown, spinlock-protected kernel state; tested at
-  `-smp 4`), though `make run` still defaults to one CPU for speed. Remaining concurrency work is in
-  `docs/RISK_REMEDIATION_ROADMAP.md`.
+  (S0–S5g: per-CPU scheduling, default multi-CPU EL0 placement, cross-CPU TLB shootdown,
+  spinlock-protected kernel state; tested at `-smp 4`), though `make run` still defaults to one CPU
+  for speed. Remaining concurrency work is in `docs/RISK_REMEDIATION_ROADMAP.md`.
 - **Filesystem:** three-tier, no journaling. An immutable signed packed read-only base + a RAM tmpfs
   scratch tier (data loss on reboot is acceptable for both) + a persistent, `fsync`-durable `/data`
-  tier (datafs on its own virtio-blk disk) for state that must survive reboot — durable enough to
-  back SQLite. Crash-safety relies on honest `fsync` plus the application's own journaling, not on
-  FS journaling.
+  tier (datafs on its own virtio-blk disk or a GPT partition of the system disk) for state that must
+  survive reboot — durable enough to back SQLite. Crash-safety relies on honest `fsync` plus the
+  application's own journaling, not on FS journaling.
 - **No Linux ABI.** Our own POSIX-like syscall surface; tools are recompiled.
 - **Static linking only.** No dynamic loader.
 - **libc:** newlib port for bring-up; musl possible later.
 
 ## Target / hardware
 
-- `qemu-system-aarch64 -M virt`, kernel boots at **EL1**, loaded via `-kernel`.
-- UART **PL011** @ MMIO `0x0900_0000`; **GIC** interrupt controller; disk/etc via **virtio-mmio**; RAM base `0x4000_0000`.
+- `qemu-system-aarch64 -M virt`, kernel runs at **EL1**, loaded via `-kernel` (fast dev loop) or
+  booted by our UEFI loader (`BOOTAA64.EFI`, AAVMF) from a GPT disk.
+- UART **PL011** @ MMIO `0x0900_0000`; **GIC** (v2 or v3); RAM base `0x4000_0000`. Platform facts come
+  from the DTB, or from ACPI when the UEFI loader passes an RSDP.
+- Devices: **virtio-mmio** on the default `virt` profile; **virtio-pci** (net, scsi, gpu, rng) on the
+  ACPI/GICv3 profile that matches the Hetzner ARM cloud VM (`make hetzner-run`).
 - Headless: serial console only. Debug via QEMU `-s -S` + GDB.
 - Always verify hardware constants against current QEMU source — see `docs/NOTES.md`.
 
@@ -57,9 +61,11 @@ testable correctness, achieved by **removing legacy** rather than emulating it. 
 
 ## Long-horizon goals (record, don't build yet)
 
-Beyond the current userland, the OS must eventually launch native **Swift** apps, the **Node.js**
-runtime, and the **JVM**. Keep the libc surface, threading model, syscall set, and memory model from
-foreclosing these. See `docs/ARCHITECTURE.md`.
+Node.js (an opt-in port, `INCLUDE_NODE=1`) and A/B signed kernel+base updates with rollback already
+work. Still ahead: the **JVM**, the embedded footprint profile, richer observability, and moving the
+remaining in-kernel drivers and the TCP/IP stack into restartable userland services. Keep the libc
+surface, threading model, syscall set, and memory model from foreclosing these. See
+`docs/ARCHITECTURE.md` and `docs/RISK_REMEDIATION_ROADMAP.md`.
 
 ## Build
 
