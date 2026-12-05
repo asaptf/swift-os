@@ -771,7 +771,7 @@ support evidence checklist, see [AI_HOSTING_GUIDE.md](AI_HOSTING_GUIDE.md).
 Run a one-shot TCP echo server.
 
 ```text
-tcpecho [6|-6]
+tcpecho [6|-6|relisten]
 ```
 
 Examples in the guest:
@@ -779,6 +779,7 @@ Examples in the guest:
 ```sh
 /bin/tcpecho
 /bin/tcpecho -6
+/bin/tcpecho relisten   # restart drill used by tests/tcp_relisten_test.sh
 ```
 
 Example on the host, when TCP port 5555 is forwarded:

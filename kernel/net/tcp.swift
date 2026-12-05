@@ -267,6 +267,19 @@ struct TCPConnection {
         }
     }
 
+    /// Abort: queue a RST for a peer that knows this connection, then go CLOSED.
+    /// Used when no application will ever own the connection (its listener closed
+    /// before accepting it), so the peer gets an answer instead of a silent hang.
+    mutating func abort() {
+        if state != .closed && state != .listen {
+            emit(flags: tcpFlagRST | tcpFlagACK, seq: sndNxt)
+        }
+        state = .closed
+        rtoActive = false
+        sndCount = 0
+        finQueued = false
+    }
+
     /// Copy delivered in-order bytes to `dst` (capacity `cap`). Returns the count.
     /// With `peek`, the bytes are copied but NOT consumed (MSG_PEEK) — a later
     /// read returns the same bytes. nginx's `listen ssl` peeks the first byte to

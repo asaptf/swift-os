@@ -2728,6 +2728,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ipc_call_test.sh
 	$(RUNTEST) ./tests/qw4_badge_test.sh
 	$(RUNTEST) ./tests/tcp_echo_test.sh
+	$(RUNTEST) ./tests/tcp_relisten_test.sh
 	$(RUNTEST) ./tests/tcp_connect_test.sh
 	$(RUNTEST) ./tests/tcpget_by_name_test.sh
 	$(RUNTEST) ./tests/tls_test.sh

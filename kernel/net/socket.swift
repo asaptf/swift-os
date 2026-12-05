@@ -121,6 +121,11 @@ let sockProtoTCP: UInt8 = 1
 private var sockProto = [UInt8](repeating: sockProtoUDP, count: maxSockets)
 private var sockIsListener = [Bool](repeating: false, count: maxSockets)
 private var sockListenerOf = [Int](repeating: -1, count: maxSockets)   // conn → its listener slot
+// Listener → most connections it may hold not yet accepted (half-open included).
+// The socket table is shared by every service, so one busy or flooded listener
+// must not be able to take all of it: excess SYNs are dropped and retried.
+private var sockBacklog = [Int](repeating: 0, count: maxSockets)
+private let maxListenBacklog = 64
 private var sockAccepted = [Bool](repeating: false, count: maxSockets)
 private var sockConnReady = [Bool](repeating: false, count: maxSockets) // handshake completed (latch)
 private var sockRemoteIP = [IPv4](repeating: 0, count: maxSockets)
@@ -741,12 +746,62 @@ func socketBind(_ s: Int, port: UInt16) -> Int {
     let daif = netLock()
     defer { netUnlock(daif) }
     if !socketValidLocked(s) { return Errno.invalid.code }
-    for o in 0..<maxSockets where o != s && sockInUse[o] && sockBound[o] && sockPort[o] == port {
+    // A TCP connection is demultiplexed by its full 4-tuple, so it does not own the
+    // local port: a restarted service must be able to listen again while
+    // connections from its previous instance are still draining.
+    for o in 0..<maxSockets where o != s && sockInUse[o] && sockBound[o] && sockPort[o] == port
+            && !isConnectedTCPLocked(o) {
         return Errno.addrInUse.code
     }
     sockPort[s] = port
     sockBound[s] = true
     return 0
+}
+
+private func isConnectedTCPLocked(_ s: Int) -> Bool {
+    sockProto[s] == sockProtoTCP && !sockIsListener[s] && sockRemotePort[s] != 0
+}
+
+/// Release a socket slot without any protocol action (the caller has already
+/// sent whatever the peer must see).
+private func freeSocketSlotLocked(_ s: Int) {
+    sockInUse[s] = false; sockBound[s] = false; sockPort[s] = 0
+    sockHead[s] = 0; sockCount[s] = 0
+    sockProto[s] = sockProtoUDP; sockIsListener[s] = false; sockListenerOf[s] = -1
+    sockBacklog[s] = 0
+    sockAccepted[s] = false
+    sockConnReady[s] = false
+    sockFamily[s] = AF_INET
+    sockRemoteIP[s] = 0; sockRemotePort[s] = 0; sockRemoteMac[s] = .zero
+    sockRemoteIPv6[s] = .zero; sockRemoteMacv6[s] = .zero
+    tcpConns[s].reset()
+}
+
+/// A listener is going away: connections it never handed to accept() have no
+/// owner left, so reset them now (the peer sees a RST rather than a hang) and
+/// return their slots. Accepted connections belong to their fds and are only
+/// detached from the listener index, which is about to be reused.
+private func dropListenerChildrenLocked(_ l: Int) {
+    let now = systemTicks
+    for c in 0..<maxSockets where sockInUse[c] && sockListenerOf[c] == l {
+        if sockAccepted[c] {
+            sockListenerOf[c] = -1
+            continue
+        }
+        tcpConns[c].abort()
+        // tcpDrain only builds IPv4 frames (as does every other IPv6 TCP send
+        // today), so an IPv6 child's RST is dropped rather than sent malformed.
+        if sockFamily[c] == AF_INET { tcpDrain(c, now) } else { tcpConns[c].clearOut() }
+        freeSocketSlotLocked(c)
+    }
+}
+
+private func pendingConnCountLocked(_ l: Int) -> Int {
+    var n = 0
+    for c in 0..<maxSockets where sockInUse[c] && sockListenerOf[c] == l && !sockAccepted[c] {
+        n += 1
+    }
+    return n
 }
 
 /// Send `len` bytes from `src` to (`dstIP`, `dstPort`). The Ethernet next-hop is
@@ -1002,10 +1057,11 @@ func socketDeliverTCP(srcIP: IPv4, srcMac: MAC, srcPort: UInt16, dstPort: UInt16
                  payload: payload, payloadLen: payloadLen, now: now)
         return
     }
-    // 2. a fresh SYN to a listener → spawn a connection socket (backlog handled by accept)
+    // 2. a fresh SYN to a listener → spawn a connection socket, up to its backlog
     if (flags & tcpFlagSYN) != 0 && (flags & tcpFlagACK) == 0 {
         for l in 0..<maxSockets where sockInUse[l] && sockProto[l] == sockProtoTCP
                 && sockIsListener[l] && sockPort[l] == dstPort {
+            if pendingConnCountLocked(l) >= sockBacklog[l] { return }   // queue full: peer retries the SYN
             let c = socketAllocLocked(owner: sockOwner[l], proto: sockProtoTCP, family: AF_INET)
             if c < 0 { return }
             sockBound[c] = true; sockPort[c] = dstPort
@@ -1037,6 +1093,7 @@ func socketDeliverTCPv6(srcIPv6: IPv6, srcMac: MAC, srcPort: UInt16, dstPort: UI
     if (flags & tcpFlagSYN) != 0 && (flags & tcpFlagACK) == 0 {
         for l in 0..<maxSockets where sockInUse[l] && sockProto[l] == sockProtoTCP
                 && sockIsListener[l] && sockPort[l] == dstPort && sockFamily[l] == AF_INET6 {
+            if pendingConnCountLocked(l) >= sockBacklog[l] { return }   // queue full: peer retries the SYN
             let c = socketAllocLocked(owner: sockOwner[l], proto: sockProtoTCP, family: AF_INET6)
             if c < 0 { return }
             sockBound[c] = true; sockPort[c] = dstPort
@@ -1053,11 +1110,14 @@ func socketDeliverTCPv6(srcIPv6: IPv6, srcMac: MAC, srcPort: UInt16, dstPort: UI
 }
 
 func tcpListen(_ s: Int, backlog: Int) -> Int {
-    _ = backlog
     let daif = netLock()
     defer { netUnlock(daif) }
     if !socketValidLocked(s) || sockProto[s] != sockProtoTCP || !sockBound[s] { return Errno.invalid.code }
+    // bind() lets connected sockets share a port, so a connected socket must not
+    // turn into a second listener on it.
+    if isConnectedTCPLocked(s) { return Errno.invalid.code }
     sockIsListener[s] = true
+    sockBacklog[s] = min(max(backlog, 1), maxListenBacklog)
     return 0
 }
 
@@ -1255,15 +1315,10 @@ func socketClose(_ s: Int) {
             tcpDrain(s, systemTicks)
         }
     }
-    sockInUse[s] = false; sockBound[s] = false; sockPort[s] = 0
-    sockHead[s] = 0; sockCount[s] = 0
-    sockProto[s] = sockProtoUDP; sockIsListener[s] = false; sockListenerOf[s] = -1
-    sockAccepted[s] = false
-    sockConnReady[s] = false
-    sockFamily[s] = AF_INET
-    sockRemoteIP[s] = 0; sockRemotePort[s] = 0; sockRemoteMac[s] = .zero
-    sockRemoteIPv6[s] = .zero; sockRemoteMacv6[s] = .zero
-    tcpConns[s].reset()
+    if sockProto[s] == sockProtoTCP && sockIsListener[s] {
+        dropListenerChildrenLocked(s)
+    }
+    freeSocketSlotLocked(s)
 }
 
 private func netS4eInvariantsLocked() -> Bool {
