@@ -2923,6 +2923,10 @@ func main(_ argc: Int32,
 
     while true {
         let cfd = swiftos_accept(lfd)
+        // The kernel's accept() returns -EAGAIN after an idle window. That is not
+        // a failure: exiting here made the supervisor restart sshd every 15 s and
+        // left port 22 unlistened (and its queued connections orphaned) meanwhile.
+        if cfd == -11 { continue }
         if cfd < 0 {
             swiftos_puts("sshd: accept failed\n")
             _ = swiftos_close(lfd)
