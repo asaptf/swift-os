@@ -9559,3 +9559,69 @@ EIO instead of reporting success. A subsequent fsync flushes it. The two-boot
 `tests/datafs_test.sh` now checks file mode 0600 and directory mode 0700 as well
 as file contents, and passed with the corrected kernel. Existing installed
 credentials need a one-time chmod after booting that kernel.
+
+### swiftos.tech hangs: an interrupt inside trap_return (2026-12-05)
+
+The live box (version 2) intermittently stopped answering and finally went
+silent: no ping, no TCP on 22/80/443. Reproduced in QEMU (TCG) by booting the
+exact private v2 image on the Hetzner topology and driving concurrent HTTP/HTTPS
+load while a probe fetched a page every 2 s. The guest froze within minutes.
+CPU0 sat in the EL1 exception reporter with every general register zero,
+`X30 = exception_entry+4` and `SP = 0x803ca0a0`, just past the end of a
+process's ELF image.
+
+Cause: several blocking syscalls (`tcpRecv`, `poll`, pipe/tty reads, accept and
+connect waits) call `enable_irq()` and return to `trap_return` with IRQs still
+on. An interrupt taken inside `restore_frame`, after `msr elr_el1`/`msr spsr_el1`
+and before `eret`, overwrites ELR_EL1 and SPSR_EL1 with its own return state:
+
+- If it lands between the two `msr`s, the process "returns" to EL0 at the kernel
+  PC (`0x400811ec`, `msr spsr_el1` itself) and dies with SIGILL. Supervised
+  sshd/nginx died this way and were restarted.
+- If it lands after the `isb`, ELR points back into `restore_frame` with an EL1
+  SPSR. Each `eret` re-enters it, `add sp, sp, #FRAME_SIZE` walks SP upwards
+  through memory loading zeros, and the first unmapped page faults on the
+  reporter's own stack push. Nothing is printed and nothing reboots.
+
+Fix: `restore_frame` (and the two first-run user trampolines) start with
+`msr daifset, #0xf`. `eret` restores the interrupted context's DAIF from SPSR,
+so EL0 and nested EL1 returns keep their own interrupt state. The same v2-style
+load that froze an unfixed kernel within about a minute ran 20 minutes clean on
+the fixed one. `tests/trap_return_race_test.sh` (`/bin/trapraceprobe`: forked
+workers hammering zero-timeout `poll()`) wedged or panicked the unfixed kernel
+single-core and passes single-core and under `-smp 4`.
+
+Fixed on the same paths while investigating:
+
+- sshd treated `accept()`'s 15 s `-EAGAIN` as fatal, so the supervisor
+  restarted it around four times a minute; each restart left port 22 with no
+  listener for a moment, and SwiftOS sends no RST.
+- `socketBind` treated any socket on the port as a conflict, including passive
+  connections the previous listener never accepted. A supervised service that
+  exited with such a connection queued could never rebind. Connected TCP sockets
+  no longer conflict (they are demultiplexed by 4-tuple), and a closing listener
+  resets and frees its unaccepted children. `tests/tcp_relisten_test.sh`
+  (`/bin/tcpecho relisten`) fails on the previous kernel and passes now.
+- `listen()` ignored its backlog, so one listener could fill the shared
+  256-slot socket table. Unaccepted connections are now capped at
+  `min(max(backlog, 1), 64)`; excess SYNs are dropped and the peer retries.
+- virtio-net `reserveTxIndex` spun forever on a full TX ring while holding the
+  net lock with IRQs masked. It now waits at most 100 ms, then drops the frame
+  (TCP retransmits) into a scratch page rather than slot 0's possibly in-flight
+  buffer. The rings gained the virtio ordering barriers (`dmb ishst` before
+  publishing `avail.idx`, `dmb ishld` after reading `used.idx`).
+
+Known, not fixed here:
+
+- Under UEFI/ACPI boot (Hetzner) there is no device tree, so the platform keeps
+  the QEMU default of 256 MiB RAM whatever the machine has.
+- `processThreadCreate` never records its 32 KiB EL1 stack, so it is not freed
+  when the thread exits.
+- Applying an OS update over SSH: sshd's exec accepts at most 8 argv words, so
+  run `swupdate os-apply-parts` from a script (`/bin/sh /data/u/apply.sh`).
+  `os-apply-parts` grows one array to the full ~54 MB bundle; with 3 MiB parts
+  the doubling peak exceeded the ~190 MB free on a 256 MiB system and swupdate
+  trapped. Parts just under 4 MiB (14 for this bundle) fit.
+
+HVF cannot run the kernel (early exclusive access with the MMU off faults), so
+the reproductions use TCG.

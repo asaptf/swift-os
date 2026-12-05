@@ -78,6 +78,10 @@ bounded by the existing 96 MiB bundle limit. All parts are assembled and the
 complete bundle signature/hashes checked before any staging begins. This avoids
 requiring one large temporary file or exceeding datafs's per-file limit. Parts
 are transport fragments, not independently installable updates.
+sshd's exec accepts at most 8 argv words, so write the full command into a file
+under `/data` and run it with `/bin/sh <file>`. The parts are assembled in one
+growing array: on a 256 MiB system use parts just under 4 MiB, because 3 MiB
+parts pushed the doubling peak past free memory.
 
 ## Verification
 
