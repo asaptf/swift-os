@@ -12,6 +12,7 @@
 
 .global user_thread_launch
 user_thread_launch:
+    msr     daifset, #0xf     // no exception may clobber ELR/SPSR before the eret
     msr     ttbr0_el1, x21
     dsb     sy
     isb
@@ -44,6 +45,7 @@ user_thread_launch_addr:
 //   x22 = argument (delivered to entry in x0)
 .global user_thread_launch_arg
 user_thread_launch_arg:
+    msr     daifset, #0xf     // no exception may clobber ELR/SPSR before the eret
     msr     ttbr0_el1, x21
     dsb     sy
     isb

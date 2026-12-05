@@ -587,6 +587,7 @@ USER_IDENTITYDEMO_ELF := $(BUILD)/identitydemo.elf
 USER_CONSOLELOGIN_ELF := $(BUILD)/console-login.elf
 USER_PASSWD_ELF := $(BUILD)/passwd.elf
 USER_SLEEPPROBE_ELF := $(BUILD)/sleepprobe.elf
+USER_TRAPRACEPROBE_ELF := $(BUILD)/trapraceprobe.elf
 USER_SIMDPROBE_ELF := $(BUILD)/simdprobe.elf
 USER_PTYPROBE_ELF := $(BUILD)/ptyprobe.elf
 USER_CELLSTATPROBE_ELF := $(BUILD)/cellstatprobe.elf
@@ -799,6 +800,7 @@ BASE_EXEC_ELFS := \
 	$(USER_IDENTITYDEMO_ELF) \
 	$(USER_PS_ELF) \
 	$(USER_SLEEPPROBE_ELF) \
+	$(USER_TRAPRACEPROBE_ELF) \
 	$(USER_SIMDPROBE_ELF) \
 	$(USER_PTYPROBE_ELF) \
 	$(USER_CELLSTATPROBE_ELF) \
@@ -1037,6 +1039,9 @@ $(BUILD)/user_ps.o: userland/ps.swift userland/lib/swift_user.h Makefile | $(BUI
 
 $(BUILD)/user_sleepprobe.o: userland/sleepprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/sleepprobe.swift -o $@
+
+$(BUILD)/user_trapraceprobe.o: userland/trapraceprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/trapraceprobe.swift -o $@
 
 # LM1b: built with +neon to exercise the int8 SIMD path under NEON codegen.
 $(BUILD)/user_simdprobe.o: userland/simdprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
@@ -1480,6 +1485,9 @@ $(USER_PS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_ps
 
 $(USER_SLEEPPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_sleepprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_sleepprobe.o -o $@
+
+$(USER_TRAPRACEPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_trapraceprobe.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_trapraceprobe.o -o $@
 
 $(USER_SIMDPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_simdprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_simdprobe.o $(SWIFT_UNICODE_DATA) -o $@
@@ -2797,6 +2805,8 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/largemmap_test.sh
 	$(RUNTEST) ./tests/mmapreserve_test.sh
 	$(RUNTEST) ./tests/sleep_test.sh
+	$(RUNTEST) ./tests/trap_return_race_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/trap_return_race_test.sh
 	$(RUNTEST) ./tests/crond_test.sh
 	$(RUNTEST) ./tests/calc_test.sh
 	$(RUNTEST) ./tests/kv_test.sh
@@ -3248,6 +3258,13 @@ nginx-data-test: build $(QEMU_DTB) base-image
 # TCP MSG_PEEK for TLS detection. Needs the base image and host curl.
 nginx-tls-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/nginx_tls_test.sh
+
+# An interrupt inside trap_return's ELR/SPSR restore sent EL0 to a kernel PC or
+# wedged the CPU (the swiftos.tech hangs, 2026-12-05). Single-core and -smp 4.
+.PHONY: trap-return-race-test
+trap-return-race-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/trap_return_race_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/trap_return_race_test.sh
 
 # M-A: reflash-free site updates, seed/recovery. swos-init runs `swupdate seed`
 # at boot: a fresh /data is seeded from the baked default (nginx then serves it
@@ -4472,6 +4489,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_PASSWD_ELF) $(BASE_ROOT)/bin/passwd
 	cp $(USER_PS_ELF) $(BASE_ROOT)/bin/ps
 	cp $(USER_SLEEPPROBE_ELF) $(BASE_ROOT)/bin/sleepprobe
+	cp $(USER_TRAPRACEPROBE_ELF) $(BASE_ROOT)/bin/trapraceprobe
 	cp $(USER_SIMDPROBE_ELF) $(BASE_ROOT)/bin/simdprobe
 	cp $(USER_CELLSTATPROBE_ELF) $(BASE_ROOT)/bin/cellstatprobe
 	cp $(USER_MOUNTPROBE_ELF) $(BASE_ROOT)/bin/mountprobe

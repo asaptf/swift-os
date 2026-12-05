@@ -1216,6 +1216,7 @@ diagnostic fixtures than stable application interfaces.
 | `mmapreserveprobe` | `mmapreserveprobe` | Exercise C/newlib PROT_NONE reservation and mprotect commit/decommit. | `tests/mmapreserve_test.sh` |
 | `mapfixedprobe` | `mapfixedprobe` | Exercise C/newlib MAP_FIXED reservation, guard-page, and fixed-region JIT behavior. | `tests/mapfixed_test.sh` |
 | `sleepprobe` | `sleepprobe` | Probe nanosleep timing and timer wakeups. | `tests/sleep_test.sh` |
+| `trapraceprobe` | `trapraceprobe [SECONDS] [WORKERS]` | Hammer zero-timeout `poll()` from forked workers so timer interrupts keep landing on the syscall return path; prints `TRAPRACE OK` if every worker survives. | `tests/trap_return_race_test.sh` |
 | `swos-init` | `swos-init` | Start allowlisted boot services from `/etc/swos/services`, then exec `console-login` or supervise opt-in service tokens. | `tests/sshd_transport_test.sh`, `tests/sshd_supervision_test.sh` |
 | `console-login` | `console-login` | Run the serial login program used after boot init. | `tests/console_login_test.sh` |
 | `busybox` | `busybox [APPLET] [ARGS...]` | Login shell and compatibility applet provider. | `tests/busybox_test.sh`, `tests/vi_test.sh` |
@@ -1291,6 +1292,7 @@ Examples:
 /bin/threadsdemo
 /bin/mmapdemo
 /bin/sleepprobe
+/bin/trapraceprobe 20 4
 /bin/busybox vi /tmp/note.txt
 /bin/drvsvcdemo
 pkg list

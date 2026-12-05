@@ -67,6 +67,12 @@
 .endm
 
 .macro restore_frame
+    // Blocking syscalls and the IRQ handler can return here with IRQs enabled.
+    // An exception taken between loading ELR/SPSR and the eret overwrites both:
+    // the process then "returns" to EL0 at a kernel PC (SIGILL), or eret loops
+    // in EL1 walking SP up through memory until it faults. eret restores the
+    // interrupted context's DAIF from SPSR, so masking here is always correct.
+    msr     daifset, #0xf
     ldp     q0,  q1,  [sp, #288]
     ldp     q2,  q3,  [sp, #320]
     ldp     q4,  q5,  [sp, #352]
