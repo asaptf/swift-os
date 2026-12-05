@@ -302,8 +302,6 @@ networking, AI hosting, and on-disk formats</summary>
   ecosystem goals and current package roadmap.
 - [Package Manager Implementation Plan](docs/PACKAGE_MANAGER_IMPLEMENTATION_PLAN.md):
   historical package-manager implementation plan.
-- [Package Manager Session Prompts](docs/PACKAGE_MANAGER_SESSION_PROMPTS.md):
-  reusable package-manager session and milestone prompts.
 - [SWPKG Format](docs/SWPKG_FORMAT.md): `.swpkg` container layout, manifest,
   payload, and verification rules.
 - [Package Store Format](docs/PKGSTORE_FORMAT.md): package-store image,
@@ -323,8 +321,6 @@ networking, AI hosting, and on-disk formats</summary>
   generalization (record-only design note).
 - [OS Update Audit](docs/OS_UPDATE_AUDIT.md): Phase 0 design audit of the OS
   self-update (kernel + base image) surface.
-- [Next Session](docs/NEXT_SESSION.md): current handoff notes for the next
-  engineering session.
 - [Hetzner Deployment](docs/HETZNER_DEPLOYMENT.md): bare-metal bring-up handoff
   for a Hetzner Cloud ARM (CAX) VM running SwiftOS as the actual OS.
 

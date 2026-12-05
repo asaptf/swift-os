@@ -68,8 +68,6 @@ Related package ecosystem documents:
   and repository publishing automation.
 - [SERVER_SOFTWARE_CATALOG.md](SERVER_SOFTWARE_CATALOG.md) - staged server
   package catalog and porting prerequisites.
-- [PACKAGE_MANAGER_SESSION_PROMPTS.md](PACKAGE_MANAGER_SESSION_PROMPTS.md) -
-  ready-to-paste prompts for future milestone sessions.
 
 ## Non-Goals
 
@@ -822,8 +820,6 @@ Swift runtimes.
 ## OS Work Needed
 
 Package management requires new OS features, but they can land in small slices.
-Ready-to-paste prompts for these slices live in
-[PACKAGE_MANAGER_SESSION_PROMPTS.md](PACKAGE_MANAGER_SESSION_PROMPTS.md).
 
 ### Host-Only Package Format
 
