@@ -68,6 +68,14 @@ private var rxq = NetQueue()
 private var txq = NetQueue()
 private var txStaged = -1
 private var txInFlight = 0
+// Never handed to the device: a sender that could not reserve a TX descriptor
+// writes its frame here, and virtioNetTxSubmit drops it (txStaged stays -1).
+private var txScratch: UInt = 0
+private var netTxRingFullDrops: UInt64 = 0
+private var netTxRingFullReported = false
+// Set when a reservation timed out; until a descriptor frees up, later senders
+// fail at once instead of each waiting out the timeout with IRQs masked.
+private var netTxStalled = false
 
 // RX state: false in rxInDevice means the descriptor is currently owned by the
 // driver/socket layer; rxHeld means a socket queued it by reference and will
@@ -126,17 +134,26 @@ private func descSet(_ q: NetQueue, _ i: Int, addr: UInt64, len: UInt32,
     d.storeBytes(of: next, toByteOffset: 14, as: UInt16.self)
 }
 
+// The device side of a virtqueue is another observer (the hypervisor's backend
+// thread on KVM), so ring publication needs the virtio ordering barriers
+// (virtio 1.x §2.7.13): the descriptor and ring entry must be visible before the
+// avail.idx that publishes them, and used elements may only be read after the
+// used.idx that covers them. Without them the device can consume a stale ring
+// entry, or the driver a stale used id, and a descriptor is lost for good.
 private func availAdd(_ q: inout NetQueue, descIdx: UInt16) {
     let avail = UnsafeMutableRawPointer(bitPattern: q.ringBase + OFF_AVAIL)!
     let slot = Int(q.availIdx % UInt16(q.qnum))
     avail.storeBytes(of: descIdx, toByteOffset: 4 + slot * 2, as: UInt16.self)  // ring[slot]
     q.availIdx &+= 1
+    smpStoreBarrier()                                                           // desc + ring[slot] before idx
     avail.storeBytes(of: q.availIdx, toByteOffset: 2, as: UInt16.self)          // avail.idx
 }
 
 private func usedIdx(_ q: NetQueue) -> UInt16 {
     let u = UnsafeRawPointer(bitPattern: q.ringBase + OFF_USED)!
-    return u.load(fromByteOffset: 2, as: UInt16.self)
+    let idx = u.load(fromByteOffset: 2, as: UInt16.self)
+    smpLoadBarrier()                                                            // used.idx before its elements
+    return idx
 }
 private func usedElem(_ q: NetQueue, _ slot: Int) -> (id: UInt32, len: UInt32) {
     let u = UnsafeRawPointer(bitPattern: q.ringBase + OFF_USED + 4 + UInt(slot * 8))!
@@ -217,8 +234,7 @@ func virtioNetTxDrain() -> Int {
     return done
 }
 
-private func reserveTxIndex() -> Int {
-    _ = virtioNetTxDrain()
+private func claimFreeTxIndex() -> Int {
     var i = 0
     while i < Int(txq.qnum) {
         if txState[i] == 0 {
@@ -227,19 +243,41 @@ private func reserveTxIndex() -> Int {
         }
         i += 1
     }
+    return -1
+}
 
-    while true {
+// How long a sender may wait for the device to complete a TX descriptor. The
+// callers hold the net lock with IRQs masked, so waiting forever on a ring that
+// never drains would wedge every CPU that next takes the lock (and with it ICMP,
+// TCP and SSH). After this bound the frame is dropped instead; TCP retransmits.
+private let txReserveTimeoutMs: UInt64 = 100
+
+/// Reserve a free TX descriptor, waiting a bounded time for completions when the
+/// ring is full. Returns -1 when none frees up in time.
+private func reserveTxIndex() -> Int {
+    _ = virtioNetTxDrain()
+    let first = claimFreeTxIndex()
+    if first >= 0 { netTxStalled = false; return first }
+    if netTxStalled { netTxRingFullDrops += 1; return -1 }
+
+    let freq = read_cntfrq_el0()
+    let budget = freq == 0 ? UInt64(1) : max(UInt64(1), freq / 1000 * txReserveTimeoutMs)
+    let start = read_cntpct_el0()
+    while read_cntpct_el0() &- start < budget {
         if virtioNetTxDrain() > 0 {
-            i = 0
-            while i < Int(txq.qnum) {
-                if txState[i] == 0 {
-                    txState[i] = 1
-                    return i
-                }
-                i += 1
-            }
+            let idx = claimFreeTxIndex()
+            if idx >= 0 { netTxStalled = false; return idx }
         }
     }
+    netTxRingFullDrops += 1
+    netTxStalled = true
+    if !netTxRingFullReported {
+        netTxRingFullReported = true
+        uartPuts("net: virtio-net TX ring did not drain; dropping frames (in_flight=")
+        uartPutUInt(UInt64(txInFlight))
+        uartPuts(")\n")
+    }
+    return -1
 }
 
 func virtioNetMaybeReportZeroCopy() {
@@ -295,12 +333,16 @@ private func bringUp<T: VirtioTransportOps>(_ xport: inout T) -> Bool {
     let txRing = pmm_alloc_page()
     let rxBufs = pmm_alloc_pages(Int((NET_QSZ * NET_BUFSZ + 4095) / 4096))
     let txBufs = pmm_alloc_pages(Int((NET_QSZ * NET_BUFSZ + 4095) / 4096))
-    if rxRing == 0 || txRing == 0 || rxBufs == 0 || txBufs == 0 { return false }
+    if txScratch == 0 { txScratch = pmm_alloc_page() }
+    if rxRing == 0 || txRing == 0 || rxBufs == 0 || txBufs == 0 || txScratch == 0 { return false }
     zeroPage(rxRing); zeroPage(txRing)
     rxq = NetQueue(); rxq.ringBase = rxRing; rxq.bufBase = rxBufs
     txq = NetQueue(); txq.ringBase = txRing; txq.bufBase = txBufs
     txStaged = -1
     txInFlight = 0
+    netTxRingFullDrops = 0
+    netTxRingFullReported = false
+    netTxStalled = false
     netRxBatchMax = 0
     netTxDrainBatchMax = 0
     netRxRefDeliveredTotal = 0
@@ -427,7 +469,8 @@ func virtioNetTxBuffer() -> UnsafeMutableRawPointer {
         return UnsafeMutableRawPointer(bitPattern: txBufferPA(txStaged) + UInt(VIRTIO_NET_HDR_LEN))!
     }
     let idx = reserveTxIndex()
-    if idx < 0 { return UnsafeMutableRawPointer(bitPattern: txBufferPA(0) + UInt(VIRTIO_NET_HDR_LEN))! }
+    // Not slot 0's buffer: the device may still be reading it.
+    if idx < 0 { return UnsafeMutableRawPointer(bitPattern: txScratch + UInt(VIRTIO_NET_HDR_LEN))! }
     txStaged = idx
     return UnsafeMutableRawPointer(bitPattern: txBufferPA(idx) + UInt(VIRTIO_NET_HDR_LEN))!
 }
