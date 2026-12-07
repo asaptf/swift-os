@@ -73,10 +73,11 @@ Use this guide with:
 | tzdata repository fixture | Implemented as `make ports-tzdata-repo-fixture` |
 | nginx repository fixture | Implemented as `make ports-nginx-repo-fixture` |
 | sqlite cross-build repository fixture | Implemented as `make ports-sqlite-repo-fixture` |
-| Thirteen-package ports seed repository fixture | Implemented and proven by `make package-ports-seed-repo-install-test` |
+| rsync cross-build repository fixture | Implemented as `make ports-rsync-repo-fixture` and proven in QEMU by `make rsync-test` |
+| Ports seed repository fixture | Publishes all fourteen packaged ports; thirteen are installed and proven by `make package-ports-seed-repo-install-test` (rsync by `make rsync-test`) |
 
 The current real port fixtures are Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl,
-tzdata, nginx, and sqlite. They are useful for package maintainers and release owners
+rsync, tzdata, nginx, and sqlite. They are useful for package maintainers and release owners
 because they prove source
 fetch, checksum verification, static cross-build or data-only staging, `.swpkg`
 creation, signed local repository publication, target-side Lua install from a
@@ -105,7 +106,7 @@ The three package artifact types have different jobs:
 | `build/pkgstore-install.img` | `make package-local-install-fixture` | Empty writable package-store image for target-side local install tests |
 | `build/pkgrepo-root` | `build/pkgrepo create` | Signed static HTTP repository tree |
 | `build/pkgrepo-root.pub` | `build/pkgrepo pubkey` | Public key copied into the base image as `/etc/pkg/repo-root.pub` |
-| `build/ports-seed-repo-root` | `make ports-seed-repo-fixture` | Signed local repository containing the checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite packages |
+| `build/ports-seed-repo-root` | `make ports-seed-repo-fixture` | Signed local repository containing every packaged port: Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite |
 | `build/ports-static-host-root` | `make ports-static-host-publish` | Deployable static web root containing the ports seed repository, public key, sidecar manifest, and SHA-256 sums |
 
 Use the direct payload overlay when you want the simplest package-content boot.
@@ -451,13 +452,17 @@ pkg update http://10.0.2.2:<port>/wrongarch/aarch64/current
 Then it installs from the valid repository:
 
 ```sh
-pkg update http://10.0.2.2:<port>/good/aarch64/current
+pkg repo set http://10.0.2.2:<port>/good/aarch64/current
+pkg repo show
+pkg update
 pkg search pkghello
 pkg info pkghello
 pkg install pkghello
 pkg files pkghello
 /usr/bin/pkghello
 ```
+
+`pkg install pkghello` first fetches and installs its `pkgdep` dependency.
 
 Expected output includes:
 
@@ -534,11 +539,13 @@ pkg install lua
 
 ## Build The Ports Seed Repository Fixture
 
-The checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite
-recipes publish into one signed local seed repository. This is the closest current
-stand-in for the future hosted package channel: the guest boots with a default
-repository URL, runs `pkg update`, installs all thirteen packages by name, and
-exercises the installed payloads.
+Every catalog entry with `status: "packages"` publishes into one signed local
+seed repository: Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates,
+OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite. This is the closest
+current stand-in for the future hosted package channel: the guest boots with a
+default repository URL, runs `pkg update`, installs thirteen packages by name
+(all but rsync, which `make rsync-test` covers), and exercises the installed
+payloads.
 
 ```sh
 make ports-lua-repo-fixture
@@ -571,15 +578,15 @@ Key artifacts:
 | `build/libarchive-repo-root` | Signed local repository fixture for the standalone libarchive package |
 | `build/tzdata.swpkg` | `.swpkg` containing compiled IANA TZif files and zoneinfo metadata |
 | `build/tzdata-repo-root` | Signed local repository fixture for the standalone tzdata package |
-| `build/nginx.swpkg` | `.swpkg` containing a minimal static HTTP-only nginx binary, default config, web root marker, and version marker |
+| `build/nginx.swpkg` | `.swpkg` containing a static nginx binary built with `http_ssl_module` against the OpenSSL port, default config, web root marker, and version marker |
 | `build/curl.swpkg` | `.swpkg` containing an HTTP-only static curl CLI, `libcurl.a`, headers, pkgconf metadata, and version marker |
 | `build/nginx-repo-root` | Signed local repository fixture for the standalone nginx package |
 | `build/curl-repo-root` | Signed local repository fixture for the standalone curl package |
 | `build/sqlite.swpkg` | `.swpkg` containing the static sqlite3 shell, libsqlite3.a, headers, pkgconf metadata, and version marker |
 | `build/sqlite-repo-root` | Signed local repository fixture for the standalone sqlite package |
-| `build/ports-seed-repo-root` | Signed local repository fixture containing Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite |
+| `build/ports-seed-repo-root` | Signed local repository fixture containing Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite |
 
-The seed smoke reuses `build/pkgstore-lua-install.img` as its 32 MiB writable
+The seed smoke reuses `build/pkgstore-lua-install.img` as its 128 MiB writable
 package-store image.
 
 The guest-side flow exercised by the seed smoke is:
@@ -599,11 +606,7 @@ pkg install curl
 pkg install tzdata
 pkg install nginx
 pkg install sqlite
-/usr/bin/lua -e 'print(21 * 2)'
-echo zlib-ok >/tmp/zlib.txt
-/usr/bin/minigzip /tmp/zlib.txt
-/usr/bin/minigzip -d /tmp/zlib.txt.gz
-cat /tmp/zlib.txt
+echo zlib-ok | /usr/bin/minigzip | /usr/bin/minigzip -d
 /usr/bin/bzip2 -V
 cat /usr/share/bzip2/swiftos-bzip2.version
 echo zstd-ok > /tmp/zstd.in
@@ -667,13 +670,13 @@ gate.
 | `build/pcre2-repo-root` | Signed local repository fixture for pcre2 |
 | `build/tzdata.swpkg` | Data-only IANA time zone package artifact |
 | `build/tzdata-repo-root` | Signed local repository fixture for tzdata |
-| `build/nginx.swpkg` | Minimal static nginx package artifact |
+| `build/nginx.swpkg` | Static nginx package artifact (TLS-capable, built against the OpenSSL port) |
 | `build/nginx-repo-root` | Signed local repository fixture for nginx |
 | `build/curl.swpkg` | HTTP-only static curl package artifact |
 | `build/curl-repo-root` | Signed local repository fixture for curl |
 | `build/sqlite.swpkg` | Static SQLite package artifact |
 | `build/sqlite-repo-root` | Signed local repository fixture for sqlite |
-| `build/ports-seed-repo-root` | Signed local repository fixture containing Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite |
+| `build/ports-seed-repo-root` | Signed local repository fixture containing Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite |
 
 Package files install under `/usr`. The current package verifier rejects package
 payload paths outside `/usr`.
@@ -732,7 +735,7 @@ Run the narrowest proof for the path you changed:
 | Hosted static-root URL verification | `make ports-hosted-url-verify-test` |
 | Target-side install from DNS-resolved static-host URL | `make package-static-host-dns-repo-install-test` |
 | Target-side install from an external hosted URL | `make package-hosted-url-install-test PKG_HOSTED_REPO_URL=http://host/aarch64/current` |
-| Full package tooling in the full gate | `make test` |
+| Package checks in the full gate | `make test` runs the `swpkg`, `pkgstore`, and `pkgrepo` host tests plus the overlay, store-boot, and local-install QEMU tests; the repository, remove, ports, seed, static-host, and DNS targets above run separately |
 
 The underlying host tests are:
 
@@ -753,6 +756,9 @@ The QEMU tests are:
 - [tests/pkg_static_host_repo_install_test.sh](../tests/pkg_static_host_repo_install_test.sh)
 - [tests/pkg_hosted_url_verify_test.sh](../tests/pkg_hosted_url_verify_test.sh)
 - [tests/pkg_static_host_dns_repo_install_test.sh](../tests/pkg_static_host_dns_repo_install_test.sh)
+- [tests/pkg_remove_test.sh](../tests/pkg_remove_test.sh)
+- [tests/pkg_hosted_url_install_test.sh](../tests/pkg_hosted_url_install_test.sh)
+- [tests/rsync_test.sh](../tests/rsync_test.sh)
 
 ## Troubleshooting
 

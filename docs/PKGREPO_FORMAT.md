@@ -8,8 +8,8 @@ hashes, not from the transport.
 
 The current repository format is produced by `build/pkgrepo`, consumed by
 `/bin/pkg update` and `/bin/pkg install NAME`, and used by the ports seed
-repository fixtures for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata,
-nginx, and sqlite.
+repository fixtures for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl,
+rsync, tzdata, nginx, and sqlite.
 
 Use this document with:
 
@@ -37,9 +37,9 @@ The repository has two roles:
 | Guest cached catalog | tmpfs cache populated by `pkg update` |
 
 The current target-side transport is HTTP. Integrity and authenticity come from
-the signed catalog and package hashes. HTTPS transport, public hosted channels,
-version-constraint solving, package removal, package upgrade, and package
-rollback commands are future work.
+the signed catalog and package hashes. `pkg remove NAME` exists (it takes effect
+on the next boot). HTTPS transport, public hosted channels, version-constraint
+solving, package upgrade, and package rollback commands are future work.
 
 ## Repository Layout
 
@@ -292,8 +292,11 @@ make BASE_IMG=build/base-hosted-url.img \
 ```
 
 `pkg install NAME` loads the verified cached catalog, resolves dependencies by
-package name, downloads each content-addressed `.swpkg`, verifies SHA-256, and
-then reuses the local install path into the writable package-store image.
+package name, and streams each content-addressed `.swpkg` from the HTTP response
+straight into the writable package-store image (`pkg_stream_begin`/`write`/
+`commit`, syscalls 72–74). The package SHA-256 is checked against the catalog
+before the commit; on a mismatch the stream is aborted and nothing is
+activated.
 
 Repository URLs currently use `http://`. The host can be an IPv4 literal or a
 DNS hostname. Hostname resolution uses the kernel resolver; when a deployment or

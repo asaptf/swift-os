@@ -4,7 +4,7 @@
   "version": "1.30.2",
   "revision": 1,
   "category": "www",
-  "summary": "Minimal static HTTP-only nginx web server for swift-os",
+  "summary": "Minimal static nginx web server with TLS for swift-os",
   "homepage": "https://nginx.org/",
   "license": ["BSD-2-Clause"],
   "maturity": "packages",
@@ -72,5 +72,5 @@
       "cat /usr/share/nginx/swiftos-nginx.version"
     ]
   },
-  "notes": "First nginx package is intentionally minimal and HTTP-only: static AArch64 ELF, poll events, no dynamic modules, no TLS, no rewrite, no gzip, and no proxy module yet. scripts/build-nginx.sh cross-builds official nginx with the local swift-os crossbuild overlay, stages a default read-only config under /usr/etc/nginx, and publishes a signed package repository. TLS, pcre2 rewrite support, gzip, reverse proxying, and service-supervisor integration are follow-up web-stack packages."
+  "notes": "Intentionally minimal: static AArch64 ELF, poll events, no dynamic modules, TLS via the static OpenSSL port (http_ssl_module), and no rewrite, gzip, or proxy module yet. scripts/build-nginx.sh cross-builds official nginx with the local swift-os crossbuild overlay, stages a default read-only config under /usr/etc/nginx, and publishes a signed package repository; the same binary is baked into the base image as /sbin/nginx and supervised by swos-init. pcre2 rewrite support, gzip, and reverse proxying are follow-up web-stack work."
 }

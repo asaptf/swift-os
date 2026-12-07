@@ -268,7 +268,7 @@
       "status": "packages",
       "difficulty": "L",
       "upstream": "nginx open source",
-      "summary": "Minimal static HTTP-only nginx web server for swift-os.",
+      "summary": "Minimal static nginx web server with TLS for swift-os.",
       "runtimeDependencies": [],
       "prerequisiteBundles": ["base-posix", "net-server"],
       "smokeTest": "install from the seed repository, run nginx -v, and read the packaged web root marker",

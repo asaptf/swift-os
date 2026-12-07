@@ -13,8 +13,10 @@ Design for binary package installation on SwiftOS.
 > dependency resolution and reject expired catalogs, incompatible catalog entries,
 > missing packages, and package
 > SHA-256 mismatches. The ports seed fixture cross-builds Lua, zlib, bzip2,
-> zstd, xz, libarchive, OpenSSL, pcre2, curl, nginx, and sqlite, packages ca-certificates and
-> tzdata, publishes all thirteen into one signed local repository, and can boot SwiftOS with
+> zstd, xz, libarchive, OpenSSL, pcre2, curl, rsync, nginx, and sqlite, packages
+> ca-certificates and tzdata, publishes all fourteen into one signed local
+> repository (the seed install test installs thirteen of them; rsync has its own
+> `make rsync-test`), and can boot SwiftOS with
 > `/etc/pkg/repo-url` so `pkg update` works without a manual `pkg repo set`.
 > `make ports-static-host-publish` turns that seed into a deployable static web
 > root, and `make package-static-host-repo-install-test` proves install from
@@ -51,7 +53,8 @@ The design must preserve the existing swift-os stance:
 - no Linux ABI;
 - static linking only until the project explicitly chooses otherwise;
 - rebuilt userland against the swift-os syscall/libc surface;
-- read-only base image plus tmpfs scratch at runtime;
+- read-only base image plus tmpfs scratch at runtime, with the persistent
+  `/data` tier reserved for application state;
 - small trusted core;
 - signed immutable updates rather than mutating the root filesystem in place.
 
@@ -62,8 +65,6 @@ Related package ecosystem documents:
 - [SWPKG_FORMAT.md](SWPKG_FORMAT.md) - implemented `.swpkg` container.
 - [PKGSTORE_FORMAT.md](PKGSTORE_FORMAT.md) - implemented package-store
   bootstrap image and activation records.
-- [PACKAGE_MANAGER_IMPLEMENTATION_PLAN.md](PACKAGE_MANAGER_IMPLEMENTATION_PLAN.md)
-  - historical package-manager implementation readiness plan.
 - [PACKAGE_BUILD_AUTOMATION.md](PACKAGE_BUILD_AUTOMATION.md) - `swport`, CI,
   and repository publishing automation.
 - [SERVER_SOFTWARE_CATALOG.md](SERVER_SOFTWARE_CATALOG.md) - staged server
@@ -244,6 +245,14 @@ inspection:
 /pkg/images/<name>-<version>
 ```
 
+Implemented today: `/etc/pkg/repos.d` and the `/pkg/db` view do not exist yet.
+`/bin/pkg` reads one pinned key from `/etc/pkg/repo-root.pub`, an optional
+image-time default repository URL from `/etc/pkg/repo-url`, and an optional DNS
+server from `/etc/pkg/dns-server`. `pkg repo set` stores the active URL in
+`/tmp/pkg-repo-url`, and `pkg update` caches the verified catalog in
+`/tmp/pkg-catalog.signed`. Installed-package state lives in the package store
+and is queried with `pkg list`, `pkg info NAME`, and `pkg files NAME`.
+
 Until symlinks exist, packages should install real executable paths such as
 `/usr/bin/curl`. The shell can include `/usr/bin` in `PATH`.
 
@@ -341,6 +350,11 @@ The repository publishes a signed catalog:
 }
 ```
 
+The catalog above is the target design. The current bootstrap catalog is
+specified in [PKGREPO_FORMAT.md](PKGREPO_FORMAT.md): `expires` is an integer
+Unix time, the key id is `swos-test-root`, and each entry carries `arch`,
+`target`, `abi`, and `linkage`.
+
 Security rules:
 
 - `pkg` ships with pinned repository root keys in the base image.
@@ -355,10 +369,16 @@ This is intentionally simpler than full TUF, but it preserves the core
 properties swift-os needs: trusted keys, signed metadata, content hashes,
 expiration, and rollback resistance through monotonic generations.
 
+Implemented today: one pinned Ed25519 root key, signed catalogs, per-blob
+SHA-256, catalog `expires`, and per-entry `arch`/`target`/`abi`/`linkage`
+checks (`aarch64`, `swift-os`, `swos-0`, `static`). There is no separate libc
+ABI check and no monotonic-generation check yet.
+
 ## Persistent Package Store
 
-swift-os currently avoids a general persistent writable filesystem. Package
-management should keep that decision.
+Packages do not install into the general persistent `/data` tier (datafs).
+Package payloads live in a separate, narrow package store so installed software
+stays immutable and activations stay atomic.
 
 Add a narrow persistent package store with these logical records:
 
@@ -439,8 +459,7 @@ Rules:
 - package files under `/usr` are preferred;
 - `/etc` package defaults should live under `/usr/share/<pkg>` or
   `/etc/pkg/defaults/<pkg>` until a persistent config store exists;
-- service state belongs in tmpfs for now, and later in a separate persistent
-  data-volume design.
+- persistent service state belongs on `/data`; scratch state belongs in tmpfs.
 
 Removal is just a new activation generation without the package. Files vanish
 atomically from the namespace; old package blobs can be garbage-collected later.
@@ -449,6 +468,13 @@ atomically from the namespace; old package blobs can be garbage-collected later.
 
 `pkg` should be quiet, predictable, and scriptable. Default output is concise;
 `-v` gives detail.
+
+Implemented today: `pkg repo set URL`, `pkg repo show`, `pkg update [URL]`,
+`pkg search TEXT`, `pkg info NAME`, `pkg install FILE|NAME` (one argument),
+`pkg remove NAME` (next-boot deactivation), `pkg list`, and `pkg files NAME`.
+`upgrade`, `which`, `history`, `rollback`, `clean`, `repo list/add/remove`,
+the `delete` alias, `-y`, `-v`, multi-name install, and the install prompt
+below are planned.
 
 ### Commands
 
@@ -516,6 +542,9 @@ pkg upgrade -y
 ```
 
 ### Exit Codes
+
+Planned codes are listed below. Today `/bin/pkg` returns `0` on success and `1`
+for every failure, including usage errors.
 
 - `0`: success;
 - `1`: generic failure;
@@ -874,8 +903,16 @@ Implemented local target-side install:
 Remaining local lifecycle work:
 
 - Live unmount for `pkg remove NAME`.
-- `pkg rollback [generation]`.
+- `pkg rollback [generation]`, `pkg history`, and garbage collection of
+  unreachable package blobs.
+- Distinct exit codes (see [Exit Codes](#exit-codes)); every failure returns `1`
+  today.
 - Stronger user-facing diagnostics for failed local installs.
+- Host negative tests for `swpkg` that cover wrong arch/target/linkage, payload
+  paths outside `/usr`, and malformed payloads. The tool already rejects these;
+  `tests/swpkg_tool_test.swift` only covers payload and manifest corruption.
+- A package-store test that proves a package path conflicting with the base
+  image or another package is rejected.
 
 ### Complete Local `pkg` Lifecycle
 
@@ -888,10 +925,9 @@ pkg list
 
 Acceptance:
 
-- QEMU test installs a local package, runs it, removes it, reboots with the same
-  store, and proves it is gone.
-- Later acceptance extends this with live unmount and rollback to the previous
-  active generation.
+- Done: QEMU test installs a local package, runs it, removes it, reboots with
+  the same store, and proves it is gone (`make package-remove-test`).
+- Remaining: live unmount and rollback to the previous active generation.
 
 ### Repository Catalogs and Network Fetch
 
@@ -926,7 +962,9 @@ Acceptance:
 Remaining repository work:
 
 - add version-constraint solving and `pkg upgrade`;
-- add HTTPS/certificate verification after the userland TLS stack is ready.
+- add HTTPS transport to `/bin/pkg`. Userland TLS 1.3 with X.509 chain
+  verification and the system trust store already exists (`/bin/tlsget`,
+  `make tls-truststore-test`); `/bin/pkg` itself still fetches over HTTP.
 
 ### Ports Tree Bootstrap
 
@@ -934,13 +972,14 @@ Current state: `swift-os` carries a checked machine-readable seed catalog,
 `ports/catalog.json`, host-side `build/swport catalog validate/list/inspect`
 commands, a catalog-driven `build/swport catalog packaged` package list, and
 checked recipes for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
-curl, tzdata, nginx, and sqlite. `swport recipe validate`, `swport recipe manifest`, checksum-verified
+curl, rsync, tzdata, nginx, and sqlite. `swport recipe validate`, `swport recipe manifest`, checksum-verified
 `swport recipe fetch`, staged-root `swport recipe package`, and signed
 `swport recipe repo-fixture` exist for those checked paths. The seed targets
 cross-build real static AArch64 packages where applicable, package data-only
 artifacts for CA certificates and time zones, publish every catalog entry with
-`status: "packages"` into one signed local seed repository, and install the
-current thirteen seed packages by package name in QEMU. The
+`status: "packages"` (fourteen today) into one signed local seed repository,
+and install thirteen of them by package name in QEMU; rsync is installed by
+its own `make rsync-test`. The
 static-host targets publish that seed into a deployable web root and prove
 installs from the hosted layout; the DNS hosted-repository smoke proves the same
 path through a resolved repository hostname. This is deliberately not the full
@@ -958,7 +997,7 @@ separate `swift-os-ports` repository exists.
   `make ports-libarchive-repo-fixture`,
   `make ports-ca-certificates-repo-fixture`, `make ports-openssl-repo-fixture`, `make ports-pcre2-repo-fixture`,
   `make ports-tzdata-repo-fixture`, `make ports-curl-repo-fixture`,
-  `make ports-nginx-repo-fixture`, and
+  `make ports-nginx-repo-fixture`, `make ports-rsync-repo-fixture`, and
   `make ports-sqlite-repo-fixture`
   when `make newlib` has populated the generated sysroot.
 - Keep the first multi-package target install/run path valid with
@@ -970,7 +1009,7 @@ separate `swift-os-ports` repository exists.
   builds land.
 - Add full `swport` recipe commands: `new`, `build`, `test`, `package`, and
   `publish`.
-- Port 3 to 5 small packages.
+- Done: fourteen packages are ported (`ports/catalog.json`).
 - Publish a bootstrap/current repository.
 
 Good early candidates:
@@ -1008,8 +1047,12 @@ Acceptance:
   `libcurl.a`, headers, pkgconf metadata, and a marker file.
 - `make ports-tzdata-repo-fixture` compiles IANA TZif zoneinfo files and
   packages the `/usr/share/zoneinfo` tree.
-- `make ports-nginx-repo-fixture` builds minimal static HTTP-only nginx and
-  packages its default config and marker files.
+- `make ports-nginx-repo-fixture` builds static nginx with
+  `--with-http_ssl_module` against the OpenSSL port and packages its default
+  config and marker files.
+- `make ports-rsync-repo-fixture` builds static AArch64 rsync, and
+  `make rsync-test` installs it from a signed repository and runs
+  `rsync --version` in QEMU.
 - `make ports-sqlite-repo-fixture` builds static SQLite and packages the
   `sqlite3` shell, library, headers, pkgconf metadata, and marker files.
 - `make package-ports-seed-repo-install-test` installs Lua, zlib, bzip2, zstd,

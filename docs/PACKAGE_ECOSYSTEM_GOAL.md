@@ -70,9 +70,9 @@ pkg install nginx acme-client postgresql node openjdk swift mc
     `ports/archivers/xz/Port.json`, `ports/archivers/libarchive/Port.json`,
     `ports/security/ca-certificates/Port.json`, `ports/security/openssl/Port.json`,
     `ports/devel/pcre2/Port.json`, `ports/net/curl/Port.json`,
-    `ports/sysutils/tzdata/Port.json`, `ports/www/nginx/Port.json`, and
-    `ports/databases/sqlite/Port.json` are
-    the checked packaged recipe scaffolds;
+    `ports/net/rsync/Port.json`, `ports/sysutils/tzdata/Port.json`,
+    `ports/www/nginx/Port.json`, and `ports/databases/sqlite/Port.json` are
+    the fourteen checked packaged recipes;
   - `build/swport catalog validate/list/inspect/packaged` and
     `build/swport recipe validate/manifest/fetch/package/repo-fixture`
     provide host-side checks;
@@ -89,8 +89,9 @@ pkg install nginx acme-client postgresql node openjdk swift mc
     `pcre2grep`, and `scripts/build-curl.sh` cross-builds an HTTP-only static
     curl CLI plus `libcurl.a`;
   - `scripts/build-tzdata.sh` compiles IANA TZif zoneinfo with host `zic`,
-    `scripts/build-nginx.sh` cross-builds a minimal static HTTP-only nginx
-    package with the local SwiftOS crossbuild overlay, and
+    `scripts/build-nginx.sh` cross-builds a static nginx with
+    `http_ssl_module` against the OpenSSL port using the local SwiftOS
+    crossbuild overlay, `scripts/build-rsync.sh` cross-builds static rsync, and
     `scripts/build-sqlite.sh` cross-builds the static SQLite shell/library;
   - `make ports-catalog-test` and `make ports-recipe-test` keep the catalog and
     checked recipe package/repository paths machine-readable;
@@ -101,20 +102,23 @@ pkg install nginx acme-client postgresql node openjdk swift mc
   - `make ports-seed-repo-fixture` publishes the catalog entries marked
     `status: "packages"` into one signed local seed repository, and
     `make package-ports-seed-repo-install-test`
-    proves installing all thirteen packages plus the `minigzip`, bzip2, zstd, and
+    proves installing thirteen of the fourteen published packages (all but
+    rsync, which `make rsync-test` installs and runs) plus the `minigzip`, bzip2, zstd, and
     xz round trips, `bsdtar` tar create/list smoke, CA bundle marker, OpenSSL
     version/digest smoke, `pcre2grep` pattern match, curl HTTP fetch, zoneinfo marker, nginx version/marker, and SQLite SQL smoke
     inside QEMU;
   - `make ports-static-host-publish` emits a deployable static-host root for
     the seed repository, and `make package-static-host-repo-install-test`
-    proves SwiftOS can install all thirteen packages from that published layout;
+    proves SwiftOS can install those thirteen packages from that published layout;
   - `make ports-hosted-url-verify-test` proves the host-side verifier can check
     a served static-host root;
   - `make package-static-host-dns-repo-install-test` proves `/bin/pkg` can
     install Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
     curl, tzdata, nginx, and sqlite from a DNS-resolved HTTP repository URL.
-- The Node.js application-hosting intake is now tracked as scaffolded, blocked
-  ports:
+- Node.js 24.16 itself is cross-built and runs in QEMU as an opt-in image
+  component (`INCLUDE_NODE=1`; `make node-test`, `make node-http-test`,
+  `make npm-test`, `make npm-install-test`), but it is not yet a `.swpkg`.
+  Its package intake is still tracked as scaffolded ports:
   - `ports/lang/nodejs/Port.json` pins the current LTS source tarball, records
     the static runtime/libuv blockers, and locks the first V8 profile to
     Node's `--v8-lite-mode` jitless configuration;
@@ -123,7 +127,7 @@ pkg install nginx acme-client postgresql node openjdk swift mc
   - `ports/sysutils/pm2/Port.json` tracks the process-manager layer separately
     from the runtime and records service/signal/persistence blockers;
   - `make ports-catalog-test` and `make ports-recipe-test` validate these intake
-    records without claiming the runtime is built yet.
+    records; none of them is published as a package yet.
 - The first HTTPS-hosting intake is now partially packaged:
   - `ports/net/curl/Port.json` pins upstream curl 8.20.0 and is packaged as the
     first HTTP-only static curl/libcurl client; HTTPS/TLS waits on an
@@ -167,7 +171,7 @@ Milestones:
 
 ### 2. Ports Catalog
 
-The current seed catalog, thirteen packaged recipes, and four scaffolded intake
+The current seed catalog, fourteen packaged recipes, and four scaffolded intake
 recipes live in this repository under `ports/`; the full ports tree should move
 to `swift-os-ports` once cross-building, testing, publishing, and broader
 package maintenance are ready.

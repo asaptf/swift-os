@@ -280,6 +280,7 @@ P3b: package installed and activated
 | Preseeded boot activation | `make package-store-test` |
 | Writable local install store | `make package-local-install-fixture` and `make package-local-install-test` |
 | Repository install into writable store | `make package-repo-install-test` |
+| Next-boot package removal | `make package-remove-test` |
 | Ports seed repository install into writable store | `make package-ports-seed-repo-install-test` |
 | Documentation and link coverage | `make docs-test` |
 

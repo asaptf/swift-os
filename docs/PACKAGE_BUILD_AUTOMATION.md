@@ -23,21 +23,21 @@ prove the package model locally:
 | Static signed repository fixture | `build/pkgrepo` creates a signed HTTP catalog tree for `pkghello` | `make package-repo-fixture` |
 | Guest repository install | `/bin/pkg repo set`, `update [URL]`, `search`, `info`, and `install NAME` work against the signed HTTP fixture, including name-based dependencies | `make package-repo-install-test` |
 | Ports seed catalog | `ports/catalog.json` records first package priorities, dependencies, and blockers | `make ports-catalog-test` |
-| Recipe repository fixtures | `ports/lang/lua/Port.json`, `ports/archivers/zlib/Port.json`, `ports/archivers/bzip2/Port.json`, `ports/archivers/zstd/Port.json`, `ports/archivers/xz/Port.json`, `ports/archivers/libarchive/Port.json`, `ports/security/ca-certificates/Port.json`, `ports/security/openssl/Port.json`, `ports/devel/pcre2/Port.json`, `ports/sysutils/tzdata/Port.json`, `ports/www/nginx/Port.json`, `ports/databases/sqlite/Port.json`, and `ports/net/rsync/Port.json` validate against the catalog, emit package manifests, package clean staged roots, and publish into signed local static repository fixtures. `ports/net/curl/Port.json`, `ports/security/acme-sh/Port.json`, `ports/lang/nodejs/Port.json`, `ports/lang/npm/Port.json`, and `ports/sysutils/pm2/Port.json` validate as intake scaffolds and emit package manifests without being published yet. | `make ports-recipe-test` |
-| Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, and sqlite cross-build repository fixtures | Static AArch64 Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, and sqlite cross-build against the local newlib sysroot, package into `.swpkg`, and publish into signed local repository fixtures | `make ports-lua-repo-fixture`, `make ports-zlib-repo-fixture`, `make ports-bzip2-repo-fixture`, `make ports-zstd-repo-fixture`, `make ports-xz-repo-fixture`, `make ports-libarchive-repo-fixture`, `make ports-openssl-repo-fixture`, `make ports-pcre2-repo-fixture`, `make ports-nginx-repo-fixture`, `make ports-sqlite-repo-fixture` |
+| Recipe repository fixtures | `ports/lang/lua/Port.json`, `ports/archivers/zlib/Port.json`, `ports/archivers/bzip2/Port.json`, `ports/archivers/zstd/Port.json`, `ports/archivers/xz/Port.json`, `ports/archivers/libarchive/Port.json`, `ports/security/ca-certificates/Port.json`, `ports/security/openssl/Port.json`, `ports/devel/pcre2/Port.json`, `ports/sysutils/tzdata/Port.json`, `ports/net/curl/Port.json`, `ports/www/nginx/Port.json`, and `ports/databases/sqlite/Port.json` validate against the catalog, emit package manifests, package clean staged roots, and publish into signed local static repository fixtures. `ports/security/acme-sh/Port.json`, `ports/lang/nodejs/Port.json`, `ports/lang/npm/Port.json`, and `ports/sysutils/pm2/Port.json` validate as intake scaffolds and emit package manifests without being published yet. `ports/net/rsync/Port.json` is not covered by this test; it is checked by `make ports-rsync-repo-fixture` and `make rsync-test`. | `make ports-recipe-test` |
+| Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, curl, rsync, nginx, and sqlite cross-build repository fixtures | Static AArch64 Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, curl (HTTP-only), rsync, nginx (with `http_ssl_module` against the OpenSSL port), and sqlite cross-build against the local newlib sysroot, package into `.swpkg`, and publish into signed local repository fixtures | `make ports-lua-repo-fixture`, `make ports-zlib-repo-fixture`, `make ports-bzip2-repo-fixture`, `make ports-zstd-repo-fixture`, `make ports-xz-repo-fixture`, `make ports-libarchive-repo-fixture`, `make ports-openssl-repo-fixture`, `make ports-pcre2-repo-fixture`, `make ports-curl-repo-fixture`, `make ports-rsync-repo-fixture`, `make ports-nginx-repo-fixture`, `make ports-sqlite-repo-fixture` |
 | ca-certificates repository fixture | The pinned Mozilla CA bundle is packaged as data and published into a signed local repository fixture | `make ports-ca-certificates-repo-fixture` |
 | tzdata repository fixture | IANA zoneinfo data is compiled with host `zic`, packaged as data, and published into a signed local repository fixture | `make ports-tzdata-repo-fixture` |
 | Lua repository install smoke | QEMU installs real Lua from the signed local repository fixture and runs `lua -v` plus a small expression | `make package-lua-repo-install-test` |
-| Ports seed repository fixture | Catalog entries with `status: "packages"` publish into one signed local repository; SwiftOS boots with a default repo URL and installs all twelve current seed packages with `pkg update`/`pkg install` | `make package-ports-seed-repo-install-test` |
+| Ports seed repository fixture | Catalog entries with `status: "packages"` (fourteen today) publish into one signed local repository; SwiftOS boots with a default repo URL and installs thirteen of them with `pkg update`/`pkg install` (rsync is installed by `make rsync-test`) | `make package-ports-seed-repo-install-test` |
 | Static-host publish root | The ports seed repository is copied into a deployable web root with a sidecar manifest, public key, and SHA-256 manifest suitable for nginx, object storage, or GitHub Pages | `make ports-static-host-publish`, `make package-static-host-repo-install-test` |
 | Hosted URL verifier | A deployed static-host root can be fetched and checked from the host, including `hosted-repo.json`, `SHA256SUMS`, package hashes, and catalog signature | `make ports-hosted-url-verify`, `make ports-hosted-url-verify-test` |
-| DNS-resolved target repository URL | `/bin/pkg` accepts HTTP repository URLs with DNS hostnames and installs Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite from a hosted-style URL in QEMU | `make package-static-host-dns-repo-install-test` |
+| DNS-resolved target repository URL | `/bin/pkg` accepts HTTP repository URLs with DNS hostnames and installs Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite from a hosted-style URL in QEMU | `make package-static-host-dns-repo-install-test` |
 | `swport` ports tool | Catalog validation/list/inspect/packaged plus `recipe validate`, `recipe manifest`, checksum-verified `recipe fetch`, staged-root `recipe package`, and signed `recipe repo-fixture`; generalized build/test/QEMU smoke commands remain planned | `make swport` |
 | Public production repository | External deployment remains planned; production hosting, channels, key ceremony, target-side HTTPS, and broad package publication are roadmap work | `PACKAGE_MANAGEMENT.md` tracks target-side milestones |
 
 The automation below is the intended maintainer and CI layer around the
 implemented `.swpkg`, package-store, local guest install, signed static
-repository path, checked twelve-package seed catalog, recipe repository fixtures,
+repository path, checked fourteen-package seed catalog, recipe repository fixtures,
 and static-host publish root. Until the separate `swift-os-ports` repository and
 public hosted channels exist, maintainers should use the local fixture commands
 in this repository.
@@ -72,7 +72,7 @@ behavior are checked.
 | Validate checked recipes without treating them as published packages | `ports/*/*/Port.json` | `make ports-recipe-test` | Not needed | Recipe validation output plus generated manifests for the touched recipes |
 | Build or review one real checked package | The package-specific `make ports-<name>-repo-fixture` target | `make ports-lua-repo-fixture`, `make ports-zlib-repo-fixture`, or the matching package target | Use the seed repository smoke when the package must be installed with the current package set | `build/<name>.swpkg`, `build/swpkg verify build/<name>.swpkg`, and `build/<name>-repo-root/aarch64/current/catalog.signed` |
 | Prove Lua as the smallest real guest package | Lua recipe and signed local repository fixture | `make ports-lua-repo-fixture` | `make package-lua-repo-install-test` | Serial transcript showing repository update, install, `lua -v`, and expression execution |
-| Prove the current twelve-package seed repository | Catalog entries with `status: "packages"` and their checked recipes/build scripts | `make ports-seed-repo-fixture` | `make package-ports-seed-repo-install-test` | `build/swport catalog packaged ports/catalog.json`, seed `catalog.signed`, package hashes, and guest install transcript for all twelve packages |
+| Prove the current seed repository | Catalog entries with `status: "packages"` and their checked recipes/build scripts | `make ports-seed-repo-fixture` | `make package-ports-seed-repo-install-test` | `build/swport catalog packaged ports/catalog.json`, seed `catalog.signed`, package hashes, and guest install transcript for the thirteen installed packages |
 | Produce a deployable static-host root | The seed repository fixture | `make ports-static-host-publish` | `make package-static-host-repo-install-test` | `build/ports-static-host-root/hosted-repo.json`, `repo-root.pub`, `SHA256SUMS`, and served install transcript |
 | Verify a hosted package URL before advertising it | Uploaded static-host root | `make ports-hosted-url-verify PKG_HOSTED_REPO_URL=http://host.example` | `make package-static-host-dns-repo-install-test` for DNS-resolved guest install | Host verifier output covering `hosted-repo.json`, `SHA256SUMS`, package hashes, and catalog signature |
 | Investigate target-side package-manager behavior | Current `/bin/pkg` commands and fixture repositories | `make package-local-install-test` or `make package-repo-install-test` | The same QEMU test target | Serial transcript showing the exact `pkg` command, success path, or expected rejection |
@@ -893,8 +893,14 @@ Blob path is derived from SHA-256. Upload blobs first, verify that the hosted
 hash matches, then publish the new catalog. A catalog must never reference a
 blob that is not already reachable.
 
+The layout above is the target. The current `build/pkgrepo` writes a flatter
+tree: `catalog.json`, `catalog.signed` (no separate `catalog.sig`), and blobs at
+`packages/<sha256>.swpkg`, with one `repo-root.pub` key instead of a `keys/`
+directory. See [PKGREPO_FORMAT.md](PKGREPO_FORMAT.md).
+
 The current bootstrap implementation can already produce a deployable static
-web root from the checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite ports:
+web root from every packaged port in the seed (fourteen today, including curl
+and rsync):
 ```sh
 make ports-static-host-publish
 python3 -m http.server --directory build/ports-static-host-root 8000
@@ -921,7 +927,7 @@ make ports-hosted-url-verify PKG_HOSTED_REPO_URL=http://pkg.swift-os.org
 ```
 
 The local acceptance gates serve this publish root over HTTP and prove that
-SwiftOS can install Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite from both numeric and DNS-resolved repository URLs:
+SwiftOS can install Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite from both numeric and DNS-resolved repository URLs:
 
 ```sh
 make package-static-host-repo-install-test
@@ -1000,18 +1006,23 @@ not need rollback.
 The hosted repository feeds target-side `pkg` through a small number of files:
 
 ```sh
-pkg repo list
+pkg repo show
 pkg update
 pkg search nginx
 pkg install nginx
 ```
 
-`pkg update`:
+`pkg update` (target design; today's behavior in brackets):
 
-1. downloads `catalog.signed` for each configured repository;
-2. verifies root/channel key chain against pinned base-image keys;
-3. checks expiration, architecture, OS ABI, libc ABI, and monotonic generation;
-4. stores the verified catalog in the package store.
+1. downloads `catalog.signed` for each configured repository [one repository
+   URL is supported];
+2. verifies root/channel key chain against pinned base-image keys [one pinned
+   key, `/etc/pkg/repo-root.pub`];
+3. checks expiration, architecture, OS ABI, libc ABI, and monotonic generation
+   [expiration plus per-entry arch/target/abi/linkage; no libc ABI or
+   generation check yet];
+4. stores the verified catalog in the package store [cached in tmpfs at
+   `/tmp/pkg-catalog.signed`].
 
 `pkg install <name>`:
 
@@ -1066,6 +1077,10 @@ Common failure modes should have boring outcomes:
   signed generation and open an incident issue.
 
 ## Milestones
+
+Status: the A1 acceptance below is met in this repository (the recipes still
+live under `ports/` here; the separate `swift-os-ports` repository does not
+exist yet). A2-A6 are not started.
 
 ### A1: `swport` Skeleton
 
