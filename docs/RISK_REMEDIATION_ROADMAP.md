@@ -19,20 +19,20 @@ The Phase 0 bring-up (M0–M8) and the portability/security/network arcs (M9–M
 
 As of 2026-06 the system has a real capability model, real networking, real native Swift userland, and a realistic UEFI boot path. At this point several structural risks are visible in the code and contradict (or at least fall short of) the long-term vision recorded in ARCHITECTURE.md, PHILOSOPHY.md, and CAPABILITIES.md:
 
-1. **Single-core assumption is now the largest blocker for the stated product profiles** (hosting application/AI/Node/Swift/JVM workloads at any scale; multi-tenant appliances). Cloud elasticity, multiple concurrent servers, and believable throughput all require SMP. (Single-purpose embedded appliances may stay single-core, but the kernel must still be concurrency-correct for the hosting profile.)
+1. **Single-core assumption is now the largest blocker for the stated product profiles** (hosting application/AI/Node/Swift/JVM workloads at any scale; multi-tenant appliances). Cloud elasticity, multiple concurrent servers, and believable throughput all require SMP. (Single-purpose embedded appliances may stay single-core, but the kernel must still be concurrency-correct for the hosting profile.) **Update (2026-12): RESOLVED.** The S0–S5 series has landed (see the SMP series below): per-CPU state, secondary-CPU bring-up, cross-CPU TLB shootdown, locked kernel state, and the S5g default multi-CPU EL0 placement. `make test` boots and stress-tests at `-smp 4`; `make run` still defaults to one CPU for speed.
 
 2. ~~**Capability model is still the "flag + ambient inheritance" version.**~~ **Update (2026-06): RESOLVED.** The C1–C6 arc has landed (see the per-milestone sections below): a typed handle table with per-handle Rights and attenuation (C1), spawn-with-handles explicit inheritance (C2), object-scoped/confinement authority (C3), handle-passing IPC (C4), restartable userland driver services + real device grants (C5), and the full Cell arc — per-cell accounting, creation + spawn-into-cell by handle, namespace-root confinement, resource cap + enumerate + teardown, and a one-service-per-cell payoff (C6a–C6e, syscalls 107–111). The flat `caps` word remains a coarse class gate beside the handle table, as designed. Remaining capability work is incremental (richer per-cell limits, nested cells) — the structural risk is closed.
 
-3. **Privileged in-kernel drivers and the entire network stack contradict the documented architecture.** ARCHITECTURE.md and the driver-loading model call for restartable userland driver services with explicit capabilities (MMIO, IRQ endpoint, DMA windows) and a userland TCP/IP service. Today virtio-blk/net/input and the sans-IO stack live in the kernel. This bloats the trusted computing base and makes hot update / fault isolation aspirational.
+3. **Privileged in-kernel drivers and the entire network stack contradict the documented architecture.** ARCHITECTURE.md and the driver-loading model call for restartable userland driver services with explicit capabilities (MMIO, IRQ endpoint, DMA windows) and a userland TCP/IP service. Today virtio-blk/net/input and the sans-IO stack live in the kernel. This bloats the trusted computing base and makes hot update / fault isolation aspirational. **Update (2026-12): PARTLY RESOLVED.** The virtio-input driver runs entirely in userland (`/bin/inputd`, C5h–C5j), and NS1–NS3 prove a restartable userland NIC service over a shmring data plane on a secondary NIC. Still in the kernel: virtio-blk, the primary NIC driver, and the TCP/IP stack. Device grants carry MMIO mapping and `virt_to_phys` only; IRQ and DMA-window handles do not exist yet.
 
-4. **Global mutable state was written under a single-CPU execution model.** Scheduler tables, PMM bitmap, VFS shared description/pool tables, network engine state (ARP cache, connection tables), timer counters, etc. have no atomics, no per-CPU structure, and rely on IRQ masking + "only one CPU runs kernel code" for safety. Adding cores without fixing this will create data races and heisenbugs.
+4. **Global mutable state was written under a single-CPU execution model.** Scheduler tables, PMM bitmap, VFS shared description/pool tables, network engine state (ARP cache, connection tables), timer counters, etc. have no atomics, no per-CPU structure, and rely on IRQ masking + "only one CPU runs kernel code" for safety. Adding cores without fixing this will create data races and heisenbugs. **Update (2026-12): RESOLVED as part of S0–S5.** `kernel/smp/atomic.swift` and `kernel/smp/percpu.swift` provide atomics and per-CPU state; the PMM, heap, VFS, process-slot, and network state are lock-protected, and [SMP_STATE_AUDIT.md](SMP_STATE_AUDIT.md) keeps the inventory machine-checked (`make smp-state-audit`).
 
 5. **Signal delivery is still incomplete.** Current-process custom handlers have
    signal-frame/`sigreturn` delivery, but signal masks, process groups,
    blocked-syscall interruption, and remote async custom-handler delivery remain
    incomplete.
 
-6. **Observability, resource domains, and A/B update/rollback are still only vision.** The CellId tag exists; real per-cell accounting, health, and signed image discipline do not.
+6. **Observability, resource domains, and A/B update/rollback are still only vision.** The CellId tag exists; real per-cell accounting, health, and signed image discipline do not. **Update (2026-12): MOSTLY RESOLVED.** Per-cell accounting and caps exist (C6–C7, `cell_stat`), and signed kernel+base A/B updates with trial boot, confirm, rollback and an anti-rollback floor are delivered (`make os-update-test`, `make os-confirm-test`, [SYSTEM_DISK.md](SYSTEM_DISK.md)). Observability is basic: `/bin/top`, `/bin/logtail`, and `llmd`'s `/health` + `/metrics`; there is no system-wide metrics service yet.
 
 7. **Allocator and hot-path simplicity assumptions** (bitmap PMM, simple VFS pools) will not survive real concurrency or larger workloads.
 
@@ -784,7 +784,8 @@ made raising it unsafe. Full design + measurement in docs/NOTES.md (PT series).
   until `fork()` returns `-EAGAIN`, asserting > 16 were live at once, a clean EAGAIN at
   the boundary, exact live-count growth, and no slot leak after saturate-and-reap.
   Single-core + `-smp 4`; wired into `make test`.
-- Follow-ups (not blocking): bump `maxEndpoints` for IPC-heavy multi-service loads; an
+- Follow-ups (not blocking): bump `maxEndpoints` for IPC-heavy multi-service loads (done:
+  raised 16 → 32, `make max-endpoints-test`); an
   `embedded` build profile that lowers the initial slot count + the FD/VMA table sizes together.
 
 ### PT2a — process-slot access boundary (DONE, 2026-07-01)
@@ -961,7 +962,7 @@ The K-series is complete: passwords are mutable over the immutable signed base v
 a crash-safe `/data` overlay, changes work at login and survive reboot, anti-rollback
 fails closed instead of reverting to default, and recovery prevents a brick.
 
-## H-series — bare-metal Hetzner ARM bring-up (IN PROGRESS, 2026-06-16)
+## H-series — bare-metal Hetzner ARM bring-up (DONE, H0–H7)
 
 Driven by the website-hosting goal: make SwiftOS boot as the *actual OS* of the
 user's Hetzner ARM cloud VM (`swiftos.tech:651`, wipeable), reachable over SSH —
@@ -1026,12 +1027,17 @@ base (`0x4000_0000`) match.
   topology + PSCI from ACPI (no DTB), then the whole stack comes up on those
   values (GICv3, secondary CPU via PSCI, virtio-pci, DHCP). See `docs/NOTES.md`
   H5. H0–H5 boot the Hetzner model end-to-end, SSH-reachable, with no FDT.
-- **H6** (planned): real-server bring-up — build the GPT disk, `dd` onto the VM
+- **H6** (DONE): real-server bring-up — build the GPT disk, `dd` onto the VM
   boot disk via rescue, observe over serial/VNC, iterate until SSH reaches
-  SwiftOS. SAFETY: confirm with the user before the destructive step; keep a
-  rescue path.
+  SwiftOS. The real VM now runs SwiftOS (see
+  [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md)); the Hetzner-faithful QEMU
+  profile is gated by `make hetzner-deploy-test`, and `scripts/hetzner-deploy.sh`
+  drives build/preflight/health/promote.
+- **H7** (DONE): `/data` (datafs) on a virtio-blk-pci disk survives reboot on the
+  Hetzner device model (UEFI, GICv3, virtio-scsi boot disk, `-smp 2`).
+  Acceptance: `make hetzner-data-pci-test`.
 
-## V-series — mountable multi-volume storage (planned)
+## V-series — mountable multi-volume storage (DONE, V0–V4, 2026-06-28)
 
 Driven by the hosting/appliance profiles: the D-series gave **one** persistent
 `/data` tier on **one** dedicated virtio-blk disk. The product needs to attach
@@ -1188,7 +1194,7 @@ test, committed, review before the next):
 
 Full design + per-stage findings to go in `docs/NOTES.md` (V-series) as work lands.
 
-## LM-series — scaling inference toward a real LLM (IN PROGRESS, 2026-06-27)
+## LM-series — scaling inference toward a real LLM (LM1–LM6 DONE, 2026-07-10)
 
 The flagship profile is AI hosting. The I-series (I0–I8) proved CPU inference end to
 end, but only on TinyStories (stories15M, a toy). The LM-series turns that proof into
@@ -1230,8 +1236,7 @@ dedicated block device. Per-stage findings land in `docs/NOTES.md` (LM-series).
   the TinyLlama chat template, added to the engine with the greedy path unchanged;
   llmd gains a `POST /chat` route and `?temp/&top_k/&top_p/&seed` sampling params.
   `make llm-sampling-test` (host) + `make llm-chat-test` (QEMU, Q8). See
-  `docs/NOTES.md` (LM6). Remaining recorded direction: LM2 (multi-core matmul,
-  blocked on the S-series scheduler ungate).
+  `docs/NOTES.md` (LM6).
 
 ### Hosting disk integration — single-disk A/B and persistent state (2026-10-31)
 
@@ -1252,15 +1257,26 @@ Remaining limits are explicit: firmware-loader update, unmapped kernel-stack
 guards, and expanding an existing datafs inode
 table are not delivered by this integration.
 
-## Phase 2 — toward a full hosting/embedded OS (record, don't build yet)
+## Phase 2 — toward a full hosting/embedded OS
 
-Once Phase 1 lands (real handles + IPC, basic SMP, at least one driver out of the kernel), the forward build-out makes swift-os a complete OS for its product profiles. Recorded here so Phase 1 decisions don't foreclose it; **not** to be implemented early:
+Once Phase 1 lands (real handles + IPC, basic SMP, at least one driver out of the kernel), the forward build-out makes swift-os a complete OS for its product profiles. Recorded here so Phase 1 decisions don't foreclose it.
 
-- **Observability & metrics:** per-cell/per-process accounting, health states, request/latency/throughput metrics, memory-pressure and restart counters (see PHILOSOPHY.md "Observability" and the hosting metrics list in ARCHITECTURE.md).
-- **Production A/B update channels and rollback:** build beyond the checked A/B validation paths toward immutable signed base/kernel images, update channels, key lifecycle, atomic switch, and automatic rollback on failed health checks. This is shared between the hosting and embedded profiles.
-- **Application runtimes:** native Swift application runtime first, then Node.js and the JVM, on the threads + futex + `mmap`(W^X) + poll + TLS primitives the ABI already keeps open.
+**Status (2026-12):** the Phase 1 precondition is met (C1–C7, S0–S5g, the userland virtio-input driver). Parts of Phase 2 already exist: signed kernel+base A/B updates with trial boot, confirm and rollback; Node.js 24.16 running in QEMU (opt-in `INCLUDE_NODE=1`, `make node-test`; not yet a `.swpkg`); basic observability (`/bin/top`, `/bin/logtail`, `llmd` `/health` + `/metrics`). The items below describe what is still open in each area.
+
+- **Observability & metrics:** beyond `cell_stat`, `top` and `llmd`'s `/metrics`: health states, request/latency/throughput metrics, memory-pressure and restart counters (see PHILOSOPHY.md "Observability" and the hosting metrics list in ARCHITECTURE.md).
+- **Production A/B update channels:** signed kernel/base images, atomic switch, trial boot and rollback are delivered; still open are hosted update channels, key lifecycle, and health-check-driven automatic rollback beyond the trial-boot counter. This is shared between the hosting and embedded profiles.
+- **Application runtimes:** native Swift applications and Node.js run today; still open are a packaged Node.js, `npm` beyond pure-JS installs, and the JVM, on the threads + futex + `mmap`(W^X) + poll + TLS primitives the ABI already keeps open.
 - **Embedded footprint profile:** a build/config profile that strips optional services, minimizes the static image, and tightens deterministic boot for single-purpose appliances.
 - **Service-ization completion:** move the remaining drivers and the network stack into restartable userland services reachable only via capability-gated IPC.
 - **Richer device/display support:** as needed for the (not-excluded) desktop profile — beyond the current basic framebuffer + virtio-input.
 
-(End of plan document. Next step after review: pick the first concrete Phase 1 sub-milestone — most likely a C-arc piece or S0 — write its acceptance criteria, implement, test, commit, report.)
+## Open items (2026-12)
+
+The C-arc and S-series are complete. The genuinely open items recorded in this document:
+
+- Move virtio-blk, the primary NIC driver, and the TCP/IP stack out of the kernel (risk 3); add IRQ and DMA-window device grants.
+- Remaining signal semantics: signal masks, process groups, general blocked-syscall interruption, remote async custom-handler delivery (risk 5).
+- Allocator scaling beyond the bitmap PMM and bump heap (risk 7).
+- The Phase 2 items above: update channels, packaged runtimes (Node.js `.swpkg`, JVM), the embedded footprint profile, and richer device support.
+
+(End of plan document.)

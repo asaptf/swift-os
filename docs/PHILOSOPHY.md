@@ -103,7 +103,7 @@ swift-os should move toward explicit authority:
 
 - one address space per process;
 - capability-like handles for files, devices, IPC endpoints, clocks, and process control;
-- cells as future kernel-native isolation domains;
+- cells as isolation and resource domains (delivered in C6–C7 as userland composition over a kernel `CellId` tag);
 - identity as principals, sessions, cells, and capabilities rather than Unix `root` as the primary authority;
 - private namespaces where isolation requires them;
 - restartable userland driver services where possible;
@@ -145,7 +145,7 @@ Modularity should follow ownership and fault boundaries:
 - VFS owns path resolution and filesystem dispatch;
 - boot-critical drivers may live in the kernel;
 - non-critical drivers should become restartable userland services;
-- future cells provide isolation and resource boundaries for groups of processes.
+- cells provide isolation and resource boundaries for groups of processes.
 
 Avoid "module" designs that merely split files while preserving hidden global coupling.
 
@@ -190,13 +190,14 @@ The implementation target is aarch64 (QEMU `virt`, plus a UEFI+GPT disk path). W
 - **Phase 0 — bring-up (done, historical).** M0–M13 + the N-series network stack. The system boots,
   isolates each process with the MMU, runs a native Swift userland, and has an in-kernel TCP/IP stack. The
   bring-up userland was a statically linked busybox `sh`; the native Swift userland is now the direction.
-- **Phase 1 — hardening for the product profile (active).** Complete the capability/handle model, deliver
-  SMP, and move drivers and the network stack toward restartable userland services. See
-  `docs/RISK_REMEDIATION_ROADMAP.md`.
-- **Phase 2 — full-OS capabilities (forward).** Observability and metrics, production update channels beyond
-  the checked A/B validation paths, kernel-slot health confirmation, the native Swift application runtime
-  plus Node.js/JVM hosting, and the embedded footprint profile.
-  Recorded, not built early.
+- **Phase 1 — hardening for the product profile.** The capability/handle model (C1–C7, including Cells)
+  and SMP (S0–S5) are delivered, and the first drivers run as restartable userland services (virtio-input,
+  and a userland net service on a secondary NIC). The block driver, the primary NIC driver, and the TCP/IP
+  stack still live in the kernel. See `docs/RISK_REMEDIATION_ROADMAP.md`.
+- **Phase 2 — full-OS capabilities.** Partly built: A/B kernel + base updates with rollback and kernel-slot
+  health confirmation, an opt-in Node.js runtime (`INCLUDE_NODE=1`), and serving counters in `llmd`
+  (`/metrics`). Still forward: system-wide observability, production update channels, JVM hosting, and the
+  embedded footprint profile.
 
 AI-hosting is the flagship hosting workload, and embedded/appliance use is a co-primary profile; both build on
 the same core. The base userland and networking already exist — the focus now is making the core

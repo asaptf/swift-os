@@ -16,8 +16,10 @@ properties are real bugs and we want to hear about them.
 
 The current guarantees and — just as important — the current *limits* are
 documented in [docs/SECURITY_GUIDE.md](docs/SECURITY_GUIDE.md) and
-[docs/CAPABILITIES.md](docs/CAPABILITIES.md). Known-incomplete areas (the
-handle-based capability model, driver confinement, TLS in userland) are tracked in
+[docs/CAPABILITIES.md](docs/CAPABILITIES.md). Known-incomplete areas (driver
+confinement — virtio-blk, the primary NIC and the network stack still run in the
+kernel, and device grants have no IRQ/DMA handles — and the remaining signal
+semantics) are tracked in
 [docs/RISK_REMEDIATION_ROADMAP.md](docs/RISK_REMEDIATION_ROADMAP.md). If something
 is listed there as future work, it is a known gap rather than a vulnerability —
 but a *concrete* exploit against it is still worth reporting, because it tells us

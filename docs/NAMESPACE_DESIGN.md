@@ -2,11 +2,9 @@
 
 > **Design note — RECORD ONLY. Not a Phase-1 item.** No kernel changes are
 > proposed for now. This note records intent so a future reader can pick it up;
-> it does not schedule work. The active plan is Phase 1 in
-> [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md) — complete the
-> capability/handle model, deliver SMP, move drivers toward restartable userland
-> services. The generalization sketched here would be scheduled there later, if
-> and when a concrete driver exists.
+> it does not schedule work. Planned work lives in the
+> [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md); the generalization
+> sketched here would be scheduled there, if and when a concrete driver exists.
 
 This note records a future generalization of SwiftOS's existing per-process
 filesystem confinement into true per-process *namespaces* — a per-process root
@@ -27,8 +25,8 @@ they exist in [`kernel/vfs/vfs.swift`](../kernel/vfs/vfs.swift) and
   `vfs.swift`. A value of `0` means *unconfined* (the whole namespace, the
   compatibility default); a non-zero value is the vnode index this process is
   confined to.
-- **`SYS_CONFINE = 50`**, defined at `userland/lib/syscall.h:59`; the userland
-  wrapper at `syscall.h:236` calls `__syscall3(SYS_CONFINE, (long)path, 0, 0)`.
+- **`SYS_CONFINE = 50`**, defined in `userland/lib/syscall.h`; the userland
+  `confine` wrapper there calls `__syscall3(SYS_CONFINE, (long)path, 0, 0)`.
 - **`vfsConfine(path:)`** resolves the path, requires a directory, and is
   **confine-only / monotonic**: the new root must be a descendant of the current
   confinement (`isDescendant(node, of: confineNode(proc))`), so a confined process
@@ -46,14 +44,14 @@ they exist in [`kernel/vfs/vfs.swift`](../kernel/vfs/vfs.swift) and
 What is **missing** for true per-process namespaces is the structure underneath:
 
 - There is **one global vnode tree**. The fixed node table
-  (`private let maxNodes = 6144`, `nodes`, `nodeCount` at `vfs.swift:80`–`82`)
-  is a single shared graph. The existing "mount" machinery —
-  `buildBaseFromDisk` (`vfs.swift:666`), `mountPackageImages` (`vfs.swift:700`),
-  `vfsMountDataFs` (`vfs.swift:1718`) — performs **build-time grafts into that
-  one tree** (base image, package images, the `/data` datafs tier). It is not a
-  per-process, runtime, namespace-scoped mount table: there is no
-  `(namespaceId, mountpoint) → subtree` mapping and no per-process view
-  divergence.
+  (`private let maxNodes = 6144`, `nodes`, `nodeCount` in `vfs.swift`)
+  is a single shared graph. The existing mount machinery grafts into that
+  **one tree**: `buildBaseFromDisk`, `mountPackageImages`, and `vfsMountDataFs`
+  attach the base image, package images, and the `/data` datafs tier at boot,
+  and the runtime, capability-gated `mount`/`unmount` syscalls (118/119, V3,
+  `vfsMount`/`vfsUnmount`) graft further datafs volumes at `/mnt/<name>`. Every
+  graft is global: there is no `(namespaceId, mountpoint) → subtree` mapping and
+  no per-process view divergence.
 
 ## Comparison to prior art
 
@@ -87,8 +85,8 @@ Three pieces, sketched as a proposal — not a build plan.
 2. **A real mount table keyed by `(namespaceId, mountpoint)`.** A small, fixed
    table mapping `(namespaceId, mountpoint vnode) → subtree root`, consulted
    during path walk, so two processes in different namespaces can see different
-   trees at the same path. Today's grafts are global and build-time; this would
-   be per-namespace and runtime. It must follow the allocation-free, fixed-table
+   trees at the same path. Today's grafts are global (at boot, or at runtime
+   under `/mnt` via `mount`); this would be per-namespace. It must follow the allocation-free, fixed-table
    style the kernel already uses for `nodes` and VFS process state (bounded,
    no heap growth on the path walk hot path) and be touched only under `vfsLock`
    — the same discipline that protects the existing tables — so the future
@@ -105,19 +103,19 @@ Three pieces, sketched as a proposal — not a build plan.
 
 **No syscall is added by this note.** For a future implementer's reference only:
 the syscall table is in [`userland/lib/syscall.h`](../userland/lib/syscall.h);
-the highest number currently in use is `SYS_DEVICE_MMAP = 101`
-(`syscall.h:110`), so a future namespace/mount syscall would take the next free
-number there and be mirrored in the kernel dispatch. Nothing is allocated or
+the highest number currently in use is `SYS_UNMOUNT = 119`, so a future
+namespace syscall would take the next free number there and be mirrored in the
+kernel dispatch. Nothing is allocated or
 wired now.
 
 ## Relationship to existing docs
 
 [Capabilities](CAPABILITIES.md) already covers the surrounding picture: §6
 documents the C3 object-scoped confinement summarized above, and the **Cells**
-discussion (§5, around lines 497–585, with the `CellId` tag at line 224) sketches
-the longer-horizon per-process VFS namespace + root view and resource domain. It
-notes that "the **namespace** already lives per-process (cwd/root in
-`vfs.swift`)" (`CAPABILITIES.md:539`). This note does not restate that; it points
+discussion (§5, including §5.4 on the `CellId` tag) covers the per-cell
+namespace root and resource domain that C6/C7 delivered. Its §5.2 notes that
+"the **namespace** already lives per-process (cwd/root in `vfs.swift`)". This
+note does not restate that; it points
 to it and focuses specifically on the mount-table + per-process-root
 generalization and the lexical-boundary convention. Any real work would be
 scheduled in [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md), not here.

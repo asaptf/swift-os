@@ -128,15 +128,16 @@ What exists today, in the order it was built:
   `listen`/`accept`/`connect`/`resolve`) are exposed to EL0. Userland tools:
   `/bin/udpecho`, `/bin/tcpecho`, `/bin/tcpget`, `/bin/nslookup`, `/bin/httpd`
   (a concurrent poll()-driven static-file HTTP server with MIME types and
-  directory listings), and `/bin/llmd` (TinyStories inference over HTTP). A
-  ChaCha20-Poly1305 AEAD module (`kernel/crypto/`) is
-  built and tested as TLS groundwork. DNS queries resolve against slirp's
-  nameserver by default.
+  directory listings), and `/bin/llmd` (LLM inference over HTTP). TLS 1.3 runs
+  in userland with X.509 chain verification against a baked trust store
+  (`/etc/ssl/cert.pem`); `kernel/crypto/` provides SHA-2, Ed25519, P-256/P-384,
+  X25519 and ChaCha20-Poly1305. DNS queries resolve against slirp's nameserver
+  by default.
 
 - **Restartable driver-service and device-discovery smoke:** the C5a-C5f path
   stages `/bin/drvsvcdemo` and `/bin/drvinputd`. The supervisor starts an
   input-driver service, exchanges endpoint IPC messages, discovers and claims
-  `virtio-input.0` when QEMU exposes a keyboard device, falls back to
+  the metadata-only `virtio-input-meta.0` entry when QEMU exposes a keyboard device, falls back to
   `pseudo-input.0` in headless boots, surfaces virtio-mmio base/length as
   discovery metadata, proves future hardware-authority bits stay clear, keeps
   the current device grant metadata-only, transfers an opaque device handle,
@@ -146,8 +147,10 @@ What exists today, in the order it was built:
   virtio-input device grant discovered and matched`, `C5d OK: virtio input
   discovery metadata surfaced`, `C5e OK: device authority withheld until
   explicit handoff`, and `C5f OK: device grant rights stayed metadata-only`.
-  The aggregate acceptance gate is `make c5-test`; real MMIO, IRQ, DMA, and
-  virtio-input queue ownership are still roadmap work.
+  The aggregate acceptance gate is `make c5-test`. The real handoff followed in
+  C5h–C5j: `/bin/inputd` maps the virtio-input MMIO window through its grant,
+  drives the virtqueue from userland, and feeds the tty (`make
+  c5-userland-driver-test`). IRQ and DMA-window grants are still roadmap work.
 
 - **Threading runtime:** `thread_create`/`futex` (FUTEX_WAIT/FUTEX_WAKE)
   syscalls; EL0 threads share one address space; a futex-based mutex test proves
@@ -160,9 +163,9 @@ What exists today, in the order it was built:
 - **Package and ports fixtures:** `.swpkg` packages, writable package-store
   images, signed static repository catalogs, and target-side `pkg install NAME`
   are covered by executable fixtures. The current ports path also cross-builds
-  static AArch64 Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, and sqlite on the host,
-  packages the pinned ca-certificates and tzdata bundles as data, publishes all
-  twelve into one signed seed repository, emits a static-hostable repository
+  static AArch64 Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, sqlite, curl, and rsync
+  on the host, packages the pinned ca-certificates and tzdata bundles as data, publishes all
+  fourteen into one signed seed repository, emits a static-hostable repository
   root that can be served to QEMU, and proves install from a DNS-resolved
   hosted-style repository URL.
 
@@ -329,9 +332,9 @@ networking, AI hosting, and on-disk formats</summary>
 ## Architecture
 
 ```text
-EL0  userland      native Swift coreutils + network tools; future Swift apps, Node.js, JVM (busybox: legacy bring-up)
+EL0  userland      native Swift userland, services and userland drivers; ported C software; Node.js (opt-in); future JVM (busybox: legacy bring-up)
       ----------   syscall boundary: swift-os POSIX-like ABI, not Linux ABI
-EL1  kernel        Embedded Swift: runtime, mm, sched, vfs, drivers, net, security, tty
+EL1  kernel        Embedded Swift: runtime, mm, sched, smp, vfs, fs, drivers, net, security, tty
       arch/aarch64 boot (UEFI loader + direct -kernel fallback), exception vectors, context switch
 ```
 
@@ -342,13 +345,15 @@ Key architectural decisions:
   `-smp N` tests and readiness gates.
 - **Boot:** UEFI (`BOOTAA64.EFI` on an ESP in a GPT disk image) is the primary path; direct `-kernel`
   is kept as a fallback.
-- **Hardware discovery:** a boot-time DTB reader populates a global `Platform`; driver and PMM
-  initialization read from it instead of hardcoded constants.
+- **Hardware discovery:** at boot the kernel fills a global `Platform` from ACPI tables (when the UEFI
+  loader passes an RSDP, as on Hetzner) or from the DTB; driver and PMM initialization read from it
+  instead of hardcoded constants.
 - **Kernel language:** Embedded Swift, freestanding, no Foundation, no full standard library.
 - **Isolation:** real MMU-based process isolation, one address space per process.
 - **Filesystem:** three-tier. A signed packed read-only base image (`SWOSBASE v3`) served off a
-  virtio-blk device; a RAM tmpfs for writable scratch; and a persistent, `fsync`-durable `/data`
-  tier (`datafs` on a dedicated virtio-blk disk) for state that must survive reboot. No FS
+  virtio-blk device or loaded into RAM by the UEFI loader; a RAM tmpfs for writable scratch; and a
+  persistent, `fsync`-durable `/data` tier (`datafs` on a dedicated virtio-blk disk or a GPT partition
+  of the system disk) for state that must survive reboot. No FS
   journaling — crash-safety relies on honest `fsync` plus the application's own journaling.
 - **Security:** capability/principal model. `/etc/swos/passwd` is the identity source; `/etc/passwd`
   is a generated compatibility view for busybox/newlib only.
@@ -368,20 +373,27 @@ record-only note for a Swift-native cluster orchestrator that schedules applicat
 boot/
   efi/            UEFI loader (AArch64 PE32+): loader.c, efi.h, kernel_blob.S
 kernel/
-  arch/aarch64/   boot.S, exception vectors, context switch, linker script, FDT reader, platform
-  crypto/         ChaCha20-Poly1305 AEAD (TLS groundwork)
-  drivers/        PL011 UART, GICv2, virtio-blk, virtio-net, virtio-input, framebuffer
+  arch/aarch64/   boot.S, exception vectors, context switch, linker script, FDT and ACPI readers, platform
+  crypto/         SHA-256/384/512, Ed25519, P-256/P-384, X25519, ChaCha20-Poly1305, system RNG
+  drivers/        PL011 UART, GICv2/GICv3, PCIe, virtio (mmio + pci) blk/net/scsi/input/gpu/rng,
+                  xHCI, framebuffer
+  fs/             datafs (/data and extra volumes), GPT, ESP kernel slots, update store, RAM-disk base
+  ipc/            shared-memory SPSC rings
+  log/            kernel log ring
   mm/             physical page allocator (PMM), virtual memory / address space management
-  net/            sans-IO Ethernet/ARP/IPv4/ICMP/UDP/TCP/DNS core; socket layer
-  runtime/        freestanding runtime support for Embedded Swift
+  net/            sans-IO Ethernet/ARP/IPv4/IPv6/ICMP/UDP/TCP/DHCP/DNS core; socket layer
+  pkg/            package store
+  power/          reboot / power-off
+  runtime/        freestanding runtime support for Embedded Swift (kernel heap, string helpers)
   sched/          preemptive process/thread scheduler, futex
   security/       process security context, principal/capability model
   signal/         signal delivery, pending mask
+  smp/            per-CPU state, secondary-CPU bring-up, topology, atomics
   syscall/        syscall dispatch
   timer/          ARM generic timer, PL031 RTC
-  tty/            line discipline, termios, canonical/raw mode
+  tty/            line discipline, termios, canonical/raw mode, PTYs
   user/           ELF loader, process/thread lifecycle, exec
-  vfs/            VFS (disk-backed base + tmpfs), fcntl, capability enforcement
+  vfs/            VFS (disk-backed base + tmpfs + mounts), handle table, fcntl, capability enforcement
 userland/
   lib/            swift_user bridge (svc ABI, allocator, atomic ops, putchar),
                   crt0, newlib syscall stubs, compat headers
@@ -392,8 +404,9 @@ userland/
                   tcpecho tcpget httpd console-login threadsdemo …
   hello.c         original bring-up C program (kept for reference)
 base/             host seed tree for the packed base image (etc, www, …)
-tools/
-  basepack.swift  host-side packed base image packer
+tools/            host-side Swift tools: base/package/site/system image packers (basepack, packfs,
+                  swpkg, pkgstore, pkgrepo, sitepack, syspack, systemdisk, updatestore), ports
+                  (swport), model tools (quantize, modelsign, modelmanifest, ggufdump), sshkey, …
 scripts/          build-busybox.sh, build-newlib.sh, make-disk.sh, …
 tests/            host unit tests (Swift) + QEMU boot assertion scripts (bash)
 docs/             philosophy, architecture, package ecosystem, hardware/toolchain notes
@@ -447,15 +460,18 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic \
   -device loader,file=<dtb>,addr=...,force-raw=on \
   -drive file=build/base.img,...,readonly=on \
   -device virtio-blk-device,drive=swosbase \
+  -drive file=build/data.img,...,id=swosdata \
+  -device virtio-blk-device,drive=swosdata \
   -kernel build/kernel.elf
 ```
 
 `make disk-run` starts:
 
 ```sh
-qemu-system-aarch64 -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic \
+qemu-system-aarch64 -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic -no-reboot \
   -bios <AAVMF_CODE> \
-  -drive file=build/swift-os.img,format=raw,if=virtio \
+  -drive file=build/swift-os.img,format=raw,if=none,id=esp \
+  -device virtio-blk-device,drive=esp \
   <base.img as second virtio-blk>
 ```
 
@@ -515,28 +531,25 @@ direction.
   HTTP server), `/bin/nslookup`, DNS resolver, TCP robustness + ephemeral-port
   allocator, ChaCha20-Poly1305 AEAD (TLS groundwork). **Done.**
 
-### Phase 1 — hardening for the product profile (active)
+### Phase 1 — hardening for the product profile
 
-The dedicated plan lives in `docs/RISK_REMEDIATION_ROADMAP.md`. It completes the
-capability/handle model (C-arc), treats **SMP** as a required deliverable (S0–S5
-series), moves drivers and the network stack toward the documented restartable
-userland service model, and makes global kernel state concurrent-safe. Each
-sub-milestone follows the strict rule: builds, boots (including `-smp N`), has
-tests, is committed, then review. SMP and "restartable services" are tracked
-work, not non-goals; C5a-C5f now prove the supervisor/service IPC shape,
-virtio-input discovery metadata, fallback pseudo-device discovery, surfaced
-virtio-mmio metadata, opaque device-handle transfer, withheld hardware
-authority, and metadata-only grant rights before real device handoff lands.
+The dedicated plan lives in `docs/RISK_REMEDIATION_ROADMAP.md`. Delivered: the
+capability/handle model (C1–C7, including Cells as userland composition), **SMP**
+(S0–S5g, default multi-CPU EL0 placement), lock-protected kernel state, and the
+first userland driver (virtio-input, C5h–C5j) plus a userland NIC service on a
+secondary NIC (NS1–NS3). Still open: moving virtio-blk, the primary NIC and the
+network stack out of the kernel, IRQ/DMA device grants, and the remaining signal
+semantics. Each sub-milestone follows the strict rule: builds, boots (including
+`-smp N`), has tests, is committed, then review.
 
-### Phase 2 — full-OS capabilities (forward, record-don't-build-yet)
+### Phase 2 — full-OS capabilities
 
-Toward a complete hosting/embedded OS: richer observability and metrics;
-production update channels beyond the checked A/B validation paths; kernel-slot
-health confirmation; the native Swift application runtime plus
-Node.js and JVM hosting; the embedded footprint profile (small static image,
-deterministic boot, fewer services); TLS 1.3 record layer and handshake; Cells
-(kernel-native capability-based isolated execution domains); and a
-hot-update-friendly kernel structure. Recorded, not implemented early.
+Already delivered: signed kernel+base A/B updates with trial boot, kernel-slot
+health confirmation and rollback; TLS 1.3 in userland; Node.js 24.16 in QEMU
+(opt-in); Cells as userland composition. Still forward work: richer
+observability and metrics; hosted update channels; packaged Node.js and JVM
+hosting; the embedded footprint profile (small static image, deterministic boot,
+fewer services); and a hot-update-friendly kernel structure.
 
 ## Non-Goals (minimalism by removing legacy)
 
@@ -548,10 +561,12 @@ constrain *how* it serves them.
 - Linux ABI compatibility;
 - dynamic linking;
 - amd64/x86-64 support;
-- full Cells isolation (the architecture is designed for it; the implementation
-  is future work — see `docs/ARCHITECTURE.md` and `docs/CAPABILITIES.md`);
+- a kernel-native Cell object (Cells exist as userland composition over a
+  per-process `CellId` tag — see `docs/CAPABILITIES.md`; network isolation,
+  nested cells and OCI images are out of scope);
 - Docker/OCI compatibility;
-- journaling or persistent writable filesystem guarantees;
+- filesystem journaling (`/data` is persistent and `fsync`-durable, but
+  crash-safety relies on the application's own journaling);
 - broad loadable kernel-module ABI;
 - GPU/NPU acceleration;
 - graphics as the *primary* display path (a basic VT100 framebuffer console +
@@ -564,14 +579,14 @@ driver services — they are no longer blanket non-goals.)
 **SMP is a delivered capability, not a non-goal.** The S0–S5 series in
 `docs/RISK_REMEDIATION_ROADMAP.md` brought up per-CPU scheduling, cross-CPU TLB shootdown, and
 spinlock-protected kernel state; the system boots and runs the existing workloads at `-smp N`
-(tested at `-smp 4`). `make run` still defaults to one CPU for speed. Phase 1 continues with
-completing the handle-based capability model and moving drivers toward restartable userland services.
+(tested at `-smp 4`). `make run` still defaults to one CPU for speed. What remains of Phase 1
+is moving the remaining in-kernel drivers and the network stack toward restartable userland services.
 
 Networking is **not** a non-goal: a TCP/UDP/ARP/ICMP/DNS stack and a set of
 userland network tools are present and tested. The long-term target (userland network
 service reachable only via capability-gated IPC, after the C-arc + basic SMP) is recorded
-in the risk remediation roadmap. What remains future work today is TLS in userland,
-high-pps optimizations, and the actual service-ization.
+in the risk remediation roadmap. TLS 1.3 already runs in userland; what remains future work
+today is high-pps optimizations and the actual service-ization of the stack.
 
 These boundaries are not accidental omissions. They keep the kernel surface
 small enough to measure, test, and trust.

@@ -5,9 +5,9 @@ How swift-os is structured, and how the long-horizon goals shape early decisions
 ## Layers
 
 ```
-EL0  userland      native Swift coreutils + net tools · (future) Swift apps, Node.js, JVM · busybox (legacy bring-up)
+EL0  userland      native Swift userland, services and drivers (inputd, netsvc) · ported C software · Node.js (opt-in) · (future) JVM · busybox (legacy bring-up)
       ───────────  syscall boundary (SVC) — our own POSIX-like ABI, NOT Linux
-EL1  kernel        Embedded Swift: runtime · mm · sched · vfs · drivers
+EL1  kernel        Embedded Swift: runtime · mm · sched · smp · vfs · fs · net · drivers · security
       arch/aarch64 boot stub (asm) · exception vectors · context switch
 ```
 
@@ -31,12 +31,27 @@ the syscall model, VFS, scheduler, process model, and driver strategy are still 
 
 ## Kernel module map (`kernel/`)
 
-- `arch/aarch64/` — boot stub, exception vector table, context switch, low-level CPU/MMU helpers (asm + Swift).
-- `runtime/` — Embedded Swift runtime hooks (allocation, ARC support), `print`/log over UART.
-- `mm/` — physical page allocator, kernel heap, virtual memory (translation tables, map/unmap).
-- `sched/` — process/thread abstraction, context switching, preemptive round-robin scheduler.
-- `vfs/` — vnode abstraction, read-only packed base FS, RAM tmpfs.
-- `drivers/` — PL011 UART, GIC, virtio-mmio, timer.
+- `arch/aarch64/` — boot stub, exception vectors, context switch, EL0 entry, linker script, CPU/MMU helpers,
+  platform discovery from the FDT or ACPI (`fdt.swift`, `acpi.swift`, `platform.swift`).
+- `runtime/` — C support for the Embedded Swift runtime: the kernel heap (a locked bump allocator) and string
+  helpers.
+- `mm/` — bitmap physical page allocator, translation tables and VMAs.
+- `sched/` — preemptive round-robin scheduler and futexes.
+- `smp/` — per-CPU state, secondary-CPU bring-up via PSCI, CPU topology, atomics.
+- `user/` — processes and threads, ELF loading, `exec`, user stacks, safe user-memory access, EL0 fault
+  backtraces.
+- `syscall/` — the syscall dispatch table.
+- `vfs/` — vnodes, mounts, the read-only packed base FS, RAM tmpfs, pipes, and the per-process handle table.
+- `fs/` — persistent datafs (`/data` and extra volumes), GPT, the ESP/kernel-slot store, the update store, the
+  boot manifest, and the RAM-disk base.
+- `net/` — the sans-IO TCP/IP stack (Ethernet, ARP, IPv4/IPv6, ICMP, UDP, TCP, DHCP, DNS) and sockets.
+- `ipc/` — shared-memory SPSC rings.
+- `drivers/` — PL011 UART, GICv2/GICv3, PCIe, virtio transport (mmio and pci), virtio-blk/net/scsi/input/gpu/rng,
+  xHCI, framebuffer console.
+- `security/` — principals, sessions, capabilities, and the embedded trust root.
+- `crypto/` — SHA-2, Ed25519, P-256/P-384, X25519, ChaCha20-Poly1305, the system RNG.
+- `tty/`, `signal/`, `timer/`, `log/`, `pkg/`, `power/` — TTY and PTYs, signal delivery, the generic timer,
+  the kernel log ring, the package store, reboot/power-off.
 
 ## Swift protocol use
 
@@ -90,16 +105,21 @@ Future driver service loading flow:
 6. The driver registers readiness.
 7. Clients communicate with it through handle-based IPC.
 
-Current implementation slice: C5a-C5f ships a restartable driver-service
-harness and device-discovery smoke, but not real hardware handoff.
+Current implementation (2026-12): the virtio-input driver runs entirely in
+userland (`/bin/inputd`, C5h–C5j): it claims a grant with the `.map` right, maps
+the device MMIO window (`device_mmap`), sets up its virtqueue via `virt_to_phys`,
+and feeds keystrokes to the tty. NS1–NS3 do the same for a secondary NIC
+(`/bin/netsvc`). IRQ endpoints and DMA-window handles are not implemented;
+virtio-blk, the primary NIC and the TCP/IP stack remain in the kernel. The
+earlier C5a-C5f slice, kept as a regression smoke, is a restartable
+driver-service harness and device-discovery check without hardware handoff.
 `/bin/drvsvcdemo` supervises `/bin/drvinputd`, discovers the metadata-only
-`virtio-input.0` registry entry when QEMU exposes a `virtio-keyboard-device`,
+`virtio-input-meta.0` registry entry (the inert sibling of the real
+`virtio-input.0` grant) when QEMU exposes a `virtio-keyboard-device`,
 surfaces that transport's MMIO base and length as non-authoritative discovery
 metadata, falls back to `pseudo-input.0` in headless boots, claims an opaque
 grant, proves its rights are metadata-only, transfers that handle over endpoint
 IPC, observes the busy claim, and reclaims the device after service exit.
-MMIO-range handles, IRQ endpoints, DMA windows, and real virtio-input queue
-ownership remain future work.
 
 This model supports fast boot, explicit security boundaries, driver restart, and future hot driver updates
 without making arbitrary binary code part of the permanent kernel ABI.
@@ -109,7 +129,7 @@ without making arbitrary binary code part of the permanent kernel ABI.
 - **Value-type-first.** Prefer `struct` / `~Copyable` with `deinit` over classes to avoid ARC traffic on hot paths.
 - **Zero-cost ownership.** Use move-only types for resources (page frames, locks, fds) so lifetimes are static.
 - **Allocator design.** Buddy/bitmap physical allocator + a slab-style kernel heap for fixed-size objects;
-  minimize per-alloc overhead and fragmentation. Page-granular, cache-line aware.
+  minimize per-alloc overhead and fragmentation. (Today: a bitmap PMM and a bump-allocated kernel heap.) Page-granular, cache-line aware.
 - **Scheduler.** O(1) round-robin to start; keep the hook points clean for a later priority/CFS-like policy.
 - **No journaling FS.** RAM tmpfs writes are pointer bumps; the read-only base is mmap-friendly packed data.
 - **Fast boot is a feature.** The kernel should reach the first user process as quickly as possible. Prefer
@@ -304,9 +324,11 @@ Stage responsibilities:
 - **Default cell/session.** Create the default/global cell and boot session, then grant only the capabilities
   needed for the first shell or init process.
 - **First user process.** Today this is `/bin/swos-init`, which starts a tiny allowlist of boot services
-  from `/etc/swos/services` and then `execve`s `/bin/console-login`. `console-login` authenticates a
-  principal and `execve`s the shell with the adopted context in the default cell. Later this should become
-  a small `/sbin/init` supervisor.
+  from `/etc/swos/services`. Interactively it then starts `/bin/console-login` as a child and reaps daemons
+  for the life of that session; in the headless production profile it stays as a rate-based restart loop for
+  the supervised services, with no console login. `console-login` authenticates a principal and `execve`s
+  the shell with the adopted context in the default cell. Later this should become a small `/sbin/init`
+  supervisor.
 
 `/sbin/init` should remain small. It is not a systemd-style orchestration layer and should not become part of
 the boot-critical kernel path. Its long-term responsibilities are:
@@ -493,8 +515,10 @@ What C6 delivered (the bring-up constraints below are now satisfied):
 - a cell's lifecycle (member enumeration + teardown + CellId reclamation) is the supervisor walking the
   job tree, with the per-process tag as the kernel backstop — no atomic in-kernel destroy (C6d, §5.3).
 
-Still postponed (further cell work / Phase 2): richer per-cell limits (handle/CPU caps, intra-member page
-enforcement), network isolation, OCI image compatibility, image registries, overlay layers, seccomp-like
+Delivered since: an intra-member resident-page cap and a per-cell handle cap (C7a/C7b), and a persistent
+restart/FDIR cell supervisor (C7c/C7d).
+
+Still postponed (further cell work / Phase 2): per-cell CPU caps, network isolation, OCI image compatibility, image registries, overlay layers, seccomp-like
 policy VMs, multi-user accounting, nested cells, live migration, and SMP-aware resource scheduling.
 
 ## Identity and login model
@@ -530,12 +554,14 @@ cell management, clock access, IPC endpoints, and later network rights.
 The implemented model (M12/M13):
 
 - `/bin/swos-init` is the first user process when present; it starts allowlisted boot services and then
-  hands off to `/bin/console-login`.
-- `/bin/console-login` authenticates a principal against `/etc/swos/passwd` (SHA-256-hashed passwords),
-  adopts its principal/session/capabilities via `SYS_LOGIN`, and `execve`s the shell.
+  runs `/bin/console-login` as a child (interactive profile) or supervises services headless (production).
+- `/bin/console-login` authenticates a principal against `/etc/swos/passwd` merged with the crash-safe
+  `/data` credential overlay written by `/bin/passwd` (K-series). Changed passwords use PBKDF2-HMAC-SHA256;
+  the base-image seed keeps the legacy salted SHA-256 form. It adopts the principal/session/capabilities via
+  `SYS_LOGIN` and `execve`s the shell.
 - `/etc/passwd` and `/etc/group` are generated compatibility views (for tools that expect them), not the
   security policy.
-- Still future work: roles, policy files, richer multi-session management, and a stronger password KDF.
+- Still future work: roles, policy files, and richer multi-session management.
 
 Future identity data should live in a simple structured store in the immutable base image, with writable
 session state in tmpfs or a dedicated service. Compatibility files such as `/etc/passwd` should be generated
@@ -557,7 +583,13 @@ are present, not in the kernel.
   QEMU graphical mode. Desktop use is not a goal we design *against*, but a rich display/input stack is Phase 2
   work, not a current target; serial/headless remains the primary path.
 
-### Flagship hosting model (important; record, don't build yet)
+### Flagship hosting model (important)
+
+Status (2026-12): the CPU-only first target below is built — `/bin/llmd` serves llama2.c-format and GGUF
+(Q4_K_M) models from mmap-backed weights over HTTP (`/completion`, `/chat`, `/health`, `/metrics`), with an
+optional multi-CPU matmul pool and a signed read-only model disk (`make llm-serve-gguf-test`,
+`make llm-chat-test`, `make llm-smp-test`). Still open: one model server per cell as the default deployment,
+hot model reload, and accelerators.
 
 The target is not to become a general Linux-compatible CUDA host early on. The target is a small, immutable,
 capability-based hosting/inference appliance OS: model and application bundles, isolated serving cells, fast
@@ -642,8 +674,9 @@ capability-gated sockets, a poll()-driven HTTP server). The remaining pieces are
 - async accept/read/write; **(done via `poll()`)**
 - backpressure;
 - graceful reload and drain;
-- TLS in userland;
-- metrics and health endpoints.
+- TLS in userland; **(done — TLS 1.3 with X.509 chain verification and a baked trust store,
+  `userland/lib/tls13.swift`, `make tls-verify-test`, `make tls-truststore-test`)**
+- metrics and health endpoints. **(partly — `llmd` serves `/health` and `/metrics`)**
 
 Observability should include AI-serving metrics:
 
@@ -665,7 +698,14 @@ Hosting build-out priority order (Phase 1/2):
 5. Accelerator service model.
 6. GPU/NPU backend drivers.
 
-## Future network stack model (record, don't build yet)
+## Network stack model
+
+Status (2026-12): the N-series is built. The sans-IO stack (Ethernet, ARP, IPv4/IPv6, ICMP, UDP, TCP, DHCP,
+DNS) and the virtio-net driver run in the kernel behind capability-gated sockets and `poll()`; TLS 1.3 runs in
+userland. The stack runs under SMP behind the S4e network lock, so the "single core" arguments below record the
+original design rationale rather than a current constraint. Still open: moving the stack and the primary NIC
+into userland services (NS1–NS3 prove the pattern on a secondary NIC) and the zero-copy/batching data path
+described below.
 
 swift-os will need TCP/IP to host server and AI workloads (see the AI-hosting and metrics sections
 above). The implementation strategy is decided, but no networking code is built during the M9–M13 arc;
@@ -827,9 +867,13 @@ Design constraints that keep hot updates possible:
 - mutable global state should be minimized;
 - observability should expose driver and kernel object versions.
 
-## Long-horizon goals and what they require (record, don't build yet)
+## Long-horizon goals and what they require
 
-These are **future work** (Phase 2). The bring-up arc (Phase 0) and the active hardening arc (Phase 1) do not
+Status (2026-12): native Swift applications are the existing userland, and Node.js 24.16 runs in QEMU (V8 lite
+mode, libuv over `poll` plus an epoll emulation; opt-in `INCLUDE_NODE=1`, `make node-test`). The JVM is not
+started.
+
+These were recorded as **future work** (Phase 2). The bring-up arc (Phase 0) and the active hardening arc (Phase 1) do not
 implement them, but we avoid decisions that foreclose them. The Phase 1 risk remediation arc (SMP + completion
 of the C-capabilities plan) is the first deliberate step toward making several of these items practical rather
 than theoretical.
@@ -844,18 +888,18 @@ See `docs/RISK_REMEDIATION_ROADMAP.md` for the current sequencing and decision r
 
 Common denominators to keep on the roadmap: **threads + a futex-like primitive**, **`mmap` with executable
 permission (W^X) for JIT**, an **event/poll syscall**, and a **TLS** mechanism. The syscall ABI and memory
-model are designed with these in mind even though only a subset is implemented now.
+model were designed with these in mind; threads + futex, `mmap`/`mprotect`, `poll`/`select`, and per-thread
+TLS (`tpidr_el0`) are implemented today.
 
 ## Explicit non-goals
 
 These are deliberate boundaries — minimalism by removing legacy surface, not gaps to fill: the Swift server
 app itself (as part of the OS), graphics as the primary display path, amd64/x86-64 support, dynamic linking,
-Linux ABI, FS crash-consistency, full Cells, Docker/OCI compatibility, a broad kernel-module ABI, and hot
-kernel updates. (A network stack is *not* a non-goal — a sans-IO core and capability-gated sockets exist
+Linux ABI, FS journaling, a kernel-native Cell object (Cells are userland composition), Docker/OCI
+compatibility, a broad kernel-module ABI, and hot kernel updates. (A network stack is *not* a non-goal — a sans-IO core and capability-gated sockets exist
 today.)
 
-**SMP and restartable driver services are no longer blanket non-goals.** They are the subject of the active
-Phase 1 risk remediation roadmap (see `docs/RISK_REMEDIATION_ROADMAP.md`). That work completes the C-arc
-(explicit handles + IPC) and then delivers basic SMP (S0–S5) while moving at least one driver out of the
-kernel. Until those milestones land, the practical system remains effectively single-core and the in-kernel
-drivers/network stack remain the current reality.
+**SMP and restartable driver services are not non-goals.** The Phase 1 risk remediation roadmap (see
+`docs/RISK_REMEDIATION_ROADMAP.md`) completed the C-arc (explicit handles + IPC), delivered SMP (S0–S5g), and
+moved the virtio-input driver into userland. virtio-blk, the primary NIC driver, and the network stack remain
+in the kernel today.

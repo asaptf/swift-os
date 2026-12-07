@@ -4,14 +4,13 @@ The forward design for swift-os authority: the object-capability **handle** mode
 handle-passing **IPC**, and the decision to make **Cells** a userland composition over small kernel
 primitives rather than a fat in-kernel object.
 
-> **Status: living design and implementation map.** C1-C5f now have checked-in
-> slices: typed handle entries and rights, `spawn_handles`, object-scoped
-> filesystem confinement, endpoint IPC with handle move semantics, a
-> restartable driver-service smoke, pseudo/virtio-input discovery metadata,
-> discovered MMIO metadata, a withheld-authority envelope, and a metadata-only
-> opaque device-handle grant. The later parts of this note remain the target
-> design for richer IPC rings/VMOs, real
-> MMIO/IRQ/DMA driver handoff, and Cells.
+> **Status: living design and implementation map.** C1–C7 are implemented:
+> typed handle entries and rights, `spawn_handles`, object-scoped filesystem
+> confinement, endpoint IPC with handle move semantics plus reply-port calls and
+> badges, the C5 driver-service arc through a real userland virtio-input driver
+> (MMIO map + `virt_to_phys`, C5h–C5j), and Cells as userland composition with
+> page and handle caps and a restart supervisor (C6–C7). Still target design:
+> IRQ endpoints and DMA-window handles, VMOs, and nested cells.
 > Future C-series work still lands one milestone at a time, each building,
 > booting, passing a test, and stopping for review (per
 > [CLAUDE.md](../CLAUDE.md)).
@@ -37,6 +36,7 @@ The current product contract is:
 | Explicit child authority | `spawn_handles` handle specs | A child starts with stdio plus exactly the listed handles, with attenuated rights | `./tests/spawn_self_exec_test.sh`, `./tests/boot_test.sh` |
 | IPC delegation | `endpoint_create`, `ipc_send`, and `ipc_recv` | One handle can move across an endpoint; the sender loses the source fd on success | `./tests/ipc_socket_transfer_test.sh` |
 | Device discovery grants | C5 opaque device handles | `/bin/drvsvcdemo` can discover and transfer metadata-only pseudo or virtio-input grants, but not MMIO/IRQ/DMA authority | `make c5-test` |
+| Device MMIO authority | C5h grant with the `.map` right | `/bin/inputd` maps the virtio-input MMIO window and drives its virtqueue from userland; no IRQ or DMA handles | `make c5-mmio-grant-test`, `make c5-userland-driver-test` |
 
 The practical rule is simple:
 
@@ -45,9 +45,10 @@ The practical rule is simple:
 2. Handle rights decide what the process may do with an already-minted object.
 3. `spawn_handles` and IPC handle transfer are the intentional delegation
    mechanisms.
-4. Device grants are currently metadata-only. Treat real MMIO, IRQ, DMA, and
-   virtio queue ownership as roadmap work until the C5 proper driver milestone
-   lands.
+4. Device grants are metadata-only except `virtio-input.0`, `virtio-net.0`
+   and `virtio-net.1`, which carry an MMIO grant (`device_mmap`, plus
+   `virt_to_phys` for virtqueue setup). IRQ endpoints and DMA windows are not
+   granted yet.
 
 Example: pass a read-only file handle to a child without handing it the
 parent's whole handle table:
@@ -93,6 +94,10 @@ struct ProcessSecurityContext {
     var principal: UInt32
     var session: UInt32
     var caps: UInt64          // flat bitmask
+    var cell: CellId          // accounting domain + namespace root (C6)
+    var realPrincipal: UInt32 // real identity kept across setuid-on-exec
+    var realSession: UInt32
+    var realCaps: UInt64
 }
 
 let capConsole: UInt64        = 1 << 0
@@ -126,7 +131,8 @@ File descriptors are now the observable view of a typed handle table.
 explicit inheritance specs. `kernel/vfs/vfs.swift` stores per-process
 `HandleEntry` slots and reference-counted `OpenDescription` objects behind
 them. C1 keeps POSIX fd numbering, but each fd now carries a kind and rights
-mask: `.file`, `.tty`, `.pipe`, `.socket`, `.endpoint`, or `.device`.
+mask: `.file`, `.tty`, `.pipe`, `.socket`, `.endpoint`, `.event`, `.device`,
+`.ptyMaster`, `.ptySlave`, or `.cell`.
 
 Implemented C-series pieces:
 
@@ -138,17 +144,20 @@ Implemented C-series pieces:
 - C4a: `endpoint_create`, `ipc_send`, and `ipc_recv` with byte messages and
   one moved handle per message.
 - C5a-C5f: `/bin/drvsvcdemo` supervises `/bin/drvinputd`, restarts it,
-  discovers a `virtio-input.0` grant when QEMU exposes one or the
+  discovers the metadata-only `virtio-input-meta.0` grant when QEMU exposes a
+  keyboard (the real `virtio-input.0` grant goes to `/bin/inputd`) or the
   `pseudo-input.0` fallback on headless boots, moves the opaque device grant
   over IPC, proves the grant is busy while owned by the service, surfaces
   discovered MMIO metadata without granting mapping authority, proves future
   MMIO/IRQ/DMA authority bits stay clear, proves current grant rights remain
   metadata-only, and reclaims it after exit.
+- C5h–C5j: `virtio-input.0` carries a real MMIO grant; `/bin/inputd` maps it,
+  sets up its virtqueue with `virt_to_phys`, and injects keystrokes into the tty.
+- C6–C7: Cells as userland composition (see §5 and the milestone table).
 
-This is still short of the full architecture. C5c-C5f discovery metadata and
-grants deliberately do not expose MMIO ranges, IRQ endpoints, DMA windows, or
-real virtio-input queue ownership, and C4a is not the future zero-copy ring/VMO
-data path.
+This is still short of the full architecture: there are no IRQ-endpoint or
+DMA-window grants, and C4a plus the shmring channels are not yet the zero-copy
+VMO data path.
 
 ---
 
@@ -424,12 +433,12 @@ ARCHITECTURE.md commits to a set of things that **cannot exist without local IPC
 - **AI serving cells** ("Future AI-hosting model"): one model server per cell, reached by local RPC, with
   hot reload draining old generations — supervisor↔cell and client↔cell IPC.
 
-There is a standing contradiction worth stating plainly: **the current virtio
-drivers (virtio-blk, virtio-net, virtio-input) live in the kernel**, which
-contradicts the documented "restartable userland driver services" vision. That
-is a reasonable bring-up choice. C4a/C5c now prove the IPC, discovery metadata,
-and opaque-grant shape, but the documented architecture remains incomplete
-until real IRQ/DMA/MMIO grants and a restartable userland driver land.
+There is a standing gap worth stating plainly: **virtio-blk and the primary
+virtio-net driver still live in the kernel**, which falls short of the
+documented "restartable userland driver services" vision. The virtio-input
+driver has moved out (`/bin/inputd`, C5h–C5j), and `/bin/netsvc` (NS1–NS3)
+drives a secondary NIC from userland, so the pattern is proven; IRQ and DMA
+grants are still missing.
 
 ### 4.2 Minimal shape
 
@@ -609,9 +618,9 @@ M-series; naming it C1–C6 (capabilities) keeps it distinct from the M and net 
 | **C1** | Handle table + fds-as-handles | Implemented slice: typed `HandleEntry` table, `HandleKind`, per-handle `Rights`, and attenuation. POSIX fds remain the observable namespace. | busybox/coreutils fd behavior and handle unit tests stay green. | Landed as behavior-preserving groundwork. |
 | **C2** | spawn-with-handles | Implemented slice: `spawn_handles` explicit inheritance; `spawn` is stdio-only; `fork` remains the all-handles compatibility path. | A restricted spawned child cannot reach handles it was not given. | Resource limits/env-rich spawn shape remains future work. |
 | **C3** | Object-scoped authority | Implemented slice: filesystem confinement plus per-handle read/write rights. The flat `caps` word remains a coarse class gate. | Confined children cannot open outside their subtree; per-handle rights checks reject overuse. | Full bitmask retirement is not done. |
-| **C4a** | Minimal handle-passing IPC | Implemented slice: `endpoint_create`, `ipc_send`, `ipc_recv`, plus the synchronous `ipc_call`/`ipc_reply_recv` reply-port verbs (QW1); byte messages, and one moved handle per message. | Processes exchange bytes and moved handles safely; a server hot loop is one `ipc_reply_recv` per request with kernel-correlated replies (`make ipc-call-test`). | VMOs, async rings, badges, and high-throughput data paths remain future work. |
-| **C5a-C5f** | Restartable driver-service smoke + device discovery authority envelope | Implemented slice: `/bin/drvsvcdemo` supervises `/bin/drvinputd`, restarts it, discovers `virtio-input.0` when attached or `pseudo-input.0` as fallback, transfers the opaque grant, observes busy ownership, surfaces discovered MMIO metadata, proves future authority bits stay clear, proves current device-grant rights remain metadata-only, and reclaims it. | `make c5-test` is the aggregate C5 readiness gate; it includes the `-smp 4` QEMU driver-service/device-authority smokes and the host/static metadata-only rights guard. | This is not real MMIO/IRQ/DMA/virtio-input queue handoff yet. |
-| **C5 proper** | First real userland driver over IPC | Lift one non-boot-critical driver (candidate: **virtio-input**, then virtio-net) out of the kernel into a supervised userland service that receives device/IRQ/DMA + endpoint handles and serves clients over C4 IPC. | The driver runs as a process; killing and restarting it recovers service; clients reach it only via a handed endpoint handle. | First real exercise of the whole stack. |
+| **C4a** | Minimal handle-passing IPC | Implemented slice: `endpoint_create`, `ipc_send`, `ipc_recv`, plus the synchronous `ipc_call`/`ipc_reply_recv` reply-port verbs (QW1); byte messages, and one moved handle per message. | Processes exchange bytes and moved handles safely; a server hot loop is one `ipc_reply_recv` per request with kernel-correlated replies (`make ipc-call-test`). | Badges (`ipc_badge`, QW4) and shared-memory SPSC rings (`shmring_*`, LA3) have since landed; VMOs and a zero-copy data path remain future work. |
+| **C5a-C5f** | Restartable driver-service smoke + device discovery authority envelope | Implemented slice: `/bin/drvsvcdemo` supervises `/bin/drvinputd`, restarts it, discovers the metadata-only `virtio-input-meta.0` when a keyboard is attached or `pseudo-input.0` as fallback, transfers the opaque grant, observes busy ownership, surfaces discovered MMIO metadata, proves future authority bits stay clear, proves current device-grant rights remain metadata-only, and reclaims it. | `make c5-test` is the aggregate C5 readiness gate; it includes the `-smp 4` QEMU driver-service/device-authority smokes and the host/static metadata-only rights guard. | The metadata-only smoke itself; real handoff landed in C5h–C5j. |
+| **C5 proper** | First real userland driver over IPC (DONE, 2026-06-24) | Lift one non-boot-critical driver (candidate: **virtio-input**, then virtio-net) out of the kernel into a supervised userland service that receives device/IRQ/DMA + endpoint handles and serves clients over C4 IPC. | The driver runs as a process; killing and restarting it recovers service; clients reach it only via a handed endpoint handle. | Delivered for virtio-input with an MMIO grant + `virt_to_phys` (C5h–C5j, `make c5-userland-driver-test`); IRQ/DMA handles are not part of it. |
 | **C6** | Cell as userland composition | Add the per-process `CellId` tag (accounting domain + namespace root). A userland **cell supervisor** assembles a cell = job + handle set + resource domain + namespace, and launches a process inside it. **No kernel `Cell` object.** | Two cells with separate namespaces/roots and separate resource accounting; a process in one cannot name objects in the other (handles + namespace root); per-cell counters reported. | Delivers the Cells vision as composition (§5). The tag is cheap; the policy is userland. |
 | **C6a** | Per-cell resource-accounting domain (DONE, 2026-06-24) | Implemented slice: `SYS_cell_stat(107)` aggregates one `CellId`'s live `{processes, residentPages, cpuTicks, handles}` by an on-demand scan keyed on the existing per-process `CellId` tag — **no per-cell counter table, zero per-op cost**; reaped charge drops out for free. Gated on `capProcessInspect`. Everything still runs in `globalCell`. | `make c6-cell-accounting-test`: the `/bin/cellstatprobe` boot probe forks children, asserts the aggregate tracks the live processes (+ pages/handles) and reclaims a reaped process's charge. Single-core + `-smp 4`. | Cell creation/namespace/limits/teardown (C6b–C6d) are the remaining slices. |
 | **C6b** | Cell creation + control handle + spawn-into-cell (DONE, 2026-06-24) | Implemented slice: `HandleKind.cell` (an opaque, transferable capability token, no byte stream); a bounded `cells[]` registry (index 0 = globalCell). `SYS_cell_create(108)` (capConsole) mints a fresh CellId + control-handle fd; `SYS_cell_spawn(109)` launches a child into the cell named by a held handle (**authority by handle** — EBADF without it), re-tagging the child so its resources charge to the new domain. Closing the handle does NOT free the cell (teardown is C6d). | `make c6-cell-create-test`: `/bin/cellcreateprobe` refuses a spawn without the handle, creates cell 2, launches `/bin/cellchild` into it, and asserts the child is charged to cell 2 (not globalCell) and reclaimed on reap. Single-core + `-smp 4`. | Cell namespace root (C6c) and limits/teardown (C6d) remain. The cell shares the global VFS root until C6c. |
@@ -640,8 +649,8 @@ dependencies for the remaining richer work.
 - **Not** a fat in-kernel `Cell`/zone/jail object (§5 — the whole point).
 - **Not** network isolation, OCI/Docker images, image registries, overlay layers, seccomp-style policy VMs,
   nested cells, or live migration — all already postponed by ARCHITECTURE.md and unchanged here.
-- **Not** SMP-aware capability or IPC scaling. Single core is assumed throughout (and, as with the network
-  stack, it *removes* most of the hard concurrency in an IPC layer).
+- **Not** a lock-free or per-CPU-sharded IPC layer. Handle tables and endpoints are lock-protected and run
+  under SMP (the IPC tests run at `-smp 4`), but IPC scaling across CPUs is not designed for.
 - **Not** a rewrite of `principal`/`session`. Those stay; handles and rights sit *beside* them. A principal
   still identifies *who*; handles increasingly carry *what you may touch*. The flat `caps` word narrows to a
   coarse gate (or retires) as object handles take over object-scoped authority.
