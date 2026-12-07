@@ -66,17 +66,16 @@ See [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) and
 
 ### Can SwiftOS use more than one CPU?
 
-The default interactive product profile remains conservative, but SMP is no
-longer only a boot experiment. The checked-in S5f gate boots QEMU with four
-CPUs and proves a gated run-any EL0 placement policy with:
+Yes. SMP is delivered (S0–S5g): with `-smp N`, run-any EL0 placement is the
+default on every boot path, and the checked gates boot QEMU with four CPUs:
 
 ```sh
 make s5-run-any-placement-test
+make s5-ungate-test
 ```
 
-Do not treat this as a production load-balancing or capacity claim yet. Use it
-as readiness evidence while the roadmap finishes the broader SMP and service
-hardening work.
+`make run` still boots one CPU for speed. These gates are correctness evidence,
+not a production load-balancing or capacity claim.
 
 ## Build And Installation
 
@@ -104,9 +103,10 @@ See [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md).
 
 ### Why is the base filesystem read-only?
 
-SwiftOS intentionally uses an immutable packed base image plus RAM-backed
-`/tmp`. This keeps boot deterministic and makes package/update work move toward
-signed immutable images instead of in-place root mutation.
+SwiftOS intentionally uses an immutable packed base image, RAM-backed `/tmp`
+scratch, and a persistent `/data` tier for state that must survive reboot. This
+keeps boot deterministic and makes package/update work move toward signed
+immutable images instead of in-place root mutation.
 
 See [BASE_IMAGE.md](BASE_IMAGE.md), [PACKAGE_GUIDE.md](PACKAGE_GUIDE.md), and
 [UPDATE_GUIDE.md](UPDATE_GUIDE.md).
@@ -120,7 +120,10 @@ rollback. The checked A/B validation paths also support target-side base-image
 slot staging (`swos-update`, `swos-activate`, `swos-confirm`) and UEFI ESP
 kernel-slot staging, boot-state activation, health confirmation, and
 attempt-based rollback (`swos-kstage`, `swos-kactivate`, `swos-kconfirm`).
-Production update channels are still future work.
+On a running box, `swupdate os <https-url>` fetches a signed kernel+base bundle
+over verified TLS, stages both halves into the inactive slots, and boots them on
+trial; `swupdate confirm` keeps them and raises the anti-rollback floor
+(`make os-update-test`). A public hosted update channel is still future work.
 
 See [UPDATE_GUIDE.md](UPDATE_GUIDE.md).
 
@@ -177,8 +180,12 @@ handle-right based. Do not assume traditional Unix superuser semantics.
 
 ### Is the default password safe?
 
-No. It is a seeded password for the checked-in image. SwiftOS does not yet
-ship production password policy, rotation, or account provisioning.
+No. It is a seeded password for the checked-in image. Change it on the guest
+with `/bin/passwd`: the new hash (PBKDF2) goes to a crash-safe overlay on `/data`
+that survives reboot (`./tests/passwd_persist_test.sh`), and the `swos.recovery=1`
+bootarg falls back to the base store (`./tests/passwd_recovery_test.sh`). The
+`prod` image profile ships locked passwords. There is no password policy or
+account provisioning yet.
 
 ### What does `capNet` mean?
 
@@ -254,9 +261,9 @@ pkg install pkghello
 
 Current signed repository installs resolve catalog dependencies by package name.
 Host-built `.swpkg` artifacts, direct read-only payload overlays, and preseeded
-package-store boot activation also remain supported. Public hosted
-repositories, version-constraint solving, remove, upgrade, and rollback are
-future work.
+package-store boot activation also remain supported. `pkg remove NAME`
+deactivates a package at the next boot (`make package-remove-test`). Public hosted
+repositories, version-constraint solving, upgrade, and rollback are future work.
 
 See [PACKAGE_GUIDE.md](PACKAGE_GUIDE.md).
 
@@ -264,9 +271,11 @@ See [PACKAGE_GUIDE.md](PACKAGE_GUIDE.md).
 
 Yes, through checked-in signed local repository fixtures. The Lua path
 cross-builds static AArch64 `lua` and `luac`; the seed repository also
-cross-builds zlib, bzip2, zstd, xz, libarchive, pcre2, nginx, and sqlite, packages ca-certificates and
-tzdata, publishes all twelve into one signed local repository, boots SwiftOS with
-that default repo URL, installs them by name, and runs their smoke commands. The
+cross-builds zlib, bzip2, zstd, xz, libarchive, openssl, pcre2, curl, rsync,
+nginx, and sqlite, packages ca-certificates and tzdata, and publishes all
+fourteen into one signed local repository. The seed test boots SwiftOS with that
+default repo URL, installs thirteen of them by name (rsync has its own
+`make rsync-test`), and runs their smoke commands. The
 same seed repository can be published into a static-hostable web root and proved
 from that hosted layout. The hosted URL smoke verifies that hosted root through
 URL fetching and proves target-side install through a DNS-resolved HTTP
@@ -279,7 +288,9 @@ build/pkgrepo inspect build/lua-repo-root/aarch64/current/catalog.signed
 make package-lua-repo-install-test
 make ports-zlib-repo-fixture
 make ports-ca-certificates-repo-fixture
+make ports-openssl-repo-fixture
 make ports-pcre2-repo-fixture
+make ports-curl-repo-fixture
 make ports-tzdata-repo-fixture
 make ports-nginx-repo-fixture
 make ports-sqlite-repo-fixture
@@ -291,13 +302,12 @@ make ports-hosted-url-verify-test
 make package-static-host-dns-repo-install-test
 ```
 
-The seed test exercises `pkg install lua`, `pkg install zlib`,
-`pkg install bzip2`, `pkg install zstd`, `pkg install ca-certificates`,
-`pkg install pcre2`, `pkg install tzdata`, `pkg install nginx`, and
-`pkg install sqlite`; Lua version and expression checks; `minigzip` and zstd
-compression/decompression round trips; bzip2 version/marker checks; the CA bundle
-marker; a `pcre2grep` regex match; the tzdata marker; nginx version/marker
-checks; and a SQLite in-memory query. The static-host test serves
+The seed test runs one `pkg install` each for lua, zlib, bzip2, zstd, xz,
+libarchive, ca-certificates, openssl, pcre2, curl, tzdata, nginx, and sqlite,
+then checks `minigzip` and zstd round trips, bzip2 version/marker output, the CA
+bundle marker, the OpenSSL version and a digest, a `pcre2grep` regex match, a
+curl fetch, the tzdata marker, nginx version/marker output, and a SQLite
+in-memory query. The static-host test serves
 `build/ports-static-host-root` and repeats that install path. The DNS smoke uses
 a hosted-style hostname URL. This is still a local fixture, not a public
 production package channel.
@@ -333,9 +343,10 @@ See [NETWORKING_GUIDE.md](NETWORKING_GUIDE.md).
 
 ### Which network services are available?
 
-Current network-facing programs include `/bin/httpd`, `/bin/llmd`,
-`/bin/tcpecho`, `/bin/udpecho`, `/bin/tcpget`, `/bin/nslookup`, and
-`/bin/tlsget`.
+Current network-facing programs include `/bin/sshd` (a default boot service,
+with exec, an interactive PTY shell, and SFTP), `/sbin/nginx` (HTTP and HTTPS),
+`/bin/httpd`, `/bin/llmd`, `/bin/tcpecho`, `/bin/udpecho`, `/bin/tcpget`,
+`/bin/nslookup`, `/bin/tlsget`, `/bin/ssh`, and the ACME client `/bin/acme`.
 
 See [SERVICE_GUIDE.md](SERVICE_GUIDE.md) and
 [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md#networking-commands).
@@ -354,9 +365,12 @@ verifies recovery:
 make c5-device-authority-test
 ```
 
-This is not a real hardware handoff yet. C5e exposes manifest metadata for the
-discovered device and proves future authority bits stay clear, but MMIO, IRQ,
-DMA, and virtio-input queue ownership remain roadmap work.
+That smoke claims the metadata-only `virtio-input-meta.0` grant. The real
+handoff landed in C5h–C5j: `virtio-input.0` carries an MMIO grant, and
+`/bin/inputd` owns the keyboard virtqueue from EL0 while the kernel skips its
+own driver (`make c5-mmio-grant-test`, `make c5-userland-driver-test`). IRQ and
+DMA grants do not exist yet; the block driver, the primary NIC, and the TCP/IP
+stack still run in the kernel.
 
 ### Why can only one of `httpd` and `llmd` run?
 
@@ -364,17 +378,25 @@ Both bind guest TCP port 8080. Run one at a time or boot a separate guest.
 
 ### Is TLS production-ready?
 
-No. `/bin/tlsget` proves the TLS 1.3 runtime path, but production certificate
-verification is not complete.
+For outbound clients, mostly yes. `/bin/tlsget`, `/bin/acme`, and `swupdate`
+speak TLS 1.3 and verify the server chain, CertificateVerify signature, name, and
+validity against `/etc/ssl/cert.pem` by default; `--insecure` skips the check
+(`make tls-verify-test`, `make tls-truststore-test`). Server-side HTTPS comes
+from `/sbin/nginx` with the OpenSSL port (`make nginx-tls-test`). `/bin/pkg`
+repositories are still plain HTTP with signed catalogs.
 
 ## AI Hosting
 
 ### What AI inference path exists today?
 
-SwiftOS includes TinyStories inference workflows:
+SwiftOS includes CPU inference workflows:
 
 - `/bin/llm` for local serial-console completions.
-- `/bin/llmd` for HTTP completion serving with health and metrics endpoints.
+- `/bin/llmd` for HTTP serving (`/completion`, `/chat`, `/health`, `/metrics`).
+  It prefers a signed model disk at `/srv/models` (TinyLlama GGUF Q4_K_M, then
+  TinyLlama Q8, then stories15M) and falls back to the base-image
+  `/models/stories15M` bundle (`make llm-serve-gguf-test`,
+  `make llm-serve-tinyllama-test`).
 
 See [AI_HOSTING_GUIDE.md](AI_HOSTING_GUIDE.md).
 

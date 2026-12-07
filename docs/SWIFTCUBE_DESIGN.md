@@ -262,11 +262,11 @@ lands.
 
 ## 12. Placement in the repository
 
-SwiftCube is proposed as a new subtree in this repository (host CLI plus userland
-services), because it co-evolves with the kernel's Cell and capability
+SwiftCube lives in the `swiftcube/` subtree of this repository (host CLI plus
+userland services), because it co-evolves with the kernel's Cell and capability
 primitives and should be built and tested by the same `make` chain in the same
-QEMU. A sibling repository with a dependency on SwiftOS is the alternative; for
-v1, keeping it in-tree is preferred.
+QEMU. A sibling repository with a dependency on SwiftOS was the alternative; v1
+stays in-tree.
 
 ## 13. Open design points (not yet decided)
 
@@ -275,4 +275,4 @@ v1, keeping it in-tree is preferred.
 - The `Assignment` and endpoints object shapes.
 - The provider-plugin API surface and failure/retry policy.
 
-These are the natural next design tasks before SC0 begins.
+They remain open design work.

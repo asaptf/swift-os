@@ -26,8 +26,8 @@ runtime state around explicit capabilities and `/tmp` scratch storage.
 | Dynamic loader | Not present |
 | Native Swift apps | Embedded Swift user programs through `userland/lib/swift_user.h` |
 | C apps | Source ports through newlib and project-owned compatibility shims |
-| Shell | Busybox `ash` for login and bring-up compatibility |
-| Filesystem writes | `/tmp` tmpfs only |
+| Shell | Busybox `ash` for login by default; bash, zsh, and ncurses are opt-in builds (`INCLUDE_BASH=1`, `INCLUDE_ZSH=1`, `INCLUDE_NCURSES=1`) |
+| Filesystem writes | `/tmp` tmpfs scratch plus the persistent `/data` datafs tier |
 | Installed software | Immutable base image plus read-only package overlays and package-store activations |
 | Networking | virtio-net, IPv4/IPv6 smoke, TCP, UDP, DNS, HTTP service smoke, TLS client smoke |
 | Driver-service model | C5 supervisor, opaque device handle, and virtio-input discovery metadata smoke over endpoint IPC |
@@ -72,11 +72,11 @@ systems.
 | Can it link statically for AArch64? | Yes | Link command or current static-port blocker |
 | Does it need dynamic loading or plugins? | No, or the design can remove them | List of disabled dynamic features |
 | What files are installed? | Read-only base image files or `/usr` package payload files | Install manifest or package path list |
-| What runtime state is written? | `/tmp` scratch only in the current product contract | State directory plan and reboot expectation |
+| What runtime state is written? | `/tmp` scratch, or `/data` for state that must survive reboot | State directory plan and reboot expectation |
 | Does it need networking? | Works with `capNet` and QEMU virtio-net profiles | Guest command, host forwarding, and focused network test |
-| Does it need durable databases or queues? | Not as a current guest storage guarantee | Design note for future storage work |
+| Does it need durable databases or queues? | Use `/data`, which is `fsync`-durable; the filesystem does not journal, so the application must (as SQLite does) | `./tests/datafs_sqlite_test.sh`-style reboot proof |
 | Does it need Linux `/proc`, `/sys`, ioctls, signals, or process groups? | No, or the dependency is removed or shimmed | Missing ABI list and proposed shim/test |
-| Does it need device or driver access? | Only current metadata-only C5 device-grant smoke | C5 evidence or roadmap gap |
+| Does it need device or driver access? | Only through C5 device grants: MMIO mapping for supervised userland drivers, no IRQ or DMA grants yet | C5 evidence or roadmap gap |
 | How will it be delivered? | Base image, package overlay, package store, signed repository, or ports recipe | Matching package/build test |
 | What proves success? | A focused QEMU test or host unit test plus user-facing docs | Test command and expected marker |
 
@@ -108,6 +108,7 @@ Workload:
 | QEMU `virt`, `-smp 4` | Acceptance-tested hardening profile | Covers CPU bring-up, per-CPU telemetry, and gated S5f run-any EL0 placement |
 | QEMU `virt`, framebuffer/input | Smoke-tested | Used by graphical and busybox `vi` smoke paths |
 | VirtualBox ARM | Best effort | Board profile exists; see [VIRTUALBOX.md](VIRTUALBOX.md) |
+| ACPI-only ARM VM (Hetzner Cloud CAX topology: GICv3, PCIe ECAM, virtio-pci/scsi) | Deploy-tested | `make h5-acpi-test`, `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
 
 ### Not Supported Now
 
@@ -116,9 +117,8 @@ Workload:
 | x86-64 / amd64 | Not supported |
 | Raspberry Pi boards | Not supported |
 | PC BIOS boot | Not supported |
-| ACPI-first server hardware | Not supported |
 | Production SMP load balancing | Not a product contract yet; use current SMP tests for readiness only |
-| Real userland driver handoff | Not supported yet; C5a-C5f surface discovery metadata and keep device grants metadata-only, but do not grant MMIO/IRQ/DMA ownership |
+| Userland driver IRQ/DMA ownership | Not supported yet; C5h grants MMIO to a supervised userland driver and `/bin/inputd` owns the virtio-input queue, but IRQ and DMA windows are not granted |
 
 Example primary boot:
 
@@ -221,9 +221,9 @@ Port the source instead. For new software, prefer native Embedded Swift.
 | Full Swift with Foundation | Not current | Avoid host-only APIs; use Embedded Swift |
 | C/newlib | Supported for selected ports | Static source ports only |
 | musl | Possible future option | Not the current libc path |
-| Node.js | Long-horizon goal | Do not assume it works now |
+| Node.js | Opt-in runtime (Node 24.16, V8 lite mode) | `INCLUDE_NODE=1` stages `/bin/node`; proven by `make node-test`, `make node-http-test`, `make npm-test`, `make npm-install-test`; not shipped as a `.swpkg` |
 | JVM | Long-horizon goal | Do not assume it works now |
-| POSIX threads | Not a full pthreads contract | Use current `thread_create`/futex APIs |
+| POSIX threads | newlib-compat pthread facade (create/join, mutexes, condvars, rwlocks, semaphores, barriers, TLS keys) | Proven by `make pthread-test` and `make threadsync-test`; see [PORTING_GUIDE.md](PORTING_GUIDE.md) |
 | Dynamic languages needing files + sockets only | Porting candidate | Requires static runtime port and capability review |
 
 The current AI-serving proof path is native Swift:
@@ -243,7 +243,7 @@ Acceptance coverage: `./tests/llm_run_test.sh`, `./tests/llm_serve_test.sh`.
 
 ## Filesystem And Data Compatibility
 
-SwiftOS has a two-tier filesystem:
+SwiftOS has a three-tier filesystem: the immutable base, RAM scratch, and persistent `/data`:
 
 | Path | Source | Writable | Lifetime |
 | --- | --- | --- | --- |
@@ -251,11 +251,14 @@ SwiftOS has a two-tier filesystem:
 | `/etc` | Packed base image | No | Immutable until rebuilt |
 | `/www` | Packed base image | No | Immutable until rebuilt |
 | `/models` | Packed base image | No | Immutable until rebuilt |
+| `/sbin/nginx`, `/bin/sqlite3` | Packed base image | No | Immutable until rebuilt |
 | `/tmp` | tmpfs | Yes, with `capTmpWrite` | Lost on reboot |
+| `/data` | datafs on its own disk | Yes | Survives reboot (`fsync`-durable) |
+| `/srv/models` | Signed read-only model disk | No | Present only with a model disk attached |
 | `/usr/bin/pkghello` | Package overlay fixture | No | Present only with overlay attached |
 
-Compatible applications should treat installed files as read-only and use
-`/tmp` for runtime scratch:
+Compatible applications should treat installed files as read-only, use `/tmp`
+for runtime scratch, and keep state that must survive reboot under `/data`:
 
 ```sh
 mkdir /tmp/app
@@ -265,7 +268,7 @@ cat /tmp/app/status.txt
 
 Not supported as current compatibility contracts:
 
-- Persistent mutable root filesystem.
+- Persistent mutable root filesystem (the root stays immutable; only `/data` persists).
 - ext2/ext4/FAT/UFS/ZFS mounting.
 - journaling.
 - fsck.
@@ -327,9 +330,9 @@ Then run one TCP 8080 service in the guest:
 `/bin/httpd` and `/bin/llmd` both bind guest TCP port 8080, so run one at a
 time.
 
-TLS note: `tlsget` exercises the current TLS 1.3 client path, but production
-certificate verification is not complete. Do not treat it as a production trust
-decision.
+TLS note: `tlsget` verifies the server certificate chain by default against the
+system trust store `/etc/ssl/cert.pem`; `--insecure` skips verification and is
+for development only. See `./tests/tls_truststore_test.sh`.
 
 Acceptance coverage: `./tests/httpd_test.sh`, `./tests/llm_serve_test.sh`,
 `./tests/tcp_echo_test.sh`, `./tests/udp_echo_test.sh`,
@@ -370,7 +373,7 @@ See [SECURITY_GUIDE.md](SECURITY_GUIDE.md) and
 SwiftOS package compatibility is currently image-based, with a narrow local
 target-side install path, a signed static HTTP repository fixture, and a local
 static-host ports fixture for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata,
-nginx, and sqlite, plus a hosted-style HTTP repository URL smoke.
+nginx, sqlite, and curl, plus a hosted-style HTTP repository URL smoke.
 
 Supported now:
 
@@ -385,17 +388,19 @@ Supported now:
 - Target-side `pkg update URL`, `pkg search`, `pkg info`, and
   `pkg install NAME` for packages present in a verified fixture catalog.
 - Guest execution from attached package namespace, proven by `/usr/bin/pkghello`.
-- Source-built Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, and sqlite packages plus the ca-certificates/tzdata data packages
-  published into one seed repository.
+- Source-built Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, sqlite, curl, and rsync packages plus the ca-certificates/tzdata data packages
+  published into one seed repository (14 packages; the seed install test installs 13, rsync has `make rsync-test`).
 - Static-hostable repository root under `build/ports-static-host-root`, proven
   by `make package-static-host-repo-install-test`.
 - Host-side hosted URL verification for a deployed static root.
 - Target-side HTTP repository URLs with DNS hostnames, proven by
   `make package-static-host-dns-repo-install-test`.
+- Target-side `pkg remove NAME`, which deactivates the package at next boot,
+  proven by `make package-remove-test`.
 
 Not supported now:
 
-- Target-side remove/upgrade transactions.
+- Target-side upgrade, rollback, and history transactions.
 - Public hosted package repositories and channel policy.
 - Version-constraint solving beyond the current name-based fixture dependency
   path.
@@ -430,7 +435,7 @@ Use this checklist before porting a program.
 | Is source code available? | Rebuild for SwiftOS | Binary-only software is not compatible |
 | Can it link statically? | Continue | Remove dynamic-loader dependency first |
 | Can it use the SwiftOS syscall surface or newlib shims? | Continue | Add or redesign the missing ABI path |
-| Does it need persistent writable root? | Redesign state storage | Use base image plus `/tmp` |
+| Does it need persistent writable root? | Redesign state storage | Use base image plus `/tmp`, with durable state under `/data` |
 | Does it need networking? | Run with `capNet` and virtio-net | It can run in non-network sessions |
 | Does it need `fork` heavily? | Audit carefully | Prefer `spawn` or native process design |
 | Does it assume Linux `/proc` or `/sys`? | Port or remove those assumptions | Continue |
@@ -500,22 +505,28 @@ Yes, with a virtio-net boot profile and `capNet`. Current examples are
 
 ### Can I run userland drivers?
 
-Not real hardware drivers yet. C5a-C5f prove the supervisor, endpoint IPC,
-opaque device handle, discovered virtio-input manifest shape, surfaced
-virtio-mmio metadata, withheld hardware-authority envelope, and metadata-only
-grant rights with `/bin/drvsvcdemo` and `/bin/drvinputd`, but real MMIO, IRQ,
-DMA, and virtio-input queue ownership are still roadmap work.
+Partly. C5h grants a supervised userland driver real MMIO authority through
+`device_mmap`, and `/bin/inputd` (C5i/C5j) owns the virtio-input queue and feeds
+keystrokes into the tty; it is a default boot service. NS2 runs a userland
+virtio-net driver on a secondary NIC. IRQ endpoints and DMA windows are not
+granted yet, and the main NIC, block devices, and TCP/IP stack stay in the
+kernel. Proofs: `make c5-mmio-grant-test`, `make c5-userland-driver-test`,
+`make c5-tty-inject-test`, `make ns2-net-driver-test`.
 
 ### Can I use TLS for production trust decisions?
 
-Not yet. `tlsget` proves the TLS runtime path, but certificate verification is
-not complete.
+For outbound clients, yes: `tlsget`, `/bin/acme`, and `swupdate` verify the
+certificate chain, `CertificateVerify`, and the host name against the system
+trust store `/etc/ssl/cert.pem` by default; `--insecure` is for development
+only. See `./tests/tls_truststore_test.sh` and `./tests/tls_verify_test.sh`.
 
 ### Can I run Node.js or the JVM?
 
-Not today. They are long-horizon goals. Keep ports from depending on choices
-that would block those runtimes later, but do not document them as current
-features.
+Node.js, yes, as an opt-in: `make base-image INCLUDE_NODE=1` stages Node 24.16
+(V8 lite mode, no JIT) as `/bin/node`, and `make node-test`,
+`make node-http-test`, `make npm-test`, and `make npm-install-test` prove it in
+QEMU. It is not a `.swpkg` package yet. The JVM is a long-horizon goal; keep
+ports from depending on choices that would block it later.
 
 ### Can I use Docker containers?
 

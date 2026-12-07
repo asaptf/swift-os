@@ -2,10 +2,10 @@
 
 This guide is for people who boot, test, validate, or operate a SwiftOS image. It
 describes the current checked-in system: QEMU `virt` on AArch64, serial console
-first, immutable base image, RAM scratch space, capability-scoped user sessions,
-native Swift tools, networking workflows, package payload overlays, A/B update
-stores, and AI inference, plus the C5a-C5f restartable
-driver-service/device-authority smoke.
+first, immutable base image, RAM scratch space plus a persistent `/data` tier,
+capability-scoped user sessions, native Swift tools, networking workflows,
+package payload overlays, A/B update stores, and AI inference, plus the C5
+restartable driver services (including the userland virtio-input driver).
 
 Use this guide with:
 
@@ -51,18 +51,19 @@ SwiftOS is intentionally small and static.
 | Console | Serial console through QEMU `-nographic`; framebuffer smoke exists |
 | Boot paths | Direct `-kernel` fallback and UEFI disk image through AAVMF |
 | Root filesystem | Read-only packed `SWOSBASE` image served from virtio-blk |
-| Writable storage | `/tmp` tmpfs for guest scratch; the dedicated SWOSBOOT update store persists only A/B boot state and staged signed image slots |
+| Writable storage | `/tmp` tmpfs for guest scratch; the persistent `/data` tier (datafs, `build/data.img` under `make run`) for state that must survive reboot; the dedicated SWOSBOOT update store for A/B boot state and staged signed image slots |
 | User sessions | `/bin/console-login` authenticates principals from `/etc/swos/passwd` |
 | Program model | Static binaries; native Embedded Swift userland is the direction |
 | Networking | virtio-net plus capability-gated socket syscalls |
-| Packages | Host-built `.swpkg`, read-only payload overlays, package-store boot activation, and local `pkg install FILE` |
+| Packages | Host-built `.swpkg`, read-only payload overlays, package-store boot activation, local `pkg install FILE`, signed repository `pkg install NAME`, and next-boot `pkg remove NAME` |
 | A/B updates | Checked SWOSBOOT base-image slots plus UEFI ESP kernel slots; see [Update And Rollback Guide](UPDATE_GUIDE.md) |
-| SMP status | Single-core is still the default profile; SMP tests cover CPU bring-up, per-CPU telemetry, restricted EL0 fanout, shared-address-space threads, and gated S5f run-any placement |
-| Driver-service status | C5a-C5f supervisor, opaque device handle, virtio-input discovery metadata, withheld-authority smoke, and metadata-only rights guard exist; real MMIO/IRQ/DMA handoff remains roadmap work |
+| SMP status | `make run` boots one CPU; with `-smp N` the kernel starts the secondaries and places EL0 work on any CPU by default (S5g). SMP tests cover CPU bring-up, per-CPU telemetry, EL0 fanout, shared-address-space threads, and run-any placement |
+| Driver-service status | C5 supervisor and device handles, plus real MMIO grants to a supervised userland driver: the virtio-input driver runs in userland as `/bin/inputd` (C5h–C5j). IRQ and DMA handoff remain roadmap work |
 
 The most important operational consequence is that a running guest has no
-persistent writable root. Rebuild the base image or attach a package payload to
-change installed software. Use `/tmp` only for runtime scratch.
+persistent writable root. Rebuild the base image, attach a package payload, or
+apply a signed update to change installed software. Use `/tmp` for runtime
+scratch and `/data` for application state that must survive reboot.
 
 ## Choose An Operational Workflow
 
@@ -87,6 +88,7 @@ run.
 | --- | --- | --- |
 | `build/kernel.elf` | `make build` | Direct QEMU `-kernel` boot |
 | `build/base.img` | `make base-image` | Immutable base filesystem |
+| `build/data.img` | `make run` (created blank if missing) | Persistent writable `/data` tier |
 | `build/virt.dtb` | `make build/virt.dtb` or `make test` prerequisites | Device tree loaded for direct QEMU boot |
 | `build/swift-os.img` | `make disk` | UEFI/GPT boot disk with ESP kernel slots and signed kernel manifests |
 | `build/BOOTAA64.EFI` | `make uefi` | AArch64 UEFI loader |
@@ -268,8 +270,9 @@ pkg install pkghello
 /usr/bin/pkghello
 ```
 
-Version-constraint solving, remove, upgrade, rollback, and public hosted
-channels are not implemented yet. Repository installs stream package payloads
+`pkg remove NAME` deactivates a package for the next boot
+(`make package-remove-test`). Version-constraint solving, upgrade, rollback, and
+public hosted channels are not implemented yet. Repository installs stream package payloads
 directly into the package store.
 
 ## Update Store Operations
@@ -359,7 +362,8 @@ cat /etc/motd
 cat /www/index.html
 ```
 
-Use `/tmp` for writable runtime state:
+Use `/tmp` for writable runtime scratch (use `/data` for state that must
+survive reboot):
 
 ```sh
 mkdir /tmp/runbook
@@ -371,7 +375,7 @@ rmdir /tmp/runbook
 
 Operational rules:
 
-1. A reboot clears `/tmp`.
+1. A reboot clears `/tmp`; `/data` persists.
 2. A base-image change requires rebuilding `build/base.img`.
 3. A package change requires building and attaching a package payload image.
 4. A/B update state lives on a dedicated store or ESP, not in the root
@@ -613,8 +617,9 @@ Useful markers:
 | `swos-kconfirm: booted kernel slot confirmed healthy` | Booted ESP kernel slot was marked healthy in loader-managed `kernel-state` |
 | `llm: done` | Inference command completed and returned to userland |
 
-The kernel has a structured in-memory log ring and sink indirection groundwork;
-userland log export remains gated by future capability work. See
+The kernel has a structured in-memory log ring. `/bin/logtail` reads it through
+`SYS_LOG_READ`, which requires `capLogExport`; seeded accounts do not hold that
+capability by default. See
 [OBSERVABILITY_GUIDE.md](OBSERVABILITY_GUIDE.md) for practical signal reading
 and [LOGGING.md](LOGGING.md) for the logging reference.
 
@@ -637,12 +642,15 @@ Run the narrowest test that proves the path you touched:
 | S5 run-any EL0 placement | `make s5-run-any-placement-test` |
 | Aggregate S5 runtime readiness | `make s5-test` |
 | C5a-C5f driver-service/device-authority smoke (`-smp 4`) | `make c5-device-authority-test` |
+| C5h-C5j MMIO grant and userland virtio-input driver | `make c5-mmio-grant-test`, `make c5-userland-driver-test`, `make c5-tty-inject-test` |
 | Aggregate C5 driver-service readiness | `make c5-test` |
 | VFS from disk | `./tests/vfs_disk_test.sh` |
 | Package overlay | `make package-overlay-test` |
 | Package store activation | `make package-store-test` |
 | Local package install | `make package-local-install-test` |
 | Signed repository install | `make package-repo-install-test` |
+| Package remove | `make package-remove-test` |
+| Persistent `/data` tier | `./tests/data_persist_test.sh` |
 | Base-image A/B update store | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh` |
 | Base-image rollback/durability | `./tests/ab_rollback_test.sh`, `./tests/ab_flush_test.sh` |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, `./tests/uefi_krollback_test.sh` |
@@ -664,8 +672,8 @@ claiming a product failure; if it repeats, keep the serial log.
 
 ## Shutdown And Reset
 
-There is no persistent writable guest state to flush. Exit the shell to return
-to login:
+`/data` writes are durable once the application calls `fsync` (or `sync`);
+there is no other writable state to flush. Exit the shell to return to login:
 
 ```sh
 exit
@@ -678,23 +686,23 @@ Ctrl-A then X when using `-nographic`.
 
 Current limits that matter during operation:
 
-- No persistent writable filesystem.
-- No remove, upgrade, rollback, public hosted package channel, version-constraint
-  solver yet.
-  Local `pkg install FILE` and signed `pkg repo set`/`pkg update [URL]`/
-  `pkg install NAME` exist for `.swpkg` fixtures, including name-based
-  dependency resolution and streamed repository package installs into the
-  package store.
+- No persistent writable root; only the `/data` tier persists.
+- No package upgrade, rollback, public hosted package channel, or
+  version-constraint solver yet.
+  Local `pkg install FILE`, signed `pkg repo set`/`pkg update [URL]`/
+  `pkg install NAME`, and next-boot `pkg remove NAME` exist for `.swpkg`
+  fixtures, including name-based dependency resolution and streamed repository
+  package installs into the package store.
 - No dynamic linker or Linux ABI.
 - No graphical desktop shell.
-- No production password policy or password rotation workflow.
-- No general service manager; most services are started manually from the
-  shell. `/bin/swos-init` can start a small boot allowlist such as `sshd`, and
-  has opt-in SSHD restart tokens. C5 proves a focused driver-service
-  restart/device-grant/metadata path, not a general daemon manager.
-- SMP hardening can boot and test multiple scheduler CPUs, including the S5f
-  run-any placement gate, but production load balancing and CPU policy remain
-  active hardening work.
+- No production password policy. `/bin/passwd` changes the caller's password
+  through a persistent overlay on `/data` (`./tests/passwd_persist_test.sh`).
+- No general service manager with dependency ordering or health checks.
+  `/bin/swos-init` starts an allowlist from `/etc/swos/services` (default:
+  `inputd`, `sshd`, `crond`) and restarts `*-supervised` tokens on a rate-based
+  policy; see [SERVICE_GUIDE.md](SERVICE_GUIDE.md).
+- SMP boots and schedules EL0 work on every online CPU by default, but
+  production load balancing and CPU policy remain active hardening work.
 - IPv6 support exists in the stack and smoke tests, but QEMU IPv6 hostfwd
   (binding `[::1]`) may be unavailable on some hosts; echo tests probe that
   capability and fall back to link-local/NDP smoke when needed.

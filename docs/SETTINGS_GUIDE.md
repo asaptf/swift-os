@@ -24,7 +24,7 @@ See [FAQ.md](FAQ.md#why-is-the-base-filesystem-read-only),
 
 ## The Three Tiers Decide Where A Setting Lives
 
-Every writable thing on SwiftOS lands in exactly one tier. Pick the tier by
+Every writable thing on SwiftOS lands in one of these tiers. Pick the tier by
 asking two questions: *is it system policy or application state?* and *must it
 survive reboot?*
 
@@ -33,6 +33,12 @@ survive reboot?*
 | Signed base image | `/` (incl. `/etc`, `/bin`) | No | Yes (immutable) | System configuration, identity policy, service manifests |
 | datafs | `/data` | Yes (with `fsync` durability) | Yes | Persistent application state: databases, site content, user data |
 | tmpfs | `/tmp` | Yes (`capTmpWrite`) | No | Scratch, logs, transient service state |
+| Extra datafs volumes | `/mnt/<name>` | Yes, after a runtime `mount` (`CAP_CONSOLE`) | Yes | Additional persistent volumes |
+
+Two pieces of base-image policy have a runtime override on `/data`: password
+changes made with `/bin/passwd` (an overlay in `/data/swos/` that
+`console-login` merges over `/etc/swos/passwd`), and `/data/crond/crontab`,
+which `crond` reads in addition to `/etc/crontab`.
 
 ## Choose How To Change A Setting
 
@@ -40,6 +46,8 @@ survive reboot?*
 | --- | --- | --- | --- |
 | Boot services, accounts, hostname, MOTD, SSH trust, static IPv6, baked service config | Base image (`/etc`) | Edit `base/`, `make base-image`, ship via A/B slot | Yes |
 | Application database, hosted site content, persistent app config | datafs (`/data`) | Write the file/DB directly, then `fsync` | No |
+| Your own password | datafs overlay (`/data/swos/`) | Run `/bin/passwd` | No |
+| Extra scheduled jobs | datafs (`/data/crond/crontab`) | Edit the file | No |
 | Temporary files, run-once scratch | tmpfs (`/tmp`) | Write directly | No (lost on reboot) |
 
 ## System Configuration — The Base Image (`/etc`)
@@ -68,11 +76,12 @@ to the previous slot if confirmation fails. See
 | Setting | Source file | Notes |
 | --- | --- | --- |
 | Boot services started by `swos-init` | `base/etc/swos/services` | Token allowlist (e.g. `sshd`, `sshd6`); also settable at build via `SWOS_SERVICES_FILE` |
-| Accounts and capability masks | `base/etc/swos/passwd` | The real identity store (`name:principal:session:caps:salt$sha256:shell`); `base/etc/passwd`/`group` are compatibility views only, not security authority |
+| Accounts and capability masks | `base/etc/swos/passwd` | The real identity store (`name:principal:session:caps:salt$sha256:shell`); `base/etc/passwd`/`group` are compatibility views only, not security authority. Passwords changed with `/bin/passwd` are stored as PBKDF2-HMAC-SHA256 hashes in the `/data` overlay and take precedence at login |
 | sudo authorization | `base/etc/swos/sudoers` | — |
 | Hostname / MOTD | `base/etc/hostname`, `base/etc/motd` | Static |
-| SSH host key / authorized keys / KEX seed | `base/etc/ssh/...` | Build vars `SSHD_HOST_SEED_FILE`, `SSHD_AUTHORIZED_KEYS_FILE`, `SSHD_KEX_SEED_FILE`; checked-in seeds are test material — replace for deploy |
-| Static IPv6 | `base/etc/swos/net-ipv6` | Build var `NET_IPV6_CONFIG_FILE`; `address=<ipv6>/64` and `gateway=<link-local-ipv6>` lines |
+| SSH host key / authorized keys | `base/etc/ssh/ssh_host_ed25519_seed`, `base/etc/ssh/authorized_keys` | Build vars `SSHD_HOST_SEED_FILE`, `SSHD_AUTHORIZED_KEYS_FILE`; checked-in seeds are test material — replace for deploy |
+| SSH KEX seed | none checked in | Build var `SSHD_KEX_SEED_FILE`, staged as `/etc/ssh/ssh_kex_seed` |
+| Static IPv6 | none checked in | Build var `NET_IPV6_CONFIG_FILE`, staged as `/etc/swos/net-ipv6`; `address=<ipv6>/64` and `gateway=<link-local-ipv6>` lines |
 | Baked nginx config | `base/usr/etc/nginx/...` | Versioned with the image |
 
 The build variables above let you inject deploy-specific material without
@@ -82,9 +91,11 @@ tables in [CONFIGURATION_REFERENCE.md](CONFIGURATION_REFERENCE.md).
 ## Persistent State — `/data` (datafs)
 
 Settings and state that must survive reboot but are *not* system policy go on the
-persistent `/data` tier. This is a writable virtio-blk disk (sector-0 magic
-`SWDATAFS`) carrying a small inode-table + block-bitmap filesystem. It is
-mounted at `/data` after the base image is verified.
+persistent `/data` tier. This is a writable volume (sector-0 magic `SWDATAFS`)
+carrying a small inode-table + block-bitmap filesystem: a dedicated virtio-blk
+disk in the QEMU profiles, or GPT partition 3 of the system disk (virtio-scsi
+on the Hetzner profile, see [SYSTEM_DISK.md](SYSTEM_DISK.md)). It is mounted at
+`/data` after the base image is verified.
 
 This is where the SQLite database backing the hosted site lives, where
 `/data/www/current` holds the active site content, and where any persistent
@@ -151,6 +162,7 @@ sync
 | --- | --- |
 | Boot service list | `make base-image`, the matching `sshd*` supervision test |
 | Account / capability mask | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
+| Password change with `/bin/passwd` | `./tests/passwd_persist_test.sh` |
 | Any base file content | `make base-image`, `./tests/vfs_disk_test.sh` |
 | `/data` persistent state | `./tests/data_persist_test.sh`, `./tests/datafs_test.sh`, `./tests/datafs_fsync_test.sh` |
 | Hosted site content on `/data` | `./tests/nginx_data_test.sh`, `./tests/datafs_sqlite_test.sh` |

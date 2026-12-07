@@ -100,12 +100,18 @@ configuration, see [ADMINISTRATION_GUIDE.md](ADMINISTRATION_GUIDE.md).
 
 ## Filesystem
 
-SwiftOS has a two-tier filesystem:
+SwiftOS has a three-tier filesystem:
 
 | Tier | Path examples | Writable | Lifetime |
 | --- | --- | --- | --- |
 | Packed base image | `/bin`, `/etc`, `/www`, `/hello.txt` | No | Immutable across boot |
 | tmpfs scratch | `/tmp` | Yes, with `capTmpWrite` | Lost on reboot |
+| Persistent data (datafs) | `/data` | Yes, with `capTmpWrite` | Survives reboot |
+
+`make run` attaches `build/data.img` (16 MiB, created on first use and kept
+between runs) as the `/data` disk. Writes there are durable after `fsync`,
+`fdatasync`, or `sync`; individual files are limited to about 4 MiB. Without a
+data disk the system still boots and `/data` is simply absent.
 
 Read base files:
 
@@ -168,12 +174,13 @@ The base image stages native Swift programs, C diagnostic programs, and busybox.
 service smoke is available as `/bin/drvsvcdemo`; it starts and restarts the
 driver-service worker `/bin/drvinputd` over endpoint IPC, then transfers an
 opaque input-device handle to prove device ownership can move to a restartable
-service. In the focused C5 gate that handle is discovered as `virtio-input.0`
-when QEMU exposes a keyboard device, the C5d metadata gate confirms its
-virtio-mmio base and length are visible as discovery metadata only, and C5e/C5f
-prove that current grants still carry no real MMIO, IRQ, DMA, or queue
-authority. Headless boots use the `pseudo-input.0` fallback so the same
-lifecycle remains testable.
+service. In the focused C5 gate that handle is the
+metadata-only `virtio-input-meta.0` when QEMU exposes a keyboard device, and
+C5e/C5f prove that this demo grant carries no MMIO, IRQ, DMA, or queue
+authority. The real keyboard driver is `/bin/inputd` (C5h–C5j): it receives a
+mappable MMIO grant for `virtio-input.0`, runs the virtqueue in userland, and
+injects keystrokes into the tty. IRQ and DMA grants do not exist yet. Headless
+boots use the `pseudo-input.0` fallback so the same lifecycle remains testable.
 
 Common native Swift tools:
 
@@ -186,19 +193,29 @@ Common native Swift tools:
 | `ps` | Process list |
 | `top` | Process and memory statistics |
 | `id` | Principal, session, and capability mask |
-| `mkdir`, `rmdir`, `rm`, `mv` | tmpfs file operations |
-| `chmod`, `chown` | tmpfs metadata updates |
+| `mkdir`, `rmdir`, `rm`, `mv` | File operations on `/tmp` and `/data` |
+| `chmod`, `chown` | Metadata updates on writable files |
 | `head`, `wc`, `touch`, `date` | Core utility coverage |
 | `calc` | Interactive expression REPL over Swift heap and ARC |
 | `kv` | In-memory key-value REPL |
 | `llm`, `llmd` | Native Swift TinyStories inference client and HTTP serving daemon |
 | `logtail` | Capability-gated local kernel log ring records and stats |
-| `udpecho`, `tcpecho`, `tcpget`, `tlsget`, `nslookup`, `httpd` | Network tools |
+| `udpecho`, `tcpecho`, `tcpget`, `tlsget`, `nslookup`, `httpd`, `netinfo` | Network tools |
+| `ssh`, `sshd` | Minimal SSH client and the SSH server (exec, interactive PTY shell, SFTP) |
+| `passwd`, `sudo` | Change your own password; run a command with elevated authority |
+| `pkg` | Install, list, inspect, and remove packages |
+| `crond` | Scheduled jobs from `/etc/crontab` and `/data/crond/crontab` |
+| `uptime`, `reboot`, `shutdown` | Uptime and power control |
+| `swupdate` | Signed site and OS updates (`swupdate site`, `swupdate os`, `swupdate confirm`) |
+| `acme` | Native ACME client for TLS certificates |
+| `sqlite3` | SQLite shell |
 | `swos-update`, `swos-activate`, `swos-confirm` | Checked base-image A/B update-store commands |
-| `swos-kstage`, `swos-kactivate`, `swos-kconfirm` | Checked UEFI ESP kernel-slot commands |
+| `swos-kstage`, `swos-kactivate`, `swos-kconfirm`, `swos-kinstall` | Checked UEFI ESP kernel-slot commands |
+| `swos-stagebase` | Streamed base-image staging into the inactive slot |
 | `threadsdemo`, `mmapdemo` | Runtime and VM smoke programs |
 
-Busybox is staged as `/bin/busybox` and is used for the login shell. It is a
+Busybox is staged as `/bin/busybox` and as `/bin/sh`, the login shell.
+`/sbin/nginx` is also in the base image. It is a
 legacy bring-up and compatibility tool, not the long-term application model.
 
 For exact syntax, examples, capability notes, and acceptance-test coverage for
@@ -376,9 +393,12 @@ Resolve through an explicit server and port:
 
 ### TLS Runtime Smoke
 
-`/bin/tlsget` contains the current userland TLS client groundwork. Certificate
-verification is deliberately incomplete in the current branch; use it as a TLS
-runtime smoke path, not as a production trust decision.
+`/bin/tlsget` is a minimal HTTPS (TLS 1.3) client. Certificate verification is
+on by default: the server chain is checked against the system trust store
+`/etc/ssl/cert.pem`, the CertificateVerify signature is checked, and the host
+name must match the leaf certificate. `--cafile <pem>` overrides the trust
+store; `--insecure` (or `-k`) skips verification for development servers with
+self-signed certificates.
 
 ## Runtime Smoke Programs
 
@@ -448,7 +468,7 @@ current `capConsole` path. The focused acceptance gates are in
 ## Security Notes
 
 - The base filesystem is immutable.
-- Writable state is intentionally tmpfs-only in the current design.
+- Writable state lives in `/tmp` (lost on reboot) and `/data` (persistent).
 - A process cannot gain authority from a handle it was not given.
 - `spawn_handles` can explicitly pass selected handles to a child with attenuated
   rights.
@@ -470,25 +490,31 @@ These are current implementation boundaries, not necessarily design goals:
 
 - No Linux syscall ABI.
 - Static userland only; no dynamic loader.
-- No persistent writable filesystem.
+- Persistent storage is the `/data` datafs disk only: no journaling, files up
+  to about 4 MiB, and crash safety relies on `fsync` plus the application's own
+  journaling.
 - Package install exists for local `.swpkg` files and signed static HTTP
   repository fixtures, including name-based dependency resolution. The checked
-  ports seed publishes Lua, zlib, bzip2, zstd, xz, libarchive,
-  ca-certificates, pcre2, tzdata, nginx, and sqlite into one signed local
-  repository, installs all twelve by package name, and runs Lua, `minigzip`,
-  bzip2, zstd, xz, `bsdtar`, the CA bundle marker, `pcre2grep`, zoneinfo,
-  nginx, and SQLite smoke commands in QEMU. The static-host workflow publishes that
+  ports seed publishes all fourteen packaged ports (Lua, zlib, bzip2, zstd,
+  xz, libarchive, ca-certificates, pcre2, tzdata, nginx, sqlite, openssl, curl,
+  and rsync) into one signed local repository; the seed test installs thirteen
+  of them by package name (all but rsync, which has its own `make rsync-test`)
+  and runs `minigzip`, bzip2, zstd, xz, `bsdtar`, the CA bundle marker,
+  `pcre2grep`, zoneinfo, nginx, SQLite, OpenSSL, and curl smoke commands in
+  QEMU. The static-host workflow publishes that
   seed into a deployable web root and proves the same install path from the
   hosted layout.
   The hosted-URL smoke proves that `/bin/pkg` can install from a DNS-resolved
-  HTTP repository hostname. Remove, upgrade, rollback, public production
+  HTTP repository hostname. `pkg list`, `pkg files NAME`, and `pkg remove NAME`
+  (effective after the next boot) work. Upgrade, rollback, public production
   channels, and version-constraint solving are not implemented yet. Repository
   package installs stream payload bytes into the package store instead of
   caching full `.swpkg` blobs in `/tmp`.
 - No graphical desktop shell.
 - Userland networking is currently exposed through kernel socket syscalls; the
   roadmap moves more services out of the kernel.
-- TLS certificate verification is not production-grade yet.
+- `/bin/pkg` repositories are plain HTTP (catalogs are signed); HTTPS is
+  available to `tlsget`, `swupdate`, and `acme`.
 - `guest` carries only the spawn-model authority bit and cannot read the
   filesystem, by design.
 
@@ -500,5 +526,7 @@ Exit the current shell:
 exit
 ```
 
-QEMU returns to the login prompt after the session ends. To stop the VM from the
-host terminal, use Ctrl-A X in QEMU `-nographic`, or terminate the QEMU process.
+QEMU returns to the login prompt after the session ends. `/bin/reboot` and
+`/bin/shutdown` restart or power off the guest from a privileged session. To
+stop the VM from the host terminal, use Ctrl-A X in QEMU `-nographic`, or
+terminate the QEMU process.

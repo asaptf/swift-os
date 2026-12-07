@@ -7,8 +7,10 @@ verification evidence.
 
 SwiftOS administration is image-centered today. Most durable changes are made on
 the host, repacked into the immutable base image, and verified by booting the
-guest. The running guest can use `/tmp` for scratch state, but it cannot persist
-system configuration changes across reboot.
+guest. The running guest can use `/tmp` for scratch state and the persistent
+`/data` disk for state that must survive reboot: changed passwords, the user
+crontab, the nginx web root, TLS certificates, and runtime volume mounts live
+there. System configuration in `/etc` stays in the immutable base image.
 
 Use this guide with:
 
@@ -25,17 +27,19 @@ Use this guide with:
 
 | Area | Current administrative path |
 | --- | --- |
-| Accounts | Edit `base/etc/swos/passwd`, rebuild `build/base.img`, boot, verify login |
+| Accounts | Edit `base/etc/swos/passwd`, rebuild `build/base.img`, boot, verify login; users change their own password on the guest with `/bin/passwd` |
 | Compatibility names | Edit `base/etc/passwd` and `base/etc/group` when tools need names |
 | Installed programs | Stage into the base image or attach package payload images |
 | System configuration | Store defaults in the immutable base image |
-| Runtime state | Use `/tmp`; it is RAM-backed and cleared on reboot |
-| Services | Launch manually from the serial shell under the chosen principal |
+| Runtime state | `/tmp` is RAM-backed and cleared on reboot; `/data` is persistent |
+| Services | Boot services are listed in `/etc/swos/services` and started by `swos-init`; ad-hoc services are launched from the shell |
 | Logs and evidence | Capture QEMU serial output and run observability commands |
 | Updates | Promote host-built artifacts, or use the checked A/B store and ESP slot commands for validation paths |
 
-The current product profile is serial-first. There is no SSH server, web admin
-console, target-side user database editor, or service supervisor yet.
+The current product profile is serial-first, with remote access through
+`/bin/sshd` (command exec, an interactive PTY shell, and SFTP), which starts at
+boot from `/etc/swos/services`. There is no web admin console and no
+target-side editor for other users' accounts.
 
 ## Choose An Administrative Workflow
 
@@ -44,7 +48,8 @@ host-side inputs until a future target-side administration surface lands.
 
 | Task | Source of truth | Rebuild or launch path | Minimum evidence |
 | --- | --- | --- | --- |
-| Add an account or change a password | `base/etc/swos/passwd` | `make base-image` | `./tests/console_login_test.sh` and manual `id` after login |
+| Add an account or change its default password | `base/etc/swos/passwd` | `make base-image` | `./tests/console_login_test.sh` and manual `id` after login |
+| Change your own password on a running guest | `/data/swos/passwd.{0,1}` overlay | `/bin/passwd` | `./tests/passwd_persist_test.sh` |
 | Change displayed user or group names | `base/etc/passwd`, `base/etc/group` | `make base-image` | `./tests/ls_l_test.sh` or a command that prints the expected name |
 | Change the login message or static web content | `base/etc/motd`, `base/www/` | `make base-image` | `./tests/boot_test.sh`; use `./tests/httpd_test.sh` for `/www` |
 | Add a first-party command to the image | `userland/`, Makefile rules, base staging rules | `make build base-image` | Command-specific test plus `./tests/boot_test.sh` |
@@ -157,7 +162,15 @@ That is expected for restricted accounts without `capFsRead`.
 
 ## Add Or Change An Account
 
-Account changes are host-side image changes.
+Adding an account or changing its default password is a host-side image
+change. A user can change their own password on a running guest with
+`/bin/passwd`, which writes a crash-safe overlay to `/data/swos/` (two
+checksummed banks plus a monotonic anchor) using PBKDF2-HMAC-SHA256.
+`console-login` merges that overlay over the base file, so once a user has
+changed their password on a provisioned `/data` disk, editing
+`base/etc/swos/passwd` no longer changes their password. The base file uses
+the legacy `salt$sha256(salt + password)` format shown below; login accepts
+both formats.
 
 1. Choose a login name, principal id, session id, capability mask, salt, and
    shell.
@@ -222,8 +235,9 @@ Use a QEMU network profile before testing networking.
 
 ## Disable Or Restrict An Account
 
-Because the identity store is immutable at runtime, disabling an account means
-editing `base/etc/swos/passwd` and repacking the image.
+Because the base identity store is immutable at runtime, disabling an account
+means editing `base/etc/swos/passwd` and repacking the image. The `/data`
+overlay only holds password changes; it cannot add or remove accounts.
 
 Options:
 
@@ -267,6 +281,11 @@ Durable system files live in the base image:
 | `base/etc/passwd` | `/etc/passwd` | Compatibility user names |
 | `base/etc/group` | `/etc/group` | Compatibility group names |
 | `base/etc/motd` | `/etc/motd` | Login/message fixture |
+| `base/etc/swos/services` | `/etc/swos/services` | Boot services started by `swos-init` |
+| `base/etc/swos/sudoers` | `/etc/swos/sudoers` | `/bin/sudo` policy |
+| `base/etc/crontab` | `/etc/crontab` | System cron table (`/data/crond/crontab` is merged over it) |
+| `base/etc/ssh/` | `/etc/ssh/` | sshd host key seed, `authorized_keys`, `known_hosts` |
+| `base/usr/etc/nginx/` | `/usr/etc/nginx/` | nginx configurations |
 | `base/www/` | `/www/` | Static HTTP content |
 | `models/` through build rules | `/models/` | AI model bundles |
 
@@ -344,14 +363,26 @@ can run `pkg repo set URL`, `pkg update [URL]`, `pkg search`,
 `pkg info`, and `pkg install NAME` against the static HTTP fixture while
 rejecting expired or incompatible catalogs, invalid dependency entries, and
 package hash mismatches. Name-based dependency resolution and streamed
-repository package installs into the package store are implemented;
-version-constraint solving, remove, upgrade, rollback, and public hosted package
-channels remain roadmap work.
+repository package installs into the package store are implemented, as are
+`pkg list`, `pkg files NAME`, and `pkg remove NAME` (the package is deactivated
+at the next boot; `make package-remove-test`). Version-constraint solving,
+upgrade, rollback, and public hosted package channels remain roadmap work.
 
 ## Administer Services
 
-Services currently run in the foreground from the serial shell. They inherit the
-current login principal and capability mask.
+Boot services are started by `swos-init` from `/etc/swos/services`, one
+allowlisted token per line. The default list starts `inputd` (the userland
+keyboard driver), `sshd`, and `crond` once. A `-supervised` token
+(`sshd-supervised`, `nginx-supervised`, `crond-supervised`,
+`llmd-supervised`) is restarted when it exits: a service that dies within
+2 seconds of starting counts as a startup failure and is given up on after 5
+consecutive failures, while a service that ran longer is restarted at once. The
+production profile (`BASE_PROFILE=prod`) uses supervised tokens and runs
+headless, with no console login. Boot services inherit the boot principal and
+capabilities.
+
+Services you start by hand from the serial shell run in the foreground and
+inherit the current login principal and capability mask.
 
 Common service commands:
 
@@ -367,8 +398,8 @@ service-specific account with `capNet`.
 
 Important current limits:
 
-- There is no service supervisor yet.
-- A service stops when its foreground process exits.
+- Only boot services listed with a `-supervised` token are restarted.
+- A service started by hand stops when its foreground process exits.
 - `/bin/httpd` and `/bin/llmd` both bind guest TCP 8080; run one at a time.
 - Service logs are primarily serial output and in-guest command output.
 
@@ -379,6 +410,8 @@ Verification examples:
 ./tests/tcp_echo_test.sh
 ./tests/udp_echo_test.sh
 ./tests/llm_serve_test.sh
+./tests/sshd_supervision_test.sh
+./tests/init_restart_rate_test.sh
 ```
 
 ## Process And Resource Administration
@@ -398,7 +431,8 @@ Current limits:
 
 - No persistent process accounting database.
 - No per-cell administrative control surface yet.
-- No production daemon restart policy yet.
+- The restart policy is per service and rate-based; there is no dependency
+  ordering between services.
 
 ## Network Administration
 
@@ -408,7 +442,7 @@ Operational checks:
 
 ```sh
 /bin/nslookup example.com
-/bin/tcpget 10.0.2.2 8080 /
+/bin/tcpget 10.0.2.2 5555
 /bin/tcpecho
 /bin/udpecho
 ```
@@ -421,13 +455,16 @@ Current limits:
 - No target-side network configuration command.
 - No persistent network profile store.
 - No firewall or routing administration surface.
-- TLS client trust validation is still a smoke path, not production policy.
+- `tlsget`, `swupdate`, and `acme` verify server certificates against
+  `/etc/ssl/cert.pem` by default; there is no target-side trust-store editor.
 
 ## Administrative Verification Matrix
 
 | Change | Minimum proof |
 | --- | --- |
 | Account, password, or capability mask | `make base-image`, `./tests/console_login_test.sh` |
+| On-guest password change | `./tests/passwd_persist_test.sh` |
+| Boot service list or restart policy | `./tests/sshd_supervision_test.sh`, `./tests/init_restart_rate_test.sh` |
 | Compatibility names | `make base-image`, `./tests/ls_l_test.sh` |
 | Base file content | `make base-image`, `./tests/boot_test.sh` |
 | Command added to base image | Command-specific test plus `./tests/boot_test.sh` |
@@ -457,8 +494,8 @@ When handing an administrative issue to support, include:
 7. The rebuild commands run.
 8. The acceptance test that failed or passed.
 9. The serial log around the failure.
-10. Whether `/tmp`, base image files, package images, or model files were
-    involved.
+10. Whether `/tmp`, `/data`, base image files, package images, or model files
+    were involved.
 
 Redact any non-test passwords, salts, private keys, model keys, or local tokens
 before sharing logs.
@@ -468,14 +505,15 @@ before sharing logs.
 The administration surface is intentionally small while the OS hardens its
 application-hosting profile. Future work includes:
 
-- Stronger password KDF and rotation workflow.
-- Target-side account management.
-- Service manifests and a supervisor.
-- Remote administration through an SSH or equivalent package.
-- Persistent package install, upgrade, rollback, and repository metadata.
+- Administrative reset of another user's password and target-side account
+  creation (self-service `passwd` exists).
+- Service dependencies and richer service manifests beyond the
+  `/etc/swos/services` token list.
+- Package upgrade, rollback, and history.
 - Production update channels and key rotation beyond the checked A/B validation
   paths.
-- Per-cell resource accounting and administrative policy.
+- An operator-facing per-cell administration command (cells, per-cell
+  accounting, and page/handle caps exist at the syscall level).
 
 Until those land, administer SwiftOS by treating signed images as the source of
 truth: edit host-side inputs, rebuild immutable artifacts, stage through the

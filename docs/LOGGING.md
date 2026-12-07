@@ -8,7 +8,7 @@ grow. It is the detailed companion to the operator-focused
 [Observability Guide](OBSERVABILITY_GUIDE.md).
 
 SwiftOS logging is still serial-first. The current system provides human-readable
-UART log lines, a fixed in-memory kernel ring, a panic tail dump, runtime
+UART log lines, a fixed in-memory kernel ring, panic auto-reboot, runtime
 filtering, compact structured payloads, a boot-time serialization sample, and
 local capability-gated userland tail/stats export. It does not yet provide a
 persistent guest log store, `/dev/klog`, remote log shipping, or a production
@@ -31,13 +31,13 @@ Use this guide with:
 | Area | Current behavior | Evidence |
 | --- | --- | --- |
 | Live log sink | UART serial output through the current sink dispatch | `./tests/boot_test.sh` |
-| Log format | `[tick] [level] source: message` plus optional detail in dumps | `./tests/boot_test.sh` |
+| Log format | `[tick] [level] source: message` plus ` detail=N` when the detail is non-zero | `./tests/boot_test.sh` |
 | Ring buffer | Fixed 256-entry in-memory ring of accepted records plus local stats | `kernel/log/log.swift` |
-| Panic handling | `kpanic` records a panic entry and dumps a recent ring tail | panic path and boot assertions |
+| Panic handling | An EL1 fault prints the panic line and registers, then auto-reboots after a 90 s countdown; no ring dump | `./tests/panic_loop_test.sh` |
 | Filtering | Global minimum level plus exact-source overrides | `./tests/boot_test.sh` |
 | Structured detail | Optional `UInt64` detail payload | `detail=...` boot markers |
 | Context | Ring records can carry `pid` and `principal` | `pid=... principal=...` dump/export lines |
-| Export sample | Allocation-free key=value serializer for ring tail | `LOG-EXPORT-BEGIN` block |
+| Export sample | Allocation-free key=value serializer for ring tail | `LOG-EXPORT-BEGIN` block on `selftest=1` boots |
 | Userland export | `SYS_LOG_READ` / `SYS_LOG_STATS` plus `/bin/logtail`, gated by `capLogExport` | `./tests/log_export_test.sh` |
 | Capability hook | `capLogExport` gates ring export and future sink authority | security docs and boot marker |
 
@@ -49,14 +49,22 @@ serializer are current internal foundations, not stable external APIs.
 Start from the question you need the log to answer. Capture host-side files
 because SwiftOS does not persist guest logs across reboot.
 
+The ring-tail dump (`log: recent`) and the `LOG-EXPORT` sample come from the
+bring-up demos, which run only when the device tree carries the `selftest=1`
+bootarg. `./tests/boot_test.sh` bakes that flag into its DTB; a plain
+`make run` or the raw QEMU command below prints
+`boot: selftest skipped (selftest=1 to enable)` and no ring dump. The logger
+foundation markers (`L0 kernel logger active` and the filter and sink lines)
+appear on every boot.
+
 | Question | Capture | Expected markers | Proof |
 | --- | --- | --- | --- |
-| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`, `log: recent` | `./tests/boot_test.sh` |
+| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`; `log: recent` on `selftest=1` boots | `./tests/boot_test.sh` |
 | Did filtering suppress the right records? | Boot test output | `level filtering active`, `source filtering active`, and absence of the forbidden filtered line | `./tests/boot_test.sh` |
 | Did structured detail and context survive into the ring? | Ring-tail dump or export sample | `detail=...`, optional `pid=... principal=...` | `./tests/boot_test.sh` |
 | Did export serialization run? | `LOG-EXPORT-BEGIN` block | `source=log_export msg="tail serialization ready"` | `./tests/boot_test.sh` |
 | Did a service become ready or fail? | Serial log plus host client output | Service-prefixed readiness or first failure marker | Service-specific test |
-| Did a panic include enough context? | `support/panic-context.txt` | First `panic` line plus preceding markers and ring tail | Reproducer command plus panic excerpt |
+| Did a panic include enough context? | `support/panic-context.txt` | First `panic` line, the register dump, and preceding markers | Reproducer command plus panic excerpt |
 | Did a future log-export authority change stay constrained? | Security test output and boot markers | `sink capability hook active`; no seeded production export command | Security guide proof plus `./tests/boot_test.sh` |
 
 ## Capture Logs
@@ -89,7 +97,7 @@ the evidence matters.
 Live kernel log lines use a compact shape:
 
 ```text
-[23] [I] sched: M4.5 sched: scheduler online
+[23] [I] sched: M4.5 sched: scheduler online detail=4
 ```
 
 Fields:
@@ -100,10 +108,10 @@ Fields:
 | `[I]` | Level: `D`, `I`, `W`, `E`, or `P` |
 | `sched` | Stable source tag |
 | message | Static event text |
+| `detail=4` | Numeric detail, printed only when non-zero |
 
 The live UART renderer intentionally keeps context compact. The ring dump and
-export formatter can include extra fields such as `detail=`, `pid=`, and
-`principal=` when available.
+export formatter can also include `pid=` and `principal=` when available.
 
 ## Levels
 
@@ -173,8 +181,8 @@ ring overwrites the oldest entries first. Records currently carry:
 - current process id when available;
 - current principal when available.
 
-`logDumpRecent(n)` renders recent entries to UART. During boot, the smoke path
-prints a compact ring-tail marker:
+`logDumpRecent(n)` renders recent entries to UART. A `selftest=1` boot prints a
+compact ring-tail marker:
 
 ```text
 log: recent
@@ -198,7 +206,7 @@ logFormatRecentTail(maxCount, into:capacity:)
 ```
 
 It writes newline-separated key=value records into a caller-provided buffer
-without allocation and without UART side effects. The boot smoke path prints a
+without allocation and without UART side effects. A `selftest=1` boot prints a
 small sample:
 
 ```text
@@ -211,7 +219,7 @@ LOG-EXPORT-END
 Optional fields appear only when present:
 
 ```text
-tick=23 level=I source=psinfo msg="process snapshot" detail=4 pid=1 principal=1
+tick=23 level=I source=proc msg="psinfo" pid=1 principal=1
 ```
 
 The same record shape is exposed to userland through `SYS_LOG_READ` (77) and
@@ -253,16 +261,24 @@ granted context via `/bin/logtail-probe`.
 
 ## Panic Behavior
 
-`kpanic` records the panic event, prints the fatal line, and dumps recent ring
-context before halting. Panic logging must remain allocation-free and defensive.
+An unexpected EL1 exception prints `panic: unexpected EL1 exception`, then the
+`ESR_EL1`, `ELR_EL1`, `FAR_EL1`, `SCTLR_EL1`, and `CPACR_EL1` registers, and calls
+`panicReboot` (`kernel/power/power.swift`). That logs a panic record, prints
+`panic: rebooting in N s` once a second for 90 seconds, and resets through PSCI
+`SYSTEM_RESET`. A counter kept in RAM across the reset stops the loop: on the
+third consecutive panic reboot it halts with
+`consecutive auto-reboots; halting to break the loop`. Without PSCI or a timebase
+it halts at once. Other fatal checks print one `panic: ...` line and spin.
+
+`kpanic` in `kernel/log/log.swift` would also dump the ring tail, but nothing
+calls it today, so no panic path prints `log: recent`. Panic logging must remain
+allocation-free and defensive.
 
 For support handoff, include:
 
 - the first `panic` line;
-- nearby register lines such as `ESR_EL1`, `ELR_EL1`, `FAR_EL1`, or
-  `SCTLR_EL1`;
+- the register lines that follow it;
 - the preceding boot or service markers;
-- the `log: recent` ring tail if present;
 - the exact commit and QEMU command.
 
 See [Observability Guide](OBSERVABILITY_GUIDE.md#panic-triage) for a complete
@@ -275,7 +291,7 @@ Current kernel-side helpers include:
 ```swift
 klog(.info, "log", "L0 kernel logger active")
 klog(.info, "timer", "tick rate (Hz)", 100)
-klogRing(.info, "psinfo", "process snapshot", detail)
+klogRing(.info, "proc", "psinfo")
 klogSetMinLevel(.warn)
 klogSetSourceMinLevel("vfs", .debug)
 klogClearSourceMinLevels()
@@ -287,8 +303,8 @@ avoid heap allocation and remain safe in early boot and panic-adjacent paths.
 
 ## Current Acceptance Markers
 
-`./tests/boot_test.sh` asserts the current logging foundation through these
-markers:
+`./tests/boot_test.sh` boots with `selftest=1` and asserts the current logging
+foundation through these markers:
 
 ```text
 L0 kernel logger active

@@ -39,7 +39,7 @@ SwiftOS ports are static, source-built, and explicit about their dependencies.
 | C library | newlib port plus project-owned compatibility shims |
 | Preferred new app path | Native Embedded Swift |
 | Durable installed files | Immutable base image or read-only package payload |
-| Runtime writable state | `/tmp`, RAM-backed and cleared on reboot |
+| Runtime writable state | `/tmp` (RAM-backed, cleared on reboot) for scratch; `/data` (datafs, `fsync`-durable) for state that must survive reboot |
 | Networking | Requires virtio-net boot profile and `capNet` |
 
 The porting goal is not to emulate a legacy Unix distribution. Prefer small
@@ -74,7 +74,7 @@ Before editing code, answer these questions.
 | --- | --- | --- |
 | Is source available? | Yes | Binary-only |
 | Can it link statically? | Yes | Requires shared libraries or plugins |
-| Can storage be read-only plus `/tmp`? | Yes | Requires persistent mutable root |
+| Can storage be read-only plus `/tmp` and `/data`? | Yes | Requires persistent mutable root |
 | Can missing OS APIs be removed or shimmed narrowly? | Yes | Requires broad Linux emulation |
 | Does it need networking? | QEMU profile and `capNet` are acceptable | It assumes host networking configuration APIs |
 | Does it need process control? | `spawn`, `execve`, pipes, `poll`, or limited `fork` are enough | Needs full Unix job control or procfs |
@@ -157,7 +157,7 @@ payload.
 | `/proc` or `/sys` | Use SwiftOS process/sysinfo APIs when available, or remove the feature |
 | Persistent `/var` or `/etc` writes | Use `/tmp` for scratch; rebuild base image for defaults |
 | `fork` as a server concurrency primitive | Prefer `poll`, threads/futex where suitable, or a native service design |
-| `epoll`, `kqueue`, netlink | Use current `poll` and socket syscalls or defer feature |
+| `epoll`, `kqueue`, netlink | Use current `poll` and socket syscalls or defer feature; a narrow epoll-over-poll emulation exists only in the Node.js/libuv compat layer (`userland/node-compat/node_compat.c`, `./tests/epoll_test.sh`) |
 | Unix users/groups as security policy | Map to SwiftOS principals and capability masks |
 | Runtime package downloads | Use host-built package payloads or signed repository fixtures today |
 | Shell scripts relying on many external tools | Keep scripts small or port the required tools first |
@@ -175,7 +175,7 @@ SwiftOS has an immutable base image and RAM-backed `/tmp`.
 | Read web/static assets | Stage them under `base/www/` or a package payload |
 | Read model or data blobs | Stage them under `models/` and pack into `/models` |
 | Write runtime scratch | Use `/tmp` |
-| Persist runtime data across reboot | Not a current guest contract |
+| Persist runtime data across reboot | Write it under `/data`; the filesystem does not journal, so rely on `fsync` and the application's own journal, as SQLite does (`./tests/datafs_sqlite_test.sh`) |
 | Install optional software | Use a read-only package payload, package-store image, local `.swpkg`, or signed repository fixture |
 
 Example guest check:
@@ -220,7 +220,7 @@ Use these reference programs:
 Current limits:
 
 - No target-side interface configuration command.
-- No production certificate trust store policy.
+- One system trust store, `/etc/ssl/cert.pem` in the base image; no per-application trust policy.
 - No Linux netlink, iptables, or routing-tool compatibility.
 - `/bin/httpd` and `/bin/llmd` both bind guest TCP 8080; test one at a time.
 
@@ -300,7 +300,7 @@ make package-static-host-dns-repo-install-test
 ```
 
 The checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
-tzdata, nginx, and sqlite recipes are the reference shapes today. Together they
+tzdata, nginx, sqlite, curl, and rsync recipes are the reference shapes today. Together they
 prove static AArch64 builds or data-only staging, signed local repository
 fixtures, guest `pkg install` by package name, Lua runtime checks, `minigzip`,
 bzip2, zstd, and xz compression/decompression smokes, `bsdtar` tar
@@ -308,7 +308,8 @@ create/list smoke, CA and zoneinfo marker reads, a `pcre2grep` regex match,
 nginx version/marker checks, a SQLite in-memory query, and static-host
 publication from `build/ports-static-host-root`. The hosted URL
 smoke also proves the target package manager can use a DNS-resolved HTTP
-repository hostname for the same twelve-package seed.
+repository hostname for the same thirteen-package seed (all published packages
+except rsync, which `make rsync-test` installs on its own).
 
 Before publishing a package recipe, record:
 
@@ -437,11 +438,11 @@ Defer when the program requires:
 
 - Linux kernel modules or device nodes that SwiftOS does not expose.
 - Dynamic libraries or plugin loading as a core feature.
-- Persistent database or writable-root semantics that cannot be redesigned.
+- Writable-root semantics, or a database that cannot keep its files under `/data`.
 - Full pthreads or process-group behavior not covered by current APIs.
 - `/proc`, `/sys`, netlink, cgroups, namespaces, seccomp, or containers.
 - GPU, CUDA, ROCm, or desktop graphics stacks.
-- Production TLS trust policy before the trust-store work lands.
+- Per-application TLS trust policy beyond the system trust store.
 
 Record the blocker in the package catalog or roadmap so the dependency is
 visible and can be scheduled deliberately.

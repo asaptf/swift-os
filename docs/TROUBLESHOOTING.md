@@ -47,14 +47,14 @@ signatures appear, start with the earliest one in the serial log or test output.
 | QEMU prints nothing | Direct boot artifact or QEMU command | `make build base-image build/virt.dtb`, then `make run` | Full QEMU command and serial log |
 | `M7 tty: type a line then Enter` remains on screen | Expected interactive smoke gate | Type one line, press Enter, then Ctrl-C at the next prompt | Serial transcript through `swift-os login:` |
 | Missing `M11c: read-only base mounted from disk` | Base image or virtio-blk attach | `make base-image`, then `./tests/vfs_disk_test.sh` | QEMU drive/device arguments |
-| Login rejected for seeded users | Identity store or stale base image | `make base-image`, then `./tests/console_login_test.sh` | `base/etc/swos/passwd` diff if changed |
-| `permission denied (need capConsole)` | Update command under wrong authority | Log in as `root`, run `id`, then retry the update command | `./tests/cap_enforce_test.sh` if behavior changed |
+| Login rejected for seeded users | Password changed earlier on the reused `/data` disk, identity store edit, or stale base image | See [Known Seeded Credentials](#known-seeded-credentials), then `./tests/console_login_test.sh` | `base/etc/swos/passwd` diff if changed |
+| `permission denied (need capConsole)` | Update command under wrong authority | Log in as `root`, run `id`, then retry the update command | `./tests/reboot_test.sh` if the capConsole gate itself changed |
 | `socket failed` | Missing NIC, missing `capNet`, or unsupported socket path | Boot a networking profile and run `id` | Network QEMU command and service marker |
 | Host `curl` cannot connect | Missing readiness marker, hostfwd mismatch, or host port conflict | Confirm `httpd: listening on 8080` or `llmd: serving on 8080` | Host `curl -v` output |
 | `/usr/bin/pkghello` missing | Package payload or store not attached or installed | `make package-overlay-test` or `make package-store-test` | Package image paths and guest `pkg` transcript |
 | `pkg: catalog updated` missing | Repository fetch, signature, URL, or network issue | `make package-repo-install-test` | Served repository root and `/bin/pkg` output |
 | `llmd: generation ... rejected` without later verified generation | Model bundle manifest or payload mismatch | `make model`, `make base-image`, `./tests/llm_serve_test.sh` | `/models/stories15M` listing and serial log |
-| `panic` | Kernel fatal path | Keep the first panic line and surrounding context before rerunning | 80 lines before and after the panic |
+| `panic` | Kernel fatal path | Keep the first panic line and the register dump that follows; an EL1 fault reboots by itself after a 90-second countdown | 80 lines before and after the panic |
 | One smoke test flakes once | Host timing, stale artifact, or one-shot service timing | Rerun the same test once, then run the narrow prerequisite | Both test outputs |
 
 ## Build Problems
@@ -249,6 +249,14 @@ If a local edit changed it, rebuild the base image:
 make base-image
 ```
 
+A password changed on the guest with `/bin/passwd` is stored in an overlay on
+`/data` and overrides the seeded one. `make run` reuses `build/data.img` across
+runs, so a password changed in an earlier session still applies. To log in with
+the base-image passwords, boot with the `swos.recovery=1` bootarg (see
+`./tests/passwd_recovery_test.sh` for how the test bakes it into the DTB), or
+remove `build/data.img` so the next `make run` creates a fresh one. Removing the
+image also discards everything else stored under `/data`.
+
 ### Login Succeeds But A Command Is Denied
 
 Check the current capability mask:
@@ -308,9 +316,11 @@ id
 
 ## Update And Rollback Problems
 
-SwiftOS currently has checked A/B validation paths, not a production online
-updater. Base-image updates use the dedicated SWOSBOOT store; kernel-image
-updates use signed UEFI ESP slots. For the normal operator flow, see
+Base-image updates use the dedicated SWOSBOOT store; kernel-image updates use
+signed UEFI ESP slots. `/bin/swupdate os <https-url>` fetches a signed SWSYS
+bundle over TLS, verifies it, stages the kernel and base halves into the inactive
+slots, and flips the selector; `swupdate confirm` keeps the new system after the
+trial boot (`make os-update-test`). For the normal operator flow, see
 [UPDATE_GUIDE.md](UPDATE_GUIDE.md).
 
 ### `swos-*` Says `permission denied`
@@ -334,10 +344,11 @@ The expected failure text is:
 permission denied (need capConsole)
 ```
 
-Run the capability gate if the wrong account is allowed to update:
+No automated test checks the `swos-*` capConsole denial. The closest check is
+`./tests/reboot_test.sh`, which asserts the same gate on `/bin/reboot`:
 
 ```sh
-./tests/cap_enforce_test.sh
+./tests/reboot_test.sh
 ```
 
 ### Base-Image Update Does Not Stage Or Activate
@@ -562,10 +573,12 @@ Remember: `.swpkg` creation and payload extraction are host-side today. Guest
 install works through the local-file form, `pkg install FILE`, through the
 signed static HTTP repository fixture, `pkg repo set URL && pkg update` or
 `pkg update URL` followed by `pkg install NAME`, and through the static-host
-ports fixture for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and
-sqlite.
+ports fixture for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates,
+OpenSSL, pcre2, curl, tzdata, nginx, and sqlite (the seed repository also
+publishes rsync, which `make rsync-test` installs).
 Name-based dependency resolution and streamed repository package installs are
-implemented for signed catalogs. Remove, upgrade, rollback,
+implemented for signed catalogs. `pkg remove NAME` deactivates a package at the
+next boot (`make package-remove-test`). Upgrade, rollback,
 version-constraint solving, and public hosted channels are future work.
 
 For the package-store boot path, use:
@@ -769,8 +782,11 @@ path, not as a throughput target.
 
 The C5 gate boots QEMU with `SMP_CPUS=4` and `virtio-keyboard-device`, starts
 `/bin/drvsvcdemo`, expects `/bin/drvinputd` to recover across two generations,
-and validates the discovered `virtio-input.0` device grant plus C5d/C5e
-metadata and withheld-authority markers. Rebuild the normal prerequisites and
+and validates the discovered `virtio-input-meta.0` device grant plus C5d/C5e
+metadata and withheld-authority markers. `virtio-input-meta.0` is the
+metadata-only sibling of `virtio-input.0`; since C5h, `virtio-input.0` itself is
+mappable and goes to the userland keyboard driver. The demo runs only on a
+`selftest=1` boot, which the test harness bakes into the DTB. Rebuild the normal prerequisites and
 run the focused gate:
 
 ```sh
@@ -813,9 +829,10 @@ If the test fails, keep the serial tail printed by
 `tests/driver_service_test.sh`. A marker such as `drvinputd: missing endpoint
 args`, `drvsvc: ready message mismatch`, or `drvsvc: service wait failed`
 usually points at endpoint inheritance, IPC transfer, or process wait behavior
-rather than at real hardware. C5e proves the future MMIO/IRQ/DMA authority bits
-remain clear; it still does not hand MMIO, IRQ, DMA, or virtio-input queue
-ownership to userland yet.
+rather than at real hardware. This gate checks only the metadata-only path.
+The real MMIO handoff and the userland keyboard driver have their own gates:
+`make c5-mmio-grant-test`, `make c5-userland-driver-test`, and
+`make c5-tty-inject-test`. There are no IRQ or DMA grants.
 
 ## Test Driver Problems
 

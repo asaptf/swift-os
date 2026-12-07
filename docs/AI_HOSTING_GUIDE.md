@@ -24,15 +24,18 @@ points:
 | Program | Purpose | Model path | Test |
 | --- | --- | --- | --- |
 | `/bin/llm` | Run one console completion and return to the shell | `/models/stories260K.bin` plus `/models/tok512.bin` | `./tests/llm_run_test.sh` |
-| `/bin/llmd` | Serve completions over HTTP on TCP 8080 | Signed verified bundle rooted at `/models/stories15M` | `./tests/llm_serve_test.sh` |
+| `/bin/llmd` | Serve completions and chat over HTTP on TCP 8080 | A signed model disk at `/srv/models` when attached, otherwise the verified bundle at `/models/stories15M` | `./tests/llm_serve_test.sh`, `./tests/llm_serve_disk_test.sh` |
 
 Both programs are static EL0 binaries. The transformer and tokenizer live in
 [userland/lib/llama2.swift](../userland/lib/llama2.swift). The serving daemon
 also links the verified bundle parser in
 [userland/lib/modelbundle.swift](../userland/lib/modelbundle.swift).
 
-The current engine is a CPU TinyStories proof of application and AI hosting. It
-is not a general ONNX, GGUF, PyTorch, or GPU runtime.
+The engine runs on the CPU. It serves the llama2.c TinyStories checkpoints,
+TinyLlama-1.1B-Chat as a v2 Q8_0 checkpoint, and TinyLlama as a GGUF Q4_K_M
+file ([userland/lib/gguf.swift](../userland/lib/gguf.swift)). It is not a
+general ONNX, PyTorch, or GPU runtime, and it reads only the GGUF k-quant
+layouts it was built for.
 
 ## Choose An AI Workflow
 
@@ -194,8 +197,14 @@ both at the same time.
 | Endpoint | Method | Request body | Response |
 | --- | --- | --- | --- |
 | `/health` | `GET` | None | Liveness and model shape |
-| `/completion` | `POST` | Prompt text | Generated text |
+| `/completion` | `POST` | Prompt text | Generated text; greedy by default |
+| `/chat` | `POST` | User message | Reply wrapped in the TinyLlama chat template; samples by default and stops at EOS |
 | `/metrics` | `GET` | None | Serving counters and last request timing |
+
+`/completion` and `/chat` accept query parameters: `n` (tokens to generate),
+`temp`, `top_k`, `top_p`, and `seed`. `/completion` defaults to greedy
+decoding (`temp=0`); `/chat` defaults to `temp=0.7`, `top_k=40`, `top_p=0.9`.
+See `./tests/llm_chat_test.sh` and `make llm-sampling-test`.
 
 Example health response:
 
@@ -232,11 +241,24 @@ on the host, build artifacts, cold page faults, and scheduling.
 
 ## Verified Model Bundles
 
-Default `llmd` startup resolves a bundle under:
+`llmd` first looks for a signed model disk mounted read-only at `/srv/models`
+and tries these bundles in order:
+
+```text
+/srv/models/tinyllama-gguf
+/srv/models/tinyllama
+/srv/models/stories15M
+```
+
+With no model disk attached it falls back to the base-image bundle:
 
 ```text
 /models/stories15M
 ```
+
+Model disks are built by `make model-image`, `make model-tinyllama-image`, and
+`make model-gguf-image`; `make llm-serve-disk-test` and
+`make llm-serve-gguf-test` serve from them.
 
 Bundle generations are numeric directories:
 
@@ -314,11 +336,12 @@ Supported model families today:
 | Format | Use | Notes |
 | --- | --- | --- |
 | llama2.c fp32 checkpoint | `/bin/llm`, raw `llmd` experiments | Small `stories260K` inference path |
-| llama2.c version 2 Q8_0 checkpoint | Default `/bin/llmd` | Groupwise int8 quantized path |
+| llama2.c version 2 Q8_0 checkpoint | Default `/bin/llmd` | Groupwise int8 quantized path; also used for TinyLlama-1.1B-Chat (`make llm-tinyllama-test`) |
+| GGUF Q4_K_M (with Q6_K blocks) | `/bin/llmd` from a model disk | TinyLlama k-quant path, dequantized during matmul (`make llm-serve-gguf-test`) |
 
 Unsupported today:
 
-- GGUF.
+- GGUF files outside the Q4_K/Q6_K k-quant layout the engine reads.
 - ONNX.
 - PyTorch model files.
 - Dynamic model runtime loading.
@@ -326,9 +349,9 @@ Unsupported today:
 
 ## Adding A Checked-In Serving Bundle
 
-Current SwiftOS does not have target-side model installation. To add or replace
-a serving bundle in this repository revision, stage it into the base image or a
-read-only package payload from the host side.
+SwiftOS has no target-side model installation command. To add or replace a
+serving bundle, stage it from the host side into the base image, a read-only
+package payload, or a signed model disk mounted at `/srv/models`.
 
 The checked-in default bundle is staged by `make base-image`:
 
@@ -367,11 +390,11 @@ Limits to account for:
 
 - There is no HTTPS listener in `llmd`.
 - There is no authentication or authorization on the HTTP endpoint.
-- There is no service manager, restart policy, or background supervisor yet.
+- `swos-init` can start `llmd` at boot and restart it (`llmd` and
+  `llmd-supervised` service tokens; the production profile uses
+  `llmd-supervised`).
 - The checked-in bundle path has a single development trust root. Key rotation,
   multiple trust roots, revocation, and production signing policy are future
-  work.
-- Production certificate stores and long-running TLS service policy are future
   work.
 
 For validation, keep host forwarding loopback-only unless you deliberately place a
@@ -382,11 +405,12 @@ separate trusted front end in front of QEMU.
 The current path is intentionally small and deterministic:
 
 - CPU inference only.
-- Greedy generation.
+- Greedy generation on `/completion` by default; `/chat` samples.
 - Default `llmd` generation length of 64 tokens.
 - File-backed `mmap` of immutable model payloads.
 - Q8_0 int8 serving model for the default daemon.
-- Poll-driven TCP serving, with generation running inline.
+- Poll-driven TCP serving, with generation running inline; the matmuls are
+  spread over a worker pool on every available CPU (`make llm-smp-test`).
 
 Under QEMU TCG, throughput is a correctness signal, not a product performance
 claim. The first served request can be colder because model pages are faulted in
@@ -459,8 +483,7 @@ application hosting work:
 - health and metrics endpoints;
 - signed verified immutable model bundles.
 
-Future work includes service supervision, package-managed model deployment,
-production signing policy and revocation, production TLS policy, accelerator
-service models, native Swift application hosting, and eventually Node.js and JVM
-runtime support as tracked in [Architecture](ARCHITECTURE.md) and
+Future work includes package-managed model deployment, production signing
+policy and revocation, HTTPS and authentication on the serving endpoint,
+accelerator service models, and eventually JVM runtime support as tracked in [Architecture](ARCHITECTURE.md) and
 [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md).

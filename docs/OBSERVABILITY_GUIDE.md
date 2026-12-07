@@ -23,8 +23,8 @@ focused test output, and host client output for network services.
 | Signal | Current source | How to read it | Proved by |
 | --- | --- | --- | --- |
 | Boot milestones | Kernel UART and `klog` lines | QEMU serial output | `./tests/boot_test.sh` |
-| Structured kernel ring tail | `kernel/log/log.swift` | Ring dump in serial boot log | `./tests/boot_test.sh` |
-| Log export serialization sample | `logFormatRecentTail` | `LOG-EXPORT-BEGIN` block in boot log | `./tests/boot_test.sh` |
+| Structured kernel ring tail | `kernel/log/log.swift` | Ring dump in serial boot log (`selftest=1` boots only) | `./tests/boot_test.sh` |
+| Log export serialization sample | `logFormatRecentTail` | `LOG-EXPORT-BEGIN` block in boot log (`selftest=1` boots only) | `./tests/boot_test.sh` |
 | Userland log export/stats | `/bin/logtail` over `SYS_LOG_READ` / `SYS_LOG_STATS` | Guest command output with `capLogExport` | `./tests/log_export_test.sh` |
 | Process snapshot | `/bin/ps` | Guest command output | `tests/busybox_test.sh`, `tests/disk_exec_test.sh` |
 | System/process statistics | `/bin/top` | Guest command output | `./tests/top_test.sh` |
@@ -118,28 +118,33 @@ serial excerpt that caused a failure:
 
 ## Boot Health Markers
 
-These markers tell you how far the system got.
+These markers tell you how far the system got. Rows marked *selftest* come from
+the bring-up demos, which the kernel runs only when the device tree carries the
+`selftest=1` bootarg. `./tests/boot_test.sh` and the C5 gates bake that flag into
+their DTB. A default `make run` or production boot prints
+`boot: selftest skipped (selftest=1 to enable)` instead and goes straight to
+init.
 
 | Marker | Meaning |
 | --- | --- |
 | `[I] platform: M9 OK: hardware discovered from device tree` | Device tree platform discovery succeeded |
 | `M11c: read-only base mounted from disk` | Packed base image was mounted from virtio-blk |
 | `M11d: exec loaded from disk /bin/...` | User program loaded through VFS |
-| `reclaim OK: no frame leak across fork/exec/exit/reap` | Process teardown reclaim self-test passed |
+| `reclaim OK: no frame leak across fork/exec/exit/reap` | *selftest:* process teardown reclaim self-test passed |
 | `swift-os M12c: starting swos-init` | Boot init was launched |
-| `swos-init: started sshd pid` | Boot init started the configured SSHD service |
-| `drvsvc: C5a supervisor starting` | C5a driver-service supervisor smoke started |
-| `drvsvc: C5c device manifest matched` | Registry metadata matched the expected pseudo or virtio-input manifest |
-| `drvsvc: C5c discovery exhausted` | Device discovery reported end-of-registry after the current input grant |
-| `drvsvc: C5d virtio-input metadata discovered` | The focused metadata gate observed a discovered virtio-input MMIO transport |
-| `drvsvc: C5b device grant moved` | Opaque device grant was moved out of the supervisor fd table |
-| `drvinputd: C5b device grant accepted` | Driver service validated the transferred device grant |
-| `C5a OK: restartable driver service recovered over IPC` | Driver service restarted and recovered over endpoint IPC |
-| `C5b OK: opaque device handle transferred and released` | Device grant was transferred and reclaimed |
-| `C5c OK: device discovery manifest matched pseudo input` | Headless fallback discovery, claim, transfer, and release completed |
-| `C5c OK: virtio-input device grant discovered and matched` | Focused C5c gate matched a discovered virtio-input grant and completed handoff/reclaim |
-| `C5d OK: virtio input discovery metadata surfaced` | Focused C5d gate surfaced virtio-input discovery metadata without MMIO authority |
-| `C5e OK: device authority withheld until explicit handoff` | Focused C5e gate proved future MMIO/IRQ/DMA authority bits remain clear |
+| `swos-init: started sshd pid` | Boot init started the configured SSHD service (the default services file also starts `inputd` and `crond`) |
+| `drvsvc: C5a supervisor starting` | *selftest:* C5a driver-service supervisor smoke started |
+| `drvsvc: C5c device manifest matched` | *selftest:* registry metadata matched the expected pseudo or virtio-input manifest |
+| `drvsvc: C5c discovery exhausted` | *selftest:* device discovery reported end-of-registry after the current input grant |
+| `drvsvc: C5d virtio-input metadata discovered` | *selftest:* the focused metadata gate observed a discovered virtio-input MMIO transport |
+| `drvsvc: C5b device grant moved` | *selftest:* opaque device grant was moved out of the supervisor fd table |
+| `drvinputd: C5b device grant accepted` | *selftest:* driver service validated the transferred device grant |
+| `C5a OK: restartable driver service recovered over IPC` | *selftest:* driver service restarted and recovered over endpoint IPC |
+| `C5b OK: opaque device handle transferred and released` | *selftest:* device grant was transferred and reclaimed |
+| `C5c OK: device discovery manifest matched pseudo input` | *selftest:* headless fallback discovery, claim, transfer, and release completed |
+| `C5c OK: virtio-input device grant discovered and matched` | *selftest:* focused C5c gate matched the metadata-only `virtio-input-meta.0` grant and completed handoff/reclaim |
+| `C5d OK: virtio input discovery metadata surfaced` | *selftest:* focused C5d gate surfaced virtio-input discovery metadata without MMIO authority |
+| `C5e OK: device authority withheld until explicit handoff` | *selftest:* focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `swift-os login:` | Console login prompt reached |
 | `Welcome to swift-os, root` | Root login succeeded |
 | `M12c: session ended` | Login session exited and init recovered |
@@ -188,13 +193,14 @@ Useful logger foundation markers:
 | `source override allows error` | Source override table allowed an error record |
 | `sink indirection active` | Live log sink dispatch is active |
 | `sink capability hook active` | `capLogExport` hooks are compiled in |
-| `log: recent` | Ring-tail dump was rendered |
+| `log: recent` | Ring-tail dump was rendered (`selftest=1` boots only) |
 
 Acceptance coverage: `./tests/boot_test.sh`.
 
 ## Log Export Sample
 
-The boot smoke path prints a small serializer sample block:
+A `selftest=1` boot (as baked by `./tests/boot_test.sh`) prints a small
+serializer sample block; a default boot does not:
 
 ```text
 LOG-EXPORT bytes=...
@@ -307,15 +313,21 @@ Acceptance coverage: `./tests/llm_serve_test.sh`.
 
 ## Panic Triage
 
-For panics, keep the first fatal line and the surrounding context. A useful
-panic excerpt includes:
+For panics, keep the first fatal line and the surrounding context. An
+unexpected EL1 exception prints `panic: unexpected EL1 exception` and the
+`ESR_EL1`, `ELR_EL1`, `FAR_EL1`, `SCTLR_EL1`, and `CPACR_EL1` registers. The
+kernel then prints `panic: rebooting in N s` once a second for 90 seconds and
+resets through PSCI. After three panic reboots in a row with no healthy boot in
+between, it halts instead (`consecutive auto-reboots; halting to break the
+loop`). Other fatal checks print a single `panic: ...` line and stop. No panic
+path dumps the log ring. A useful panic excerpt includes:
 
 - the first `panic` line;
-- any AArch64 register dump lines, such as `ESR_EL1`, `ELR_EL1`, `FAR_EL1`, or
-  `SCTLR_EL1`;
+- the register dump lines that follow it;
 - the preceding boot or service markers;
-- the ring-tail dump if present;
 - the exact QEMU command and commit.
+
+The auto-reboot loop guard is covered by `./tests/panic_loop_test.sh`.
 
 Capture a wide context:
 

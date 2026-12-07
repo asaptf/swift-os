@@ -30,7 +30,7 @@ Use this guide with:
 
 | Area | Current behavior |
 | --- | --- |
-| Hardware profile | QEMU `virt` with `virtio-net-device` over virtio-mmio |
+| Hardware profile | QEMU `virt` with `virtio-net-device` over virtio-mmio; `virtio-net-pci` in the Hetzner-shaped PCI profile (`./tests/h4_ssh_pci_test.sh`) |
 | Link mode | QEMU user networking, also called slirp; cloud virtio-net DHCP is the first deployment target |
 | Guest IPv4 | DHCPv4 lease when offered; fallback `10.0.2.15` for QEMU slirp |
 | Host/gateway alias | DHCP router option when offered; fallback `10.0.2.2` |
@@ -43,11 +43,13 @@ Use this guide with:
 | Outbound guest access | Guest clients connect to `10.0.2.2` for host services |
 | IPv6 | Link-local/NDP and IPv6 socket smoke paths exist; hostfwd varies by host |
 | Runtime entropy | `SYS_RANDOM` is backed by virtio-rng when the VM attaches a `virtio-rng-device`; `/bin/ssh` and `/bin/sshd` use it for KEX |
-| TLS | `/bin/tlsget` proves the TLS 1.3 runtime path; production certificate verification is not complete |
+| TLS | `/bin/tlsget` speaks TLS 1.3 and verifies the server chain, CertificateVerify, and SAN against `/etc/ssl/cert.pem` by default; `--insecure` skips verification |
 
-The current implementation lives in the trusted core. The virtio-net driver and
-the network stack are in the kernel today, while the roadmap moves toward
-restartable userland drivers and narrower network services.
+The current implementation lives in the trusted core. The primary virtio-net
+driver and the TCP/IP stack are in the kernel today. A restartable userland net
+service that owns a secondary NIC over a shared-memory ring exists
+(`/bin/netsvc`, NS3); moving the primary NIC and stack out of the kernel is
+roadmap work.
 
 ## Build Artifacts
 
@@ -256,7 +258,7 @@ After boot, complete the interactive TTY smoke prompt and log in as `root`:
 
 ```text
 swift-os login: root
-password: swordfish
+Password: swordfish
 ```
 
 The seeded `root` principal has `capNet`. The seeded `user` and `guest`
@@ -274,18 +276,25 @@ network traffic is sent.
 
 | Tool | Direction | Guest port | Host requirement | Proof |
 | --- | --- | ---: | --- | --- |
+| `/sbin/nginx` | Host to guest | TCP 80, 443 | TCP hostfwd to 80/443 | `./tests/nginx_test.sh`, `./tests/nginx_tls_test.sh` |
 | `/bin/httpd` | Host to guest | TCP 8080 | TCP hostfwd to 8080 | `./tests/httpd_test.sh` |
 | `/bin/llmd` | Host to guest | TCP 8080 | TCP hostfwd to 8080 | `./tests/llm_serve_test.sh` |
 | `/bin/tcpecho` | Host to guest | TCP 5555 | TCP hostfwd to 5555 | `./tests/tcp_echo_test.sh` |
 | `/bin/udpecho` | Host to guest | UDP 5555 | UDP hostfwd to 5555 | `./tests/udp_echo_test.sh` |
-| `/bin/sshd` | Host to guest | TCP 22 | TCP hostfwd to 22 | `./tests/sshd_transport_test.sh` |
+| `/bin/sshd` | Host to guest | TCP 22 | TCP hostfwd to 22 | `./tests/sshd_transport_test.sh`, `./tests/sshd_interactive_test.sh`, `./tests/sshd_sftp_write_test.sh` |
 | `/bin/netinfo` | Guest diagnostic | none | Slirp NIC | `./tests/netinfo_test.sh` |
-| `/bin/tcpget` | Guest to host | Client-chosen | Host TCP listener | `./tests/tcp_connect_test.sh` |
+| `/bin/tcpget` | Guest to host | Client-chosen | Host TCP listener | `./tests/tcp_connect_test.sh`, `./tests/tcpget_by_name_test.sh` |
 | `/bin/nslookup` | Guest to DNS | UDP client | Slirp DNS or host responder | `./tests/dns_test.sh` |
-| `/bin/tlsget` | Guest to host | TCP client | Host TLS 1.3 server | `./tests/tls_test.sh` |
+| `/bin/tlsget` | Guest to host | TCP client | Host TLS 1.3 server | `./tests/tls_test.sh`, `./tests/tls_verify_test.sh`, `./tests/tls_truststore_test.sh` |
 
 `/bin/tcpecho` and `/bin/udpecho` are one-shot programs: they serve one request,
 print their result, and exit. Start them again for another request.
+`/bin/httpd`, `/bin/tcpecho`, and `/bin/udpecho` take `6` (or `-6`) as their
+first argument to listen on an `AF_INET6` socket instead. `/bin/tcpecho relisten`
+first closes and rebinds its listener with a connection queued, modelling a
+service restart (`./tests/tcp_relisten_test.sh`). `/bin/httpd` keeps a
+connection open for the next request when the client sends
+`Connection: keep-alive`.
 
 ## Runbooks
 
@@ -542,9 +551,13 @@ pipes a small host payload into remote `/bin/cat` and requires exact stdout,
 then reads a capped long output from `/bin/cat /models/tok512.bin` and requires
 the truncation marker. This proves TCP/22 reachability through SSH KEX,
 host-key pinning, encrypted userauth, session channel setup, bounded direct
-remote exec, bounded stdin forwarding, and bounded output capture; PTY, shell
-command parsing, scp, sftp, runtime host-key rotation, larger
-streaming, and broader authorized-key option enforcement are follow-up work.
+remote exec, bounded stdin forwarding, and bounded output capture. An
+interactive PTY shell (`pty-req` + `shell` start `/bin/sh` on a PTY) is proved by
+`./tests/sshd_interactive_test.sh`, and the SFTP v3 subsystem (browse, read, and
+write: open, write, mkdir, rmdir, remove, rename, setstat) by
+`./tests/sshd_sftp_test.sh` and `./tests/sshd_sftp_write_test.sh`. scp, runtime
+host-key rotation, larger streaming, and broader authorized-key option
+enforcement are follow-up work.
 
 For deploy-specific image-time keys, generate a host-key seed with
 `build/sshkey seed --out support/keys/ssh_host_ed25519_seed`, create
@@ -609,10 +622,18 @@ Boot SwiftOS with a slirp NIC, log in as `root`, and run:
 `10.0.2.2` is the QEMU slirp alias for the host. `/bin/tcpget` sends
 `GET swos\n`, prints connection status, and prints the reply.
 
+The host may also be a DNS name. Optional third and fourth arguments pin the
+DNS server and port, as with `/bin/nslookup`:
+
+```sh
+/bin/tcpget test.swos 5555 10.0.2.2 5354
+```
+
 Proof:
 
 ```sh
 ./tests/tcp_connect_test.sh
+./tests/tcpget_by_name_test.sh
 ```
 
 ### Resolve DNS
@@ -651,14 +672,18 @@ from the guest:
 /bin/tlsget 10.0.2.2 44310 localhost
 ```
 
-Certificate verification is deliberately incomplete in the current branch. Use
-`tlsget` as a runtime smoke and interoperability path, not as a production trust
-decision.
+Certificate verification is on by default: the server chain is validated
+against the system trust store `/etc/ssl/cert.pem`, the CertificateVerify
+signature is checked, and the host name must appear in the leaf SAN. Pass
+`--cafile <pem>` to use other roots, or `--insecure` (`-k`) to skip
+verification against a throwaway self-signed development server.
 
 Proof:
 
 ```sh
 ./tests/tls_test.sh
+./tests/tls_verify_test.sh
+./tests/tls_truststore_test.sh
 ```
 
 ### Exercise IPv6 Paths
@@ -698,6 +723,12 @@ Run the narrowest proof for the path you changed:
 | Guest-to-host TCP | `./tests/tcp_connect_test.sh` |
 | DNS resolver and `nslookup` | `./tests/dns_test.sh` |
 | TLS client smoke | `./tests/tls_test.sh` |
+| TLS certificate verification and trust store | `./tests/tls_verify_test.sh`, `./tests/tls_truststore_test.sh` |
+| SSHD interactive PTY shell | `./tests/sshd_interactive_test.sh` |
+| SSHD SFTP read and write | `./tests/sshd_sftp_test.sh`, `./tests/sshd_sftp_write_test.sh` |
+| Listener restart and rebind | `./tests/tcp_relisten_test.sh` |
+| Guest-to-host TCP by DNS name | `./tests/tcpget_by_name_test.sh` |
+| SSH over virtio-net-pci (Hetzner profile) | `./tests/h4_ssh_pci_test.sh` |
 | IPv6 link-local/NDP | `./tests/ipv6_smoke_test.sh` |
 | IPv6 TCP path | `./tests/ipv6_tcp_echo_test.sh` |
 | IPv6 UDP path | `./tests/ipv6_udp_echo_test.sh` |
@@ -719,7 +750,7 @@ The user-visible end-to-end paths are the shell tests above.
 | `/bin/ssh` fails before preauth | Host `sshd` is not listening, algorithms are unsupported, `/etc/ssh/known_hosts` does not trust the host key, or the base image is stale | Start an OpenSSH server with `curve25519-sha256`, `ssh-ed25519`, and `chacha20-poly1305@openssh.com`; rebuild `base-image`; check for `ssh: host key matched /etc/ssh/known_hosts`; run `./tests/ssh_transport_test.sh` |
 | DNS fails | Resolver not reachable or explicit test responder not running | Try `/bin/nslookup example.com`; for tests, start the responder and use `10.0.2.2 5354` |
 | SSH exits before stdout | Missing private key, stale base image, missing `/etc/ssh/authorized_keys`, missing `/etc/ssh/ssh_host_ed25519_seed`, stale or wrong host known_hosts entry, unsupported command syntax, invalid `/etc/ssh/ssh_kex_seed`, or a protocol regression | Use a private key whose `.pub` line was staged into the exact image, rebuild `base-image`, derive known_hosts from the exact image seed with `build/sshkey`, run a simple `/bin/id`, and check for `swift-os_sshd-session`, `sshd: loaded host key seed /etc/ssh/ssh_host_ed25519_seed`, optional `sshd: loaded kex seed /etc/ssh/ssh_kex_seed`, host-key match in OpenSSH debug output, `sshd: authorized key matched /etc/ssh/authorized_keys`, publickey auth, and `sshd: session exec completed status 0` |
-| TLS succeeds but certificate is untrusted | Expected current limit | Do not use `tlsget` for production trust decisions |
+| `tlsget` fails certificate verification | The server certificate does not chain to `/etc/ssl/cert.pem`, the host name is not in its SAN, or it is outside its validity window | Pass `--cafile <pem>` with the right roots; use `--insecure` only for throwaway development servers |
 | IPv6 echo hostfwd skipped | QEMU cannot bind IPv6 hostfwd (`[::1]`) on this host | Treat a pass from `./tests/ipv6_smoke_test.sh` as the current host proof; the echo test prints the probe reason |
 
 For deeper diagnosis, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#networking-problems)
@@ -744,26 +775,28 @@ Current limits that matter when exposing a SwiftOS network service:
   sshd-deploy-preflight-test` proves the static-IPv6/deploy-key/`sshd6` image
   profile locally; provider-routed SSHD-over-IPv6 still needs a real cloud
   acceptance run. It supports simple `ssh-ed25519` lines plus safe restriction
-  options in `/etc/ssh/authorized_keys`, bounded stdout/stdin, and
+  options in `/etc/ssh/authorized_keys`, bounded stdout/stdin,
   direct single-component `/bin/<tool>` or `/usr/bin/<tool>` remote exec with
-  whitespace splitting, quote removal, and backslash escaping; PTY, shell
-  command parsing, scp, sftp, runtime host-key rotation, larger streaming, and
-  broader authorized-key option enforcement are still missing.
+  whitespace splitting, quote removal, and backslash escaping, an interactive
+  PTY shell, and SFTP v3 read/write; scp, runtime host-key rotation, larger
+  streaming, and broader authorized-key option enforcement are still missing.
 - `/bin/ssh` is a client transport preflight, not a full SSH client. It verifies
   the server's host-key signature for the current exchange and checks a minimal
   `/etc/ssh/known_hosts` trust store. It uses `SYS_RANDOM` runtime entropy for
   KEX when virtio-rng is attached, but has no user authentication and no
   session/exec or file-copy modes.
-- TLS certificate verification is not production-ready.
+- `/bin/tlsget` verifies certificates against the base-image trust store by
+  default; the trust store changes only with a new base image.
 - `httpd` is an HTTP static-file service, not a hardened Internet-facing web
   server.
-- `/bin/llmd` is a foreground service with no service manager or restart
-  policy yet.
-- The writable filesystem is RAM-backed `/tmp`; no network service state
-  persists across reboot unless it is built into the base image or provided by a
-  read-only package payload.
-- The virtio-net driver and TCP/IP stack are currently in the kernel. The
-  hardening roadmap moves this authority toward restartable userland services.
+- `/bin/llmd` runs in the foreground when started by hand; `swos-init` can
+  start and restart it with the `llmd` or `llmd-supervised` service tokens.
+- Service state that must survive reboot belongs on the persistent `/data` tier
+  (for example the nginx docroot under `/data/www/current` and TLS keys under
+  `/data/tls`); `/tmp` is RAM-backed scratch.
+- The primary virtio-net driver and TCP/IP stack are currently in the kernel.
+  `/bin/netsvc` proves a restartable userland service owning a secondary NIC
+  (NS3); moving the primary path out is roadmap work.
 
 Use host-only loopback forwarding, such as `hostfwd=tcp:127.0.0.1:8080-:8080`,
 for local validation. Do not expose current services directly to an untrusted

@@ -41,7 +41,8 @@ artifacts:
 | --- | --- | --- |
 | `build/kernel.elf` | `make build` | Direct QEMU kernel image |
 | `build/virt.dtb` | `make build/virt.dtb` | Device tree for direct QEMU boot |
-| `build/base.img` | `make base-image` | Read-only root content: `/bin`, `/etc`, `/www`, `/models` |
+| `build/base.img` | `make base-image` | Read-only root content: `/bin`, `/sbin` (nginx), `/etc`, `/usr/etc`, `/usr/share`, `/www`, `/models`, `/packages` |
+| `build/data.img` | Created by `make run` | Persistent writable `/data` tier (datafs) |
 | `build/swift-os.img` | `make disk` | UEFI/GPT disk with EFI loader |
 | Package payload image | `make package-fixture` or package tooling | Optional read-only `/usr` payload |
 | Package-store image | `make package-store-fixture` or `build/pkgstore` | Optional active package generation |
@@ -60,10 +61,12 @@ A complete deployment candidate records:
 7. The validation commands and their results.
 8. The rollback artifact set or rollback commit.
 
-The running guest has only RAM-backed writable storage under `/tmp`. Data in
-`/tmp` is intentionally lost on reboot. Change installed software by rebuilding
-the base image or attaching package artifacts; do not treat the guest as a
-mutable server.
+The running guest has two writable tiers: RAM-backed `/tmp`, which is
+intentionally lost on reboot, and the persistent `/data` tier (datafs on its own
+disk, `fsync`-durable) for state that must survive reboot, such as a SQLite
+database, a site docroot, TLS keys, or the password overlay. Change installed
+software by rebuilding the base image, attaching package artifacts, or applying
+a signed update; do not treat the base as a mutable root.
 
 ## Supported Deployment Profiles
 
@@ -93,18 +96,22 @@ Do not present the current system as having:
 
 - A graphical end-user installer.
 - A Linux, Docker, OCI, DEB, RPM, APK, Homebrew, or Nix deployment path.
-- A persistent writable root filesystem.
-- Public hosted package channels, package upgrade, remove, or rollback commands.
+- A persistent writable root filesystem (only `/data` persists; the base stays
+  read-only).
+- Public hosted package channels, package upgrade, or package rollback commands
+  (`pkg remove` exists and takes effect on the next boot).
 - A production online update service.
 - Production health-driven update channels beyond the checked A/B validation
   paths.
 - A production bare-metal certification matrix.
 - A production service supervisor with dependency ordering and health policy.
-- Production secret provisioning or password rotation.
+- Production secret provisioning.
 
 Those are roadmap items. Current candidates are explicit immutable artifact
 sets with manual service launch or the narrow `/bin/swos-init` boot allowlist
-where a service is needed.
+where a service is needed. `swos-init` restarts `*-supervised` services on a
+rate-based policy, and `/bin/passwd` changes a password through a persistent
+overlay on `/data` (`./tests/passwd_persist_test.sh`).
 
 ## Build A Candidate
 
@@ -174,8 +181,9 @@ For account and capability details, see
 [Application Cookbook](APPLICATION_COOKBOOK.md) and
 [Package Guide](PACKAGE_GUIDE.md).
 
-Do not make persistent product changes from inside the guest. Edits under
-`/tmp` disappear on reboot, and the base filesystem is read-only by design.
+Do not make product changes from inside the guest. Edits under `/tmp`
+disappear on reboot, and the base filesystem is read-only by design. `/data`
+persists, but it holds application state, not installed software.
 
 ## Record Artifact Evidence
 
@@ -393,9 +401,12 @@ Run the tests that match the exposed service:
 ```
 
 If the service is manual, record the exact login principal and command used to
-start it. The current system does not yet have a production service supervisor,
-so "deployed service" means "booted artifact set plus documented manual launch
-or test harness launch."
+start it. `/bin/swos-init` starts the services listed in `/etc/swos/services`
+and restarts those listed with a `*-supervised` token on a rate-based policy;
+when any supervised token is listed it runs headless as a restart loop with no
+console login (the `BASE_PROFILE=prod` image). There is no dependency
+ordering or health policy beyond restart, so record the service manifest with
+the candidate.
 
 ### Hetzner Cloud Preparation
 
@@ -505,11 +516,10 @@ Current Hetzner readiness status:
 
 Not deploy-complete yet:
 
-- `/bin/sshd` is not a full login-capable SSH daemon yet. The next remote-login
-  milestones should add runtime host-key rotation, broader
-  authorized-key option enforcement, shell/PTY behavior, larger stdin/output
-  streaming, production service policy, and broader remote commands beyond
-  bounded direct `/bin/<tool>` or `/usr/bin/<tool>` exec. Dropbear remains a
+- `/bin/sshd` has an interactive PTY shell (`./tests/sshd_interactive_test.sh`)
+  and SFTP v3 read/write (`./tests/sshd_sftp_write_test.sh`). It still lacks
+  runtime host-key rotation, broader authorized-key option enforcement, larger
+  stdin/output streaming, and scp. Dropbear remains a
   candidate full server package if the first-party preflight does not grow into
   the supported daemon.
 - `/bin/ssh` is not a full SSH client yet. It has a minimal file-backed
@@ -596,8 +606,9 @@ make package-repo-install-test
 `make package-repo-install-test` proves the signed HTTP repository fixture,
 including configured repository URLs, name-based dependency resolution,
 expired-catalog rejection, incompatible-catalog rejection, and package-hash
-rejection. Do not document public hosted channels, version-constraint solving,
-remove, upgrade, or rollback as current features yet.
+rejection. `make package-remove-test` proves `pkg remove` with a reboot. Do not
+document public hosted channels, version-constraint solving, upgrade, or
+rollback as current features yet.
 
 ### Embedded Or Appliance-Style Candidate
 
@@ -627,11 +638,13 @@ Run the narrow gate for the chosen profile before broader validation.
 | TCP echo service | `./tests/tcp_echo_test.sh` |
 | UDP echo service | `./tests/udp_echo_test.sh` |
 | DNS resolver | `./tests/dns_test.sh` |
-| TLS runtime path | `./tests/tls_test.sh` |
+| TLS runtime path | `./tests/tls_test.sh`, `./tests/tls_truststore_test.sh` |
 | DHCP/virtio-net cloud readiness | `./tests/virtio_net_test.sh` |
 | SSH client transport preflight | `./tests/ssh_transport_test.sh`, `./tests/ssh_runtime_entropy_test.sh` |
 | SSHD remote-command, runtime entropy, and key provisioning preflight | `./tests/sshd_transport_test.sh`, `./tests/sshd_runtime_entropy_test.sh`, `./tests/sshd_authorized_keys_test.sh`, `./tests/sshd_host_key_rotation_test.sh`, `./tests/sshd_supervision_test.sh` |
+| SSHD interactive shell and SFTP | `./tests/sshd_interactive_test.sh`, `./tests/sshd_sftp_test.sh`, `./tests/sshd_sftp_write_test.sh` |
 | Hetzner SSHD/static-IPv6 evidence bundle | `make hetzner-deploy-bundle-test` |
+| Hetzner deploy pipeline | `make hetzner-deploy-pipeline-test`, `make hetzner-deploy-test` |
 | Package overlay | `make package-overlay-test` |
 | Package store | `make package-store-test` |
 | Local package install plumbing | `make package-local-install-test` |
@@ -687,9 +700,24 @@ The generated bundle includes `manifest.txt`, `git-head.txt`,
 `secrets-omitted.txt`. It copies `known_hosts` and SSH client logs only when the
 host drove OpenSSH over IPv6. It does not copy deploy private key material.
 
+## Hetzner Cloud Deploy Pipeline
+
+A real Hetzner Cloud ARM VM is deployed with `scripts/hetzner-deploy.sh`
+(`build`, `preflight`, `health`, and, with `HETZNER_CONFIRM=1`, `promote` and
+`rollback`), configured from `build/hetzner-deploy/deploy.env` (see
+`fixtures/hetzner/deploy.env.example`). Make wrappers: `make
+hetzner-deploy-build`, `make hetzner-deploy-preflight`, `make
+hetzner-deploy-health`, `make hetzner-deploy-promote`; `make hetzner-run` boots
+the deploy disk locally on the Hetzner device model. Hardware facts, image
+layout, flashing, and on-box updates are in
+[Hetzner Deployment](HETZNER_DEPLOYMENT.md).
+
 ## Rollback
 
-Rollback is artifact-level today. Before replacing a known-good set, save it:
+Host-side rollback is artifact-level. On a running system, `swupdate` stages
+signed updates into the inactive A/B slot and an unconfirmed slot rolls back on
+its own; see [Update And Rollback Guide](UPDATE_GUIDE.md). Before replacing a
+known-good artifact set on the host, save it:
 
 ```sh
 mkdir -p build/rollback

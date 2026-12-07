@@ -30,6 +30,7 @@ enough to operate.
 | --- | --- | --- | --- |
 | Base image | Immutable root filesystem packed as `build/base.img` | [Base Image](BASE_IMAGE.md) | `make base-image`, `./tests/vfs_disk_test.sh` |
 | tmpfs | RAM-backed writable scratch under `/tmp` | [User Guide](USER_GUIDE.md#filesystem) | `./tests/swift_fileops_test.sh` |
+| datafs | Persistent writable storage under `/data` | [User Guide](USER_GUIDE.md#filesystem) | `make data-persist-test`, `make datafs-sqlite-test` |
 | Principal and capability mask | Process identity and coarse authority bits | [Security Guide](SECURITY_GUIDE.md) | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Handle rights | Per-descriptor authority on files, sockets, endpoints, and device grants | [API Reference](API_REFERENCE.md), [Capabilities](CAPABILITIES.md) | `./tests/spawn_self_exec_test.sh`, `./tests/ipc_socket_transfer_test.sh` |
 | Package payload and store | Optional read-only `/usr` content and package-store activation | [Package Guide](PACKAGE_GUIDE.md) | `make package-overlay-test`, `make package-store-test` |
@@ -105,18 +106,25 @@ SwiftOS separates boot artifacts from installed software artifacts.
 | Package payload image | Read-only package filesystem attached at boot |
 | Package store image | Package-store boot activation image |
 
-An update today means rebuilding one or more artifacts on the host, booting the
-candidate, validating it, and keeping rollback artifacts available. See
+Artifacts are built on the host. A running system can then take a signed OS
+bundle (kernel and base image) with `/bin/swupdate os`, which stages it into the
+inactive A/B slots, boots it on trial, and rolls back automatically if it is not
+confirmed; `swupdate site` updates the hosted web content the same way. See
 [Update And Rollback Guide](UPDATE_GUIDE.md).
 
 ## Filesystem Model
 
-SwiftOS uses a two-tier filesystem:
+SwiftOS uses a three-tier filesystem:
 
 | Tier | Typical paths | Writable | Lifetime |
 | --- | --- | --- | --- |
 | Packed base image | `/bin`, `/etc`, `/www`, `/models` | No | Across boots until rebuilt |
 | tmpfs scratch | `/tmp` | Yes, with `capTmpWrite` | Cleared on reboot |
+| Persistent data (datafs) | `/data` | Yes, with `capTmpWrite` | Survives reboot |
+
+`/data` is a small inode-table filesystem on its own disk (`build/data.img`
+under `make run`). It has no journaling: data is durable after `fsync`, and
+applications such as SQLite rely on their own journals for crash safety.
 
 This design keeps boot deterministic and avoids in-place mutation of system
 files. To change durable system content, edit host-side inputs and rebuild the
@@ -245,8 +253,9 @@ Networking requires both:
 1. A QEMU virtio-net device.
 2. A process with `capNet`.
 
-Current networking includes UDP, TCP, DNS, IPv6 smoke paths, a static HTTP
-server, echo tools, a TCP client, and a TLS smoke client path.
+Current networking includes UDP, TCP, DNS, IPv6, a static HTTP server, nginx
+with TLS, an SSH server, echo tools, a TCP client, and a TLS 1.3 client that
+verifies certificates against `/etc/ssl/cert.pem`.
 
 Common service examples:
 
@@ -257,8 +266,10 @@ Common service examples:
 | TCP echo | `/bin/tcpecho` |
 | UDP echo | `/bin/udpecho` |
 
-Services currently run in the foreground from the serial shell and inherit the
-current login principal. There is no production service supervisor yet.
+Boot services are listed in `/etc/swos/services` and started by `swos-init`
+(`inputd`, `sshd`, and `crond` by default); `-supervised` tokens are restarted
+under a rate-based policy. Services started by hand run in the foreground from
+the serial shell and inherit the current login principal.
 
 See [Networking Guide](NETWORKING_GUIDE.md) and [Service Guide](SERVICE_GUIDE.md).
 
@@ -312,21 +323,29 @@ Current behavior includes:
 - UEFI/GPT disk boot.
 - Serial console login.
 - Static user programs.
-- Immutable base image and `/tmp`.
+- Immutable base image, `/tmp` scratch, and persistent `/data`.
+- Boot services with restart supervision, and SSH access with a PTY shell and
+  SFTP.
+- Signed A/B OS updates (kernel and base image) with automatic rollback.
+- SMP: per-CPU scheduling across multiple CPUs.
+- Cells: per-cell accounting, namespace roots, and page/handle caps.
 - Capability-gated filesystem and networking operations.
-- Read-only package payloads and package-store activation paths.
+- Read-only package payloads, package-store activation, and signed repository
+  install and remove.
 - TinyStories local and HTTP serving inference paths.
 - A broad host and QEMU test suite.
 
 Roadmap work includes:
 
-- Stronger object-capability boundaries.
-- More restartable userland services.
-- Broader SMP hardening.
-- Signed A/B OS image updates with rollback.
-- Richer package repositories and persistent package management.
+- Stronger object-capability boundaries, including IRQ and DMA grants for
+  userland drivers.
+- More restartable userland services (the keyboard driver already runs in
+  userland; the main NIC driver, block driver, and TCP/IP stack are still in
+  the kernel).
+- Package upgrade, rollback, history, and public package channels.
 - Stronger production account and secret handling.
-- Native Swift application runtime growth, then Node.js and JVM support.
+- Native Swift application runtime growth, Node.js packaging (Node.js already
+  runs as an opt-in build), and JVM support.
 
 Use [Release Notes](RELEASE_NOTES.md) for the checked-in product state and
 [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md) for active hardening
@@ -338,12 +357,13 @@ work.
 | --- | --- |
 | Base image | Read-only packed filesystem built as `build/base.img` |
 | Capability | Coarse process authority bit such as filesystem read or networking |
-| Cell | Future lightweight isolation/accounting domain; currently a tag |
+| Cell | Lightweight isolation and accounting domain: a group of processes with a namespace root and page/handle caps |
 | EL0 | AArch64 user mode |
 | EL1 | AArch64 kernel mode |
 | Handle | Process-local descriptor for a kernel object, with rights |
 | Principal | Authenticated identity number carried by a process |
 | Session | Login/session number carried with the principal |
 | tmpfs | RAM-backed writable scratch filesystem under `/tmp` |
+| datafs | Persistent writable filesystem under `/data` |
 | UEFI path | Boot through AAVMF and `build/swift-os.img` |
 | Direct path | QEMU `-kernel build/kernel.elf` boot |

@@ -32,10 +32,10 @@ The current system enforces security through several layers:
 | Address spaces | Each EL0 process has its own user address space |
 | User/kernel boundary | EL0 enters the kernel only through the SwiftOS syscall ABI |
 | Identity | `console-login` authenticates a principal from `/etc/swos/passwd` |
-| Coarse capabilities | Filesystem read, tmpfs write, console login, and networking are gated |
-| Handle rights | File, pipe, tty, socket, IPC endpoint, and opaque device-grant handles carry per-handle rights |
-| Immutable base | `/bin`, `/etc`, `/www`, and model files come from a read-only base image |
-| Writable scratch | Runtime writes go to tmpfs and are lost on reboot |
+| Coarse capabilities | Filesystem read, tmpfs and `/data` writes, console login, and networking are gated |
+| Handle rights | File, pipe, tty, pty, socket, IPC endpoint, event, cell, and device-grant handles carry per-handle rights |
+| Immutable base | `/bin`, `/etc`, `/www`, and model files come from a read-only base image whose Ed25519 signature the kernel checks at mount, with a signed content hash checked on each file open |
+| Writable storage | `/tmp` is tmpfs scratch, lost on reboot; `/data` is a persistent datafs disk when one is attached |
 | Memory permissions | `mmap`/`mprotect` reject writable-executable mappings |
 | Package overlays | Package payloads are read-only images attached at boot |
 
@@ -49,12 +49,18 @@ C-series capability work is tracked in [CAPABILITIES.md](CAPABILITIES.md).
 The checked-in system currently provides these practical guarantees:
 
 1. An ordinary process cannot call `login()` to grant itself another principal
-   or more capabilities unless it already holds `capConsole`.
+   or more capabilities unless it already holds `capConsole`. The one other way
+   to gain authority is exec of a setuid binary from the signed base image
+   (today only `/bin/sudo`), which raises the effective identity to root while
+   keeping the invoker as the real identity; see
+   [Sudo And Setuid](#sudo-and-setuid).
 2. A process without `capFsRead` cannot open base files or list directories.
 3. A process without `capTmpWrite` cannot create, rename, unlink, chmod, or
-   chown tmpfs nodes.
+   chown tmpfs or `/data` nodes.
 4. The base filesystem is read-only even for the fully capable seeded `root`
-   principal.
+   principal, and the kernel refuses a base image whose Ed25519 signature does
+   not verify against its built-in trust root. A file whose content no longer
+   matches its signed hash fails to open.
 5. A process without `capNet` cannot create sockets or use the kernel resolver.
 6. Read and write operations on an already-open descriptor are checked against
    per-handle rights.
@@ -62,13 +68,12 @@ The checked-in system currently provides these practical guarantees:
    exactly the handles requested by the parent, with attenuated rights.
 8. IPC handle passing moves one handle to the receiver and clears the sender's
    source fd on success.
-9. C5b-C5f device discovery and opaque grants are metadata-only handles: the
-   supervisor can discover `virtio-input.0` when QEMU exposes it or the
-   `pseudo-input.0` fallback on headless boots, inspect the grant, observe
-   virtio-mmio base/length as discovery metadata, prove future authority bits
-   stay clear, prove current grant rights remain metadata-only, and prove
-   ownership movement, but cannot use it for MMIO, IRQ, DMA, or real
-   virtio-input queue access.
+9. Device access goes through claimed device-grant handles. A mappable grant
+   (`virtio-input.0`, and `virtio-net.0`/`virtio-net.1`) carries a `MAP` right
+   that lets the holder map that device's MMIO window with `device_mmap`; the
+   userland keyboard driver `/bin/inputd` (C5h-C5j) works this way. Metadata-only
+   grants such as `virtio-input-meta.0` or the headless `pseudo-input.0` cannot
+   be mapped. There are no IRQ or DMA-window grants yet.
 10. Device discovery and claiming are gated to the boot authority; claimed
     device grants are inspectable and transferable but not duplicable.
 11. `confine(path)` can narrow a process to a filesystem subtree and cannot widen
@@ -85,14 +90,17 @@ guarantee from roadmap language.
 | --- | --- | --- | --- |
 | Login adopts the selected principal | Log in as `root`, `user`, or `guest`, then run `id` | Principal, session, and capability mask match the identity store | `./tests/console_login_test.sh` |
 | Restricted accounts cannot read base files | Log in as `guest`, then run `cat /etc/motd` | Read fails while `id` still prints numeric context | `./tests/cap_enforce_test.sh` |
-| Non-network accounts cannot open sockets | Log in as `user`, then run `/bin/nslookup example.com` | Socket or resolver operation fails before traffic is sent | `./tests/cap_enforce_test.sh` |
-| tmpfs mutation is capability-gated | Compare `echo ok >/tmp/check.txt` under accounts with and without `capTmpWrite` | Writable account succeeds; restricted account fails | `./tests/swift_fileops_test.sh`, `./tests/cap_enforce_test.sh` |
+| Non-network accounts cannot open sockets | Log in as `user`, then run `/bin/nslookup example.com` | Socket or resolver operation fails before traffic is sent | No automated check yet; verify by hand |
+| tmpfs mutation is capability-gated | Compare `echo ok >/tmp/check.txt` under accounts with and without `capTmpWrite` | Writable account succeeds; restricted account fails | `./tests/swift_fileops_test.sh` covers the allow path; the deny path has no automated check yet |
 | Base image stays immutable | Run `echo no >/etc/motd` | Write fails even from the fully capable seeded `root` account | `./tests/vfs_disk_test.sh` |
+| Base image is signed | Boot a base image with a flipped byte or a foreign signing key | Mount is refused; a tampered file fails its content hash | `make signed-image-test` |
+| Setuid elevation follows sudoers | Log in as `user`, then run `sudo /bin/id` | Prompts for `user`'s password, then reports the root context | `./tests/sudo_test.sh` |
 | Ownership and modes are visible | Run `chmod`, `chown`, and `ls -l` on a `/tmp` file | Mode and owner metadata change on tmpfs only | `./tests/ls_l_test.sh`, `./tests/swift_chmodown_test.sh` |
 | Explicit handle inheritance is attenuated | Run the spawn demo path or acceptance test | Child receives only listed handles and requested rights | `./tests/spawn_self_exec_test.sh` |
 | IPC handle transfer moves ownership | Run the socket-transfer acceptance test | Sender fd is cleared and receiver gets the transferred handle | `./tests/ipc_socket_transfer_test.sh` |
 | Device authority minting is capability-gated | Log in as `guest`, then run `/bin/deviceauthdemo` | Discovery and claim both fail with access denied | `make device-authority-cap-test` |
-| Device grants stay metadata-only | Run the C5 device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make c5-device-authority-test` |
+| Metadata-only grants stay metadata-only | Run the C5 device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make c5-device-authority-test` |
+| Mappable grants reach a userland driver | Run the MMIO grant and userland driver gates | The driver maps its device window, and the kernel stops driving the keyboard | `make c5-mmio-grant-test`, `make c5-userland-driver-test` |
 | W^X memory policy is enforced | Run `/bin/mmapdemo` or the acceptance test | RW mapping can become RX, but RWX is rejected | `./tests/mmap_test.sh` |
 | Package content remains read-only and verified | Install or mount package fixtures, then run the package smoke | Payloads execute from read-only `/usr` paths and repository metadata is verified | `make package-overlay-test`, `make package-repo-install-test` |
 
@@ -105,13 +113,13 @@ architecture.
 | --- | --- |
 | Coarse capability bits | `capFsRead` covers the readable namespace; it is not yet `fs:read:/one/subtree` |
 | Mode and owner are metadata, not an access gate | `chmod`/`chown` change what `ls -l` reports, but read/write access is decided by capabilities and per-handle rights. `chmod 600` does not hide a file from a process holding `capFsRead`. Only the execute bit (at `exec`) and the setuid bit on signed base binaries are acted on by the kernel |
-| No production password policy | Passwords are salted SHA-256, not a memory-hard KDF |
-| No target-side account management | Accounts are edited in `base/etc/swos/passwd` and repacked into the image |
-| No persistent user data store | `/tmp` is scratch; reboot clears it |
-| `capSpawn` and `capProcessInspect` are scaffold bits | They are part of the identity model, but not the main enforcement boundary yet |
+| Password hashing | Changed passwords use PBKDF2-HMAC-SHA256 (50,000 iterations); seeded base-image entries still use salted SHA-256. Neither is a memory-hard KDF |
+| Limited target-side account management | `/bin/passwd` changes the caller's own password through an overlay on `/data`; adding accounts or resetting another user's password still means editing `base/etc/swos/passwd` and repacking the image |
+| Coarse persistent storage | `/data` persists across reboot but is gated by the same `capTmpWrite` bit as `/tmp`; there are no per-user data areas |
+| `capSpawn` is a scaffold bit | It is part of the identity model but not an enforcement boundary yet. `capProcessInspect` is enforced only for `cell_stat` |
 | `capLogExport` is explicit | Local log export exists, but no seeded account receives the bit by default |
-| Drivers and networking are still in kernel | C5d proves virtio-input or pseudo fallback discovery metadata plus an opaque device grant, but real MMIO/IRQ/DMA driver handoff remains roadmap work |
-| Cells implemented (C6a–C6e) | The `CellId` tag is a real isolation/accounting domain: per-cell resource accounting + resident-page cap, namespace-root confinement, handle-gated spawn-into-cell, and member enumerate + teardown. The system still boots into `globalCell`; services are placed in cells explicitly by a supervisor. Isolation strength depends on the supervisor + handle discipline (CAPABILITIES §5.3), with the per-process tag + namespace root as the kernel backstop. |
+| Most drivers and networking are still in kernel | The keyboard driver runs in userland on an MMIO grant (C5h-C5j), and NS2/NS3 run a userland NIC service on a secondary NIC. The main NIC, block devices, and the TCP/IP stack stay in the kernel, and there are no IRQ or DMA grants |
+| Cells implemented (C6a–C7d) | The `CellId` tag is a real isolation/accounting domain: per-cell resource accounting, resident-page and handle caps, namespace-root confinement, handle-gated spawn-into-cell, member enumerate + teardown, and a restarting cell supervisor. The system still boots into `globalCell`; services are placed in cells explicitly by a supervisor. Isolation strength depends on the supervisor + handle discipline (CAPABILITIES §5.3), with the per-process tag + namespace root as the kernel backstop. |
 
 Do not describe the current system as a finished object-capability OS. It is a
 capability-aware OS with an active migration path toward object-scoped authority.
@@ -136,15 +144,21 @@ Each non-comment line has this shape:
 name:principal:session:caps:salt$sha256hex:shell
 ```
 
-The password hash is:
+The seeded base-image entries use the legacy hash:
 
 ```text
 SHA-256(salt + password)
 ```
 
-This is better than plaintext for the current bring-up image, but it is not a
-production password storage policy. A stronger KDF and password rotation
-workflow remain future hardening work.
+A password changed on the guest with `/bin/passwd` is stored as
+`pbkdf2-sha256$<iterations>$<salthex>$<dkhex>` (PBKDF2-HMAC-SHA256, 50,000
+iterations by default) in a crash-safe overlay on `/data`
+(`/data/swos/passwd.{0,1}`). `console-login` merges that overlay over the base
+store and accepts both formats. A changed password therefore survives reboot and
+overrides the seeded one as long as the same `/data` disk is attached. Booting
+with the `swos.recovery=1` bootarg makes login ignore the overlay and use the base
+store again. Evidence: `./tests/passwd_change_test.sh`,
+`./tests/passwd_persist_test.sh`, `./tests/passwd_recovery_test.sh`.
 
 Seeded accounts:
 
@@ -204,10 +218,10 @@ principal=1 session=1 caps=capConsole|capSpawn|capFsRead|capTmpWrite|capProcessI
 ```
 
 `/bin/swos-init` runs first when present, starts allowlisted boot services, and
-then hands off to `/bin/console-login`. `console-login` reads
-`/etc/swos/passwd`, prompts for a login name and password, verifies the salted
-SHA-256 password field, calls `SYS_LOGIN`, and then `execve`s the configured
-shell.
+then runs `/bin/console-login` as its child. `console-login` reads
+`/etc/swos/passwd` plus the `/data` password overlay, prompts for a login name and
+password, verifies the password field, calls `SYS_LOGIN`, and then `execve`s the
+configured shell.
 
 Important behavior:
 
@@ -226,12 +240,13 @@ Acceptance evidence:
 
 ## Filesystem Security
 
-SwiftOS has a two-tier filesystem:
+SwiftOS has a three-tier filesystem:
 
 | Tier | Writable | Authorization |
 | --- | --- | --- |
 | Packed base image | No | Reads require `capFsRead` |
-| tmpfs scratch | Yes | Reads require `capFsRead`; writes require `capTmpWrite` |
+| tmpfs scratch (`/tmp`) | Yes, lost on reboot | Reads require `capFsRead`; writes require `capTmpWrite` |
+| datafs (`/data`) | Yes, persistent | Reads require `capFsRead`; writes require `capTmpWrite` |
 
 The open path enforces:
 
@@ -312,8 +327,9 @@ Acceptance evidence:
 
 ## Handle Rights
 
-Every open file, pipe, tty, socket, IPC endpoint, or opaque device grant is
-represented as a per-process descriptor with a handle kind and rights. Rights
+Every open file, pipe, tty, pty master or slave, socket, IPC endpoint, event,
+cell, or device grant is represented as a per-process descriptor with a handle
+kind and rights. Rights
 are defined in
 `userland/lib/syscall.h` and `kernel/vfs/handle.swift`.
 
@@ -323,6 +339,8 @@ Common rights:
 | --- | --- |
 | `READ` | May read from the handle |
 | `WRITE` | May write to the handle |
+| `EXECUTE` | Reserved execute right |
+| `MAP` | May map the object; on a mappable device grant this allows `device_mmap` of its MMIO window |
 | `DUPLICATE` | May duplicate the handle |
 | `TRANSFER` | May pass or move the handle through supported APIs |
 | `GETATTR` | May inspect handle metadata |
@@ -369,47 +387,76 @@ Acceptance evidence:
 ./tests/ipc_socket_transfer_test.sh
 ```
 
-### Opaque Device Grants
+### Device Grants
 
-C5b adds the first device-shaped handle, C5c adds discovery metadata/manifest
-matching, C5d keeps the discovered virtio-mmio base and length visible as
-non-authoritative metadata, C5e proves future hardware-authority bits stay
-clear, and C5f proves the current grant rights remain metadata-only for the
-checked-in driver-service smoke. The
-supervisor discovers the current input grant with `device_discover`, claims the
-discovered name with `device_claim`, checks its metadata with `device_info`,
-moves it to `/bin/drvinputd` over an IPC endpoint, and then proves the registry
-reports the device as busy until the service exits and closes its final fd.
+A device is reached through a claimed grant handle, not a global permission bit.
+A supervisor discovers grants with `device_discover`, claims one with
+`device_claim` (boot authority only), checks it with `device_info`, and moves it
+to a driver service over an IPC endpoint.
+
+There are two kinds of grant:
+
+- **Mappable grants** carry the MMIO-grant flag and a `MAP` right.
+  `virtio-input.0` is one (C5h): `/bin/svc-input` receives it, maps the device's
+  MMIO window with `device_mmap`, and `/bin/inputd` drives the keyboard virtqueue
+  from EL0 while the kernel skips its own keyboard driver (C5i-C5j). The
+  `virtio-net.0`/`virtio-net.1` grants are mappable in the same way; NS2/NS3 use
+  the secondary NIC from a userland service. `virt_to_phys` gives a driver the
+  physical address of its own buffers.
+- **Metadata-only grants** carry `SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`.
+  `virtio-input-meta.0` (an inert sibling over the same keyboard window) and the
+  headless `pseudo-input.0` fallback are of this kind. The C5 driver-service smoke
+  (`drvsvcdemo` and `drvinputd`) claims `virtio-input-meta.0` to prove that
+  authority stays withheld: `device_mmap` on it fails with `EACCES`, and its
+  rights cannot expand.
 
 Security properties:
 
-- The grant is a handle, not a global permission bit.
-- Discovery returns metadata for the current input grant and then reports
-  exhaustion. In the focused gate that grant is `virtio-input.0`; in headless
-  boots it is `pseudo-input.0`.
 - The sender loses the fd when `ipc_send` moves the handle.
-- A second `device_claim` of the discovered name returns `-16` while the
-  service owns the live grant.
-- The C5e metadata always carries `SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT` and keeps
-  the `SWIFTOS_DEVICE_FLAG_HARDWARE_AUTHORITY` mask clear.
-  `virtio-input.0` includes MMIO base/length as manifest metadata only; there is
-  still no userland mapping, IRQ endpoint, DMA window, or queue ownership.
-- C5f keeps the grant's runtime rights at metadata-only authority: no accidental
-  read, write, transfer, or map expansion is accepted as real hardware access.
+- A second `device_claim` of a claimed name returns `-16` while the owner holds
+  the live grant.
 - Closing the final device fd releases the claim.
-
-This is a security boundary smoke, not a production driver sandbox. Real device
-handoff still needs MMIO-range handles, IRQ endpoints, DMA windows, and a real
-userland driver.
+- There are no IRQ-endpoint or DMA-window grants. A userland driver polls its
+  device, and the kernel does not confine the driver's DMA.
 
 Acceptance evidence:
 
 ```sh
 make c5-device-metadata-test
+make c5-mmio-grant-test
+make c5-userland-driver-test
 ```
 
 `make c5-device-discovery-test` and `make c5-device-handle-test` remain
 compatible aliases through the same driver-service harness.
+
+## Sudo And Setuid
+
+The kernel honors a setuid bit (octal `4000`) only on files served from the
+signed, read-only base image. The packer marks exactly one binary setuid:
+`/bin/sudo`. On exec of a setuid binary the kernel raises the process's effective
+identity to root (`caps=0x3f`) and keeps the invoker as the real identity, the
+SwiftOS analogue of Unix ruid/euid.
+
+`/bin/sudo` then:
+
+1. reads the real (invoking) identity;
+2. checks `/etc/swos/sudoers` (one rule per line: a login name, then `ALL` or a
+   comma-separated list of absolute command paths);
+3. asks for the invoker's own password;
+4. calls `login()` for the target identity (root, or `-u name`) and `execve`s the
+   command.
+
+The shipped policy is `user ALL`: the seeded `user` account can run any command as
+root after entering its own password. root is always allowed and never prompted.
+`guest` has no rule. Because the base image and its sudoers file are signed, the
+policy changes only through an image rebuild.
+
+Acceptance evidence:
+
+```sh
+./tests/sudo_test.sh
+```
 
 ## Filesystem Confinement
 
@@ -515,8 +562,10 @@ Operational consequences:
    catalog, reject expired or incompatible metadata, validate dependency
    entries, and `pkg install NAME` verifies downloaded package hashes before
    reusing the local package-store install path.
-6. Remove, upgrade, rollback, version-constraint solving, public hosted package
-   channels, and package-level publisher signatures are not implemented yet.
+6. `pkg remove NAME` deactivates a package at the next boot
+   (`make package-remove-test`). Upgrade, rollback, version-constraint solving,
+   public hosted package channels, and package-level publisher signatures are
+   not implemented yet.
 
 The host `.swpkg` tool verifies package structure and payload hashes. Repository
 signatures authenticate the fixture catalog, while catalog expiry,

@@ -233,8 +233,8 @@ Expected guest output includes:
 
 ```text
 tcpget: connected
-tcpget: got
-srv-reply
+tcpget: sent 9 bytes
+tcpget: got 10 bytes: srv-reply
 ```
 
 `10.0.2.2` is the QEMU slirp host alias.
@@ -341,10 +341,12 @@ make package-repo-install-test
 
 ## 11. Install Source-Built Packages From A Static-Host Fixture
 
-The current ports fixture cross-builds Lua, zlib, bzip2, zstd, xz, libarchive, OpenSSL, pcre2, nginx, and
-sqlite, packages ca-certificates and tzdata, publishes them into one signed seed
-repository, copies that repository into a static-hostable web root, and proves
-that the guest can install from the hosted layout.
+The current ports fixture cross-builds Lua, zlib, bzip2, zstd, xz, libarchive,
+OpenSSL, pcre2, curl, nginx, sqlite, and rsync, packages ca-certificates and
+tzdata, publishes all fourteen into one signed seed repository, copies that
+repository into a static-hostable web root, and proves that the guest can
+install from the hosted layout. The guest test installs thirteen of them; rsync
+is covered separately by `make rsync-test`.
 
 Host:
 
@@ -368,41 +370,48 @@ pkg search zstd
 pkg search xz
 pkg search libarchive
 pkg search ca-certificates
+pkg search openssl
 pkg search pcre2
-pkg search tzdata
-pkg search nginx
+pkg search curl
 pkg search sqlite
 pkg install lua
 pkg install zlib
+echo static-host-ok | /usr/bin/minigzip | /usr/bin/minigzip -d
 pkg install bzip2
-pkg install zstd
-pkg install xz
-pkg install libarchive
-pkg install ca-certificates
-pkg install pcre2
-pkg install tzdata
-pkg install nginx
-pkg install sqlite
-/usr/bin/lua -e 'print(21 * 2)'
-echo static-host-ok > /tmp/zlib.txt
-/usr/bin/minigzip /tmp/zlib.txt
-/usr/bin/minigzip -d /tmp/zlib.txt.gz
-cat /tmp/zlib.txt
 /usr/bin/bzip2 -V
 cat /usr/share/bzip2/swiftos-bzip2.version
-echo zstd-static-host-ok | /usr/bin/zstd -q -c | /usr/bin/zstd -q -d -c
+pkg install zstd
+echo zstd-static-host-ok > /tmp/zstd.in
+/usr/bin/zstd -q -f /tmp/zstd.in -o /tmp/zstd.zst
+/usr/bin/zstd -q -d -f /tmp/zstd.zst -o /tmp/zstd.out
+cat /tmp/zstd.out
 cat /usr/share/zstd/swiftos-zstd.version
+pkg install xz
 echo xz-static-host-ok | /usr/bin/xz -q -c | /usr/bin/xz -q -d -c
 cat /usr/share/xz/swiftos-xz.version
+pkg install libarchive
 /usr/bin/bsdtar --version
 cd /tmp && echo libarchive-static-host-ok > libarchive.txt && /usr/bin/bsdtar -cf libarchive.tar libarchive.txt && /usr/bin/bsdtar -tf libarchive.tar
 cat /usr/share/libarchive/swiftos-libarchive.version
+pkg install ca-certificates
 cat /usr/share/certs/swiftos-ca-bundle.version
+pkg install openssl
+/usr/bin/openssl version
+echo openssl-static-host-ok | /usr/bin/openssl dgst -sha256
+cat /usr/share/openssl/swiftos-openssl.version
+pkg install pcre2
 echo nginx-lighttpd > /tmp/pcre2.txt
 /usr/bin/pcre2grep 'nginx|lighttpd' /tmp/pcre2.txt
+pkg install curl
+/usr/bin/curl --version
+/usr/bin/curl -fsS http://10.0.2.2:<port>/curl-fixture.txt
+cat /usr/share/curl/swiftos-curl.version
+pkg install tzdata
 cat /usr/share/zoneinfo/swiftos-tzdata.version
+pkg install nginx
 /usr/sbin/nginx -v
 cat /usr/share/nginx/swiftos-nginx.version
+pkg install sqlite
 /usr/bin/sqlite3 -batch -noheader -cmd '.mode list' :memory: 'select 6*7;'
 cat /usr/share/sqlite/swiftos-sqlite.version
 ```
@@ -412,15 +421,14 @@ Expected signals:
 - `pkg update` accepts the static-hosted signed catalog.
 - `pkg search lua`, `pkg search zlib`, `pkg search bzip2`, `pkg search zstd`,
   `pkg search xz`, `pkg search libarchive`, `pkg search ca-certificates`,
-  `pkg search pcre2`, and `pkg search sqlite` find the current seed packages.
-- `pkg install lua`, `pkg install zlib`, `pkg install bzip2`,
-  `pkg install zstd`, `pkg install xz`, `pkg install libarchive`,
-  `pkg install ca-certificates`, `pkg install pcre2`, `pkg install tzdata`,
-  `pkg install nginx`, and `pkg install sqlite` activate all twelve packages.
-- Lua evaluates the expression and prints `42`; `minigzip` round-trips
-  `/tmp/zlib.txt` and prints `static-host-ok` after decompression; bzip2
-  round-trips `bzip2-static-host-ok`; zstd and xz round-trip their marker
-  strings; `bsdtar` creates and lists a tiny archive; the CA marker prints
+  `pkg search openssl`, `pkg search pcre2`, `pkg search curl`, and
+  `pkg search sqlite` find the current seed packages.
+- The thirteen `pkg install` commands activate their packages; the Lua install
+  streams into the package store without caching the `.swpkg` in `/tmp`.
+- `minigzip` round-trips `static-host-ok` through a pipe; bzip2 prints its
+  version; zstd and xz round-trip their marker strings; OpenSSL prints its
+  version and a SHA-256 digest; curl prints its version and fetches a fixture
+  file from the host; `bsdtar` creates and lists a tiny archive; the CA marker prints
   `curl-ca-bundle 2026-05-14 121 certificates`; `pcre2grep` prints
   `nginx-lighttpd`; tzdata, nginx, and SQLite print their package
   markers; SQLite prints `42` in list mode.
@@ -611,9 +619,12 @@ C5e OK: device authority withheld until explicit handoff
 ```
 
 This proves the current restartable service shape, virtio-input discovery
-metadata, opaque device-grant transfer, and withheld hardware authority. It is
-still metadata-only authority: C5e does not hand MMIO, IRQ, DMA, or real
-virtio-input queue ownership to userland. A broad headless boot without a QEMU
+metadata, opaque device-grant transfer, and withheld hardware authority for the
+metadata-only `virtio-input-meta.0` grant this demo claims. The real keyboard
+driver is a separate path: `/bin/inputd` receives a mappable MMIO grant for
+`virtio-input.0` and runs the virtqueue in userland (`make c5-mmio-grant-test`,
+`make c5-userland-driver-test`, `make c5-tty-inject-test`). IRQ and DMA grants
+do not exist yet. A broad headless boot without a QEMU
 keyboard device exercises the same lifecycle through the `pseudo-input.0`
 fallback and emits
 `C5c OK: device discovery manifest matched pseudo input`.
@@ -626,8 +637,9 @@ make c5-device-authority-test
 
 The automated gate boots with `-smp 4`, attaches a QEMU virtio keyboard, and
 checks the same serial markers.
-`make c5-device-discovery-test` and `make c5-device-handle-test` remain
-compatible aliases.
+`make c5-device-discovery-test` and `make c5-device-handle-test` are aliases of
+`make c5-driver-service-test`, which runs the same lifecycle without the QEMU
+keyboard device and without the authority checks.
 
 ## 17. Run The Full Gate
 

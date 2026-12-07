@@ -11,13 +11,16 @@ A default SwiftOS boot gives you:
 
 - A freestanding Embedded Swift kernel running at EL1 on AArch64.
 - A serial console through QEMU's `-nographic` terminal.
-- A read-only packed base filesystem plus writable `/tmp` RAM scratch space.
-- `/bin/swos-init` as boot init, followed by `/bin/console-login` and a static
-  busybox `ash` shell.
+- A read-only packed base filesystem, writable `/tmp` RAM scratch space, and a
+  persistent writable `/data` disk (`build/data.img`, attached by `make run`).
+- `/bin/swos-init` as boot init: it starts the boot services in
+  `/etc/swos/services` (`inputd`, `sshd`, `crond` by default), then runs
+  `/bin/console-login` as a child, which starts a static busybox `ash` shell.
 - Native Embedded Swift userland tools such as `ls`, `cat`, `ps`, `top`, `id`,
   `calc`, `kv`, `httpd`, `udpecho`, and `tcpecho`.
 - Package fixtures for local `.swpkg` install, signed repository install, and
-  the twelve-package ports seed repository fixture.
+  the ports seed repository fixture (fourteen packaged ports; the seed test
+  installs thirteen).
 - A POSIX-like syscall ABI that is intentionally not the Linux ABI.
 
 ## First Ten Minutes Checklist
@@ -70,11 +73,16 @@ The default Makefile expects these tools:
 
 - Swift toolchain at
   `~/Library/Developer/Toolchains/swift-6.3.2-RELEASE.xctoolchain`.
-- Host Swift compiler at `/usr/bin/swift` for host-side Swift tests.
+- Host Swift compiler at `/usr/bin/swiftc` for host-side Swift tests.
 - LLVM tools under `/opt/homebrew/opt/llvm/bin`.
 - `ld.lld` under `/opt/homebrew/opt/lld/bin`.
 - `qemu-system-aarch64` in `PATH`.
-- `aarch64-elf-gcc` and a built `sysroot/` only for newlib and busybox work.
+- `aarch64-elf-gcc` and a built `sysroot/` (newlib). `make base-image` needs
+  them, because the base image includes busybox, `sqlite3`, and nginx (with
+  the OpenSSL port), which are cross-built against the sysroot.
+
+These are macOS/Homebrew defaults. On Linux, `ci/toolchain.mk` supplies the
+toolchain, LLVM/LLD, and AAVMF defaults used by CI.
 
 Tool paths are overridable:
 
@@ -385,7 +393,8 @@ Make sure QEMU was launched with `-netdev user,...` and a
 `virtio-net-device`. The process also needs `capNet`; the seeded `root`
 principal has it.
 
-### Writes outside `/tmp` fail
+### Writes outside `/tmp` and `/data` fail
 
 That is expected. The base image is read-only by design. Use `/tmp` for scratch
-state.
+state and `/data` for state that must survive reboot. Writes to both need
+`capTmpWrite`.

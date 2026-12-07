@@ -25,15 +25,17 @@ see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
 | QEMU direct serial boot | Primary development path | `build/kernel.elf`, `build/base.img`, `build/virt.dtb` | `./tests/boot_test.sh` |
 | QEMU UEFI/GPT disk boot | Primary firmware path | `build/swift-os.img` plus `build/base.img` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | QEMU graphical smoke boot | Smoke path only | `build/swift-os.img`, ramfb, virtio keyboard | `./tests/fb_vi_test.sh` |
+| Hetzner Cloud ARM VM (ACPI, GICv3, virtio-pci/scsi) | Deployed profile | single-disk system image from `make hetzner-deploy-build` | `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
+| Single-disk system image | Checked in QEMU | `make system-disk` (ESP + base + `/data` on one GPT disk) | `make system-disk-test`; see [SYSTEM_DISK.md](SYSTEM_DISK.md) |
 | VirtualBox ARM on Apple Silicon | Best effort | `build/swift-os.vdi` from `BOARD=virtualbox` | Manual validation; see [VIRTUALBOX.md](VIRTUALBOX.md) |
 
 Current non-targets:
 
 - No x86-64 PC installer.
 - No Linux, Docker, OCI, DEB, RPM, APK, Homebrew, or Nix installation path.
-- No persistent writable root filesystem.
-- No production bare-metal hardware matrix beyond the documented QEMU and
-  best-effort VirtualBox ARM profiles.
+- No persistent writable root filesystem (persistent state lives on `/data`).
+- No production bare-metal hardware matrix beyond the documented QEMU,
+  Hetzner Cloud ARM, and best-effort VirtualBox ARM profiles.
 
 ## Choose An Install Profile
 
@@ -65,7 +67,8 @@ release evidence, or the deployment profile.
 ## Host Requirements
 
 The default checked-in configuration expects a macOS/Homebrew-style development
-host:
+host. On Linux, `ci/toolchain.mk` supplies the toolchain, LLVM/LLD, and AAVMF
+defaults used by CI:
 
 | Tool | Default |
 | --- | --- |
@@ -133,8 +136,14 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic \
   -device loader,file=build/virt.dtb,addr=0x4FF00000,force-raw=on \
   -drive file=build/base.img,format=raw,if=none,id=swosbase,readonly=on \
   -device virtio-blk-device,drive=swosbase \
+  -drive file=build/data.img,format=raw,if=none,id=swosdata \
+  -device virtio-blk-device,drive=swosdata \
   -kernel build/kernel.elf
 ```
+
+`build/data.img` is the persistent `/data` disk. `make run` creates it (16 MiB,
+stamped `SWDATAFS`) on first use and keeps it between runs; delete it to start
+from an empty `/data`.
 
 Verify:
 
@@ -173,7 +182,8 @@ Manual equivalent:
 ```sh
 qemu-system-aarch64 -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic -no-reboot \
   -bios /opt/homebrew/share/qemu/edk2-aarch64-code.fd \
-  -drive file=build/swift-os.img,format=raw,if=virtio \
+  -drive file=build/swift-os.img,format=raw,if=none,id=esp \
+  -device virtio-blk-device,drive=esp \
   -global virtio-mmio.force-legacy=false \
   -drive file=build/base.img,format=raw,if=none,id=swosbase,readonly=on \
   -device virtio-blk-device,drive=swosbase
@@ -278,8 +288,9 @@ device and host forwarding. See [NETWORKING_GUIDE.md](NETWORKING_GUIDE.md).
 
 ### Packages
 
-Package payloads and package-store images are attached as additional read-only
-virtio-blk disks at boot. See [PACKAGE_GUIDE.md](PACKAGE_GUIDE.md).
+Package payload images are attached as additional read-only virtio-blk disks
+at boot. Package-store images used by `pkg install` are attached writable. See
+[PACKAGE_GUIDE.md](PACKAGE_GUIDE.md).
 
 ### AI Hosting
 

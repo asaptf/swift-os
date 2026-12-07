@@ -12,7 +12,7 @@ maintainers planning `swift-os-ports` recipes.
 > HTTP repository fixtures, repository configuration, `pkg update`, `pkg search`,
 > `pkg info`, `pkg install NAME`, and name-based dependency resolution. The
 > checked ports seed now covers Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
-> curl, tzdata, a minimal static HTTP-only nginx package, and SQLite. `swport` validates the catalog and
+> curl, rsync, tzdata, a static nginx package built with TLS, and SQLite. `swport` validates the catalog and
 > recipes, generates manifests, verifies source checksums, creates `.swpkg`
 > artifacts from staged roots, and publishes signed local repository fixtures.
 > `swport catalog packaged` is the machine-readable source for the seed
@@ -21,7 +21,8 @@ maintainers planning `swift-os-ports` recipes.
 > `make package-ports-seed-repo-install-test`,
 > `make package-static-host-repo-install-test`, and
 > `make package-static-host-dns-repo-install-test` prove that SwiftOS can install
-> the thirteen-package seed from a local repository, a static-host layout, and a
+> the thirteen installable seed packages (rsync, the fourteenth published
+> package, has its own `make rsync-test`) from a local repository, a static-host layout, and a
 > DNS-resolved HTTP repository URL. Public production domains/channels,
 > target-side HTTPS, live package unmount, upgrade, version-constraint solving,
 > package transaction rollback, and broader lifecycle work remain roadmap work.
@@ -53,8 +54,8 @@ priority-tier rows without that proof are planning input for future ports.
 | Confirm whether a checked package works today | Current user-visible package state below | Package-specific fixture target, seed install transcript, and `build/swport catalog inspect NAME ports/catalog.json` when present | Supported as a current fixture only if the proof command exists and passes |
 | Evaluate a new server workload | [Compatibility Guide](COMPATIBILITY_GUIDE.md) workload intake plus the prerequisite bundles in this catalog | Source availability, static AArch64 link plan, required bundles, delivery path, and first QEMU proof | Compatible candidate, porting candidate, or blocked by a named current limit |
 | Add a small library or data package | Tier 0 rows and [Porting Guide](PORTING_GUIDE.md) | Recipe validation, `.swpkg` verification, signed repository fixture, and package-store install path | Candidate until the recipe and package proof are checked in |
-| Add a network daemon | Tier 1 or Tier 2 row plus [Service Guide](SERVICE_GUIDE.md) | Package fixture, capability request, service manifest plan, network smoke, and log markers | Not supported as an operator service until package and service smoke both pass |
-| Plan a runtime such as Python, Node.js, or JVM | Runtime tiers and [Package Management](PACKAGE_MANAGEMENT.md) | Missing ABI list, threading/mmap/filesystem blockers, static-linking strategy, and staged acceptance tests | Roadmap only until the runtime has its own checked package and QEMU smoke |
+| Add a network daemon | Tier 1 or Tier 2 row plus [Service Guide](SERVICE_GUIDE.md) | Package fixture, capability request, service manifest plan, network smoke, and log markers | Not supported as an operator service until package and service smoke both pass; nginx, sshd, crond, and llmd already have `swos-init` service tokens |
+| Plan a runtime such as Python, Node.js, or JVM | Runtime tiers and [Package Management](PACKAGE_MANAGEMENT.md) | Missing ABI list, threading/mmap/filesystem blockers, static-linking strategy, and staged acceptance tests | Node.js runs in QEMU as an opt-in (`INCLUDE_NODE=1`, `make node-test`) but has no package yet; Python and JVM are roadmap only |
 | Write product or release notes | [Release Notes](RELEASE_NOTES.md), [Package Guide](PACKAGE_GUIDE.md), and this catalog | Exact command, artifact path, package list, serial log, and unsupported feature list | State current fixtures separately from future package-manager milestones |
 
 ## Current User-Visible Package State
@@ -84,10 +85,11 @@ paths are available in the current tree:
 | pcre2 binary repository fixture | Cross-build real static PCRE2, headers, pkgconf metadata, and `pcre2grep`, then publish them into a signed local repository fixture | `make ports-pcre2-repo-fixture` |
 | curl binary repository fixture | Cross-build HTTP-only static curl, headers, libcurl, pkgconf metadata, and marker, then publish them into a signed local repository fixture | `make ports-curl-repo-fixture` |
 | tzdata repository fixture | Compile IANA TZif zoneinfo files with host `zic`, package `/usr/share/zoneinfo`, and publish the signed local repository fixture | `make ports-tzdata-repo-fixture` |
-| nginx binary repository fixture | Cross-build minimal static HTTP-only nginx, then publish it into a signed local repository fixture | `make ports-nginx-repo-fixture` |
+| nginx binary repository fixture | Cross-build static nginx with `http_ssl_module` against the OpenSSL port, then publish it into a signed local repository fixture; the same build is baked into the base image as `/sbin/nginx` | `make ports-nginx-repo-fixture` |
 | sqlite binary repository fixture | Cross-build static SQLite, then publish `sqlite3`, `libsqlite3.a`, headers, and pkgconf metadata into a signed local repository fixture | `make ports-sqlite-repo-fixture` |
-| Ports seed repository fixture | Publish Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite into one signed local repository and install all thirteen from SwiftOS using a default repository URL | `make package-ports-seed-repo-install-test` |
-| Static-host publish root | Publish the seed repository into a deployable web root and install all thirteen packages from SwiftOS using that hosted layout | `make package-static-host-repo-install-test` |
+| rsync binary repository fixture | Cross-build static rsync 3.4.1, publish it into a signed local repository fixture, then install it from SwiftOS and run `rsync --version` | `make ports-rsync-repo-fixture`, `make rsync-test` |
+| Ports seed repository fixture | Publish Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, sqlite, and rsync into one signed local repository and install thirteen of them (all but rsync) from SwiftOS using a default repository URL | `make package-ports-seed-repo-install-test` |
+| Static-host publish root | Publish the seed repository into a deployable web root and install the thirteen seed packages from SwiftOS using that hosted layout | `make package-static-host-repo-install-test` |
 | DNS hosted repository smoke | Install Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite from SwiftOS using a hostname repository URL resolved through DNS | `make package-static-host-dns-repo-install-test` |
 | First-party network status preflight | Base `/bin/netinfo` reports virtio-net readiness, IPv4 address/prefix/source, gateway, DNS, IPv6 address/prefix/source, and IPv6 gateway status from the guest; `--check` and `--require-static6` turn the report into a deploy gate with nonzero exit on missing network state | `make netinfo-test`, `make sshd-deploy-preflight-test` |
 | First-party SSH client transport preflight | Base `/bin/ssh` connects outbound to a host OpenSSH server, reports an OpenSSH banner, uses virtio-rng-backed `SYS_RANDOM` for KEX when available, completes `curve25519-sha256`/`ssh-ed25519`/`chacha20-poly1305@openssh.com`, verifies the Ed25519 host-key signature for the exchange, matches the host key against `/etc/ssh/known_hosts`, handles strict KEX, and completes an encrypted `ssh-userauth` service request/accept before authentication | `make ssh-transport-test`, `make ssh-runtime-entropy-test` |
@@ -305,7 +307,11 @@ possible. They should be the first real ports after `pkghello` and `lua`.
 ### Tier 1: Day-One Server Administration
 
 These packages make a headless server usable by an operator over serial console
-and, later, the network.
+and the network. bash 5.2.37, zsh 5.9, and ncurses 6.5 are already ported as
+opt-in base-image binaries (`INCLUDE_BASH=1`, `INCLUDE_ZSH=1`,
+`INCLUDE_NCURSES=1`; `./tests/bash_test.sh`, `./tests/zsh_test.sh`,
+`./tests/ncurses_test.sh`), so the shell rows below are about packaged
+alternatives.
 
 | Package | Role and why it matters | Likely upstream/project | Difficulty | Runtime dependencies | Syscall/libc/kernel prerequisites | Static-linking concerns | First smoke test |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -313,15 +319,15 @@ and, later, the network.
 | `mksh` | Alternative portable shell, useful if `oksh` hits portability trouble. | MirBSD Korn Shell. | M | libc. | `base-posix`, `proc-basic`, `term-ui`. | Static build is practical. Locale and job-control features can be trimmed. | `mksh -c 'for x in a b; do echo $x; done'`. |
 | `nano` | Simple terminal editor for config files. | GNU nano. | M | ncurses or termcap, gettext optional. | `base-posix`, `term-ui`. | Static with ncurses is fine. Disable spellcheck, gettext, and mouse support initially. | Open a file in scripted mode if possible, or run `nano --version` and verify term init. |
 | `vim-tiny` | Familiar editor for admins, but trimmed to avoid scripting and GUI complexity. | Vim. | L | ncurses, optional gettext. | `base-posix`, `term-ui`; `proc-basic` for shell escapes if enabled. | Static is possible but feature selection matters. Disable dynamic language plugins. | `vim --clean -Nu NONE -n +'set nomore' +q`. |
-| `mc` | Midnight Commander file manager, viewer, editor, and diff tool for serial/SSH admin work. | Midnight Commander. | L | ncurses or slang, glib if upstream requires it, shell. | `base-posix`, `proc-basic`, `term-ui`; `pty` for subshell support later. | Static build may be bulky because of glib/slang/ncurses. First build should disable subshell, VFS plugins, and network filesystems. | `mc --version`; later scripted start in a pseudo terminal and exit cleanly. |
+| `mc` | Midnight Commander file manager, viewer, editor, and diff tool for serial/SSH admin work. | Midnight Commander. | L | ncurses or slang, glib if upstream requires it, shell. | `base-posix`, `proc-basic`, `term-ui`; `pty` for subshell support later. | Built: Midnight Commander 4.8.31, static against ncurses 6.5 and GLib 2.56.4, opt-in with `INCLUDE_MC=1`; not a `.swpkg` yet. | `make mc-test` starts `/bin/mc`, checks the TUI drew, and quits it. |
 | `less` | Pager for logs, docs, SQL output, and diagnostics. | less. | S | ncurses or termcap. | `base-posix`, `term-ui`. | Static build is small. Regex backend may add dependency. | `printf 'a\nb\n' \| less -F` exits successfully. |
 | `grep-sed-awk` | Full-feature text processing beyond busybox when ports and admin scripts need compatibility. | GNU grep, GNU sed, one-true-awk or gawk. | M | libc, regex. | `base-posix`; `proc-basic` for script pipelines. | Static GNU tools are usually easy but larger. Start with smaller BSD/awk variants if license or size is better. | Run known POSIX regex, substitution, and awk field tests. |
 | `coreutils-small` | More complete `install`, `stat`, `sort`, `sha256sum`, `env`, and file tools than busybox. | uutils-coreutils or GNU coreutils. | L | libc; Rust runtime if using uutils. | `base-posix`, `proc-basic`; file metadata parity. | GNU static C build is large but known. Rust/uutils waits for Rust target support. | `sha256sum fixture`, `sort`, `install -m 0755` into tmpfs. |
 | `dns-tools` | `dig`/`drill`-like DNS debugging for package repos, ACME, databases, and web hosting. | ldns `drill` first; BIND tools later. | M | OpenSSL or libressl optional, ca-certificates for DoT later. | `base-posix`, `net-client`. | Prefer `drill` over full BIND first. Static BIND tools are much heavier. | Query a host-provided DNS fixture or local UDP DNS responder. |
 | `ip-tools` | Inspect addresses, routes, listeners, and network status. First slice is shipped as `/bin/netinfo` for address/gateway/DNS preflight. | swift-os first-party initially. | M | libc. | `SYS_NETINFO` exists for status; route/listener/control APIs and `procfs-like` remain later. | First-party static tool avoids Linux netlink dependency from `iproute2`. | `make netinfo-test`; later `swos-netstat` prints listeners and routes. |
 | `logrotate` | Keeps logs bounded on persistent disks and package-managed services. | logrotate. | M | libc, compression optional. | `base-posix`, `proc-basic`, file permissions, durable rename. | Static build is normal. Script hooks should be disabled or tightly controlled first. | Rotate a fixture log and verify compressed/renamed output. |
-| `rsync` | File synchronization, backup transport, deployment, and admin copy. | rsync. | L | zlib, xxhash optional, OpenSSL optional. | `base-posix`, `proc-basic`, `net-client`; file metadata; optional ssh client. | Static is feasible. Extended attrs, ACLs, hardlinks, and device files should be disabled until supported. | Sync a small directory over local rsync protocol or local filesystem mode. |
-| `dropbear` | Small SSH client/server, likely easier full remote login than OpenSSH after the first-party session preflight. | Dropbear SSH. | L | zlib optional, crypto backend, ca-certificates not required for SSH. | `base-posix`, `net-client`, `net-server`, `term-ui`, `pty`, `service`, entropy. | Static-friendly. Server mode needs host keys, users, pty, and a clear auth story. Client-only package can land earlier. | Client: connect to host SSH test server. Server: login to QEMU and run `echo ok`. |
+| `rsync` | File synchronization, backup transport, deployment, and admin copy. | rsync. | L | zlib, xxhash optional, OpenSSL optional. | `base-posix`, `proc-basic`, `net-client`; file metadata; optional ssh client. | Packaged: rsync 3.4.1 is in the seed repository. Extended attrs, ACLs, hardlinks, and device files stay disabled. | `make rsync-test` installs it from a signed repository and runs `rsync --version`; a directory sync smoke is still to come. |
+| `dropbear` | Small SSH client/server; optional now that first-party `/bin/sshd` has an interactive PTY shell and SFTP (`make sshd-interactive-test`, `make sshd-sftp-write-test`). | Dropbear SSH. | L | zlib optional, crypto backend, ca-certificates not required for SSH. | `base-posix`, `net-client`, `net-server`, `term-ui`, `pty`, `service`, entropy. | Static-friendly. Server mode needs host keys, users, pty, and a clear auth story. Client-only package can land earlier. | Client: connect to host SSH test server. Server: login to QEMU and run `echo ok`. |
 | `openssh-client` | Standard SSH client, scp, and sftp for admin and deployment. | OpenSSH portable. | L | OpenSSL/libressl, zlib. | `base-posix`, `net-client`, `term-ui`, entropy, config file support. | Static portable OpenSSH is possible. Kerberos, PAM, FIDO, and dynamic features should be disabled. | `ssh -V`; then connect to a host test server with a generated key. |
 | `openssh-server` | Standard remote login service, file copy, and tunneling. | OpenSSH portable. | XL | OpenSSL/libressl, zlib, shell, service manager. | `base-posix`, `net-server`, `pty`, `service`, users/groups or capability model, entropy, file permissions. | Static possible but privilege separation, host-key storage, chroot, PAM, and user database need explicit swift-os decisions. | Start `sshd` under service supervisor; login with key; run `uname`. |
 
@@ -335,7 +341,7 @@ automatic certificate path, reverse proxy path, logs, and a small app behind it.
 | `lighttpd` | First practical HTTP daemon candidate before nginx if we need a smaller C server. | lighttpd. | L | pcre2 optional, zlib optional, TLS library optional. | `base-posix`, `net-server`, `service`; `tls-base` for HTTPS. | Static build is realistic. Dynamic modules must be disabled or built in. CGI/FastCGI can be deferred. | Serve `/var/www/index.html`; host runs `curl http://qemu/`. |
 | `nginx` | Main web server and reverse proxy target for real hosting workloads. | nginx open source. | L | pcre2, zlib, OpenSSL/libressl, ca-certificates for upstream TLS. | `base-posix`, `net-server`, `service`, file permissions, timers; optional `tls-base`. | Build modules statically. Disable dynamic modules, sendfile, aio, and PCRE JIT until supported. | `nginx -t`; serve static file; reverse proxy to a tiny local HTTP app. |
 | `caddy` | Modern web server with automatic HTTPS; attractive long-term UX. | Caddy. | Blocked until Go runtime/toolchain target works. | Go runtime, ca-certificates. | `base-posix`, `net-server`, `tls-base`, `service`, `threads`; Go target support. | Go can produce static binaries, but only after the Go runtime knows swift-os syscalls, netpoll, DNS, time, and threads. | `caddy validate`; serve static file with local CA or HTTP-only mode first. |
-| `acme-sh` | Shell-based ACME client; likely easiest Let's Encrypt path before Go/Python clients. | acme.sh. | M | shell, curl or wget, openssl tool, ca-certificates. | `base-posix`, `proc-basic`, `net-client`, `tls-base`, reliable clock, file permissions. | Script package, not a static binary. Requires a capable POSIX shell and external tools. | Use Pebble/Boulder test ACME server; complete HTTP-01 challenge against local web root. |
+| `acme-sh` | Shell-based ACME client; optional now that the native Swift `/bin/acme` (RFC 8555) ships in the base image (`make acme-mock-test`, see [AUTOMATIC_TLS.md](AUTOMATIC_TLS.md)). | acme.sh. | M | shell, curl or wget, openssl tool, ca-certificates. | `base-posix`, `proc-basic`, `net-client`, `tls-base`, reliable clock, file permissions. | Script package, not a static binary. Requires a capable POSIX shell and external tools. | Use Pebble/Boulder test ACME server; complete HTTP-01 challenge against local web root. |
 | `lego` | ACME client and library written in Go; cleaner single-binary future option. | go-acme/lego. | Blocked until Go runtime/toolchain target works. | Go runtime, ca-certificates. | `base-posix`, `net-client`, `tls-base`, DNS resolver, reliable clock. | Static after Go support. DNS provider plugins may pull many dependencies. | Against Pebble: request staging cert via HTTP-01 using a temporary webroot. |
 | `openssl` | TLS command-line tool for HTTPS, certs, curl, nginx, OpenSSH, and tests. | OpenSSL. | L | ca-certificates for verification. | `base-posix`, `tls-base`, entropy, time. | Current runtime package is OpenSSL 3.5 LTS with the static CLI and no DSO/modules/threads/engines. Headers and static libraries move to a later `openssl-dev` split package. Entropy-heavy and live TLS chain tests remain follow-up work. | `openssl version`; hash a known string with `openssl dgst -sha256`; run `s_client` later. |
 | `libressl` | Smaller TLS alternative, useful if OpenSSL provider model is awkward. | LibreSSL. | M | ca-certificates. | `base-posix`, `tls-base`, entropy, time. | Static builds are usually simpler than OpenSSL. Compatibility with nginx/curl/OpenSSH must be tested. | `openssl version` from LibreSSL tool; verify a local certificate chain. |
@@ -368,7 +374,7 @@ the first package manager. Each runtime must be treated as an ABI test suite.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `lua` | Small scripting runtime; ideal first real port and package proof point. | Lua. | S | libc, readline optional. | `base-posix`; `term-ui` for interactive REPL. | Static build is simple. Dynamic C modules disabled until loader policy exists. | `lua -e 'print(_VERSION)'`. |
 | `python-minimal` | Automation scripts, admin tooling, many ACME/build utilities, and later app support. | CPython. | XL | libffi optional, openssl, zlib, xz, bzip2, sqlite. | `base-posix`, `proc-basic`, `net-client`, `tls-base`, `db-fs`, `threads`, `mmap-vm`, signals. | Static CPython is possible but extension modules are normally dynamic. Build a curated static module set. | `python3 -c 'import ssl,sqlite3,json; print("ok")'`. |
-| `nodejs` | JavaScript server runtime for modern web apps and tooling. | Node.js. | XL | V8, OpenSSL, zlib, ICU, c-ares or resolver. | `base-posix` including environment mutation/lookup, `proc-basic` including the libuv `fork`/`execvp` process-spawn handshake (`uvspawnprobe`) and child environment handoff (`uvenvprobe`), `net-client`, `net-server`, `tls-base`, `threads` including pthread semaphores/rwlocks, libuv semaphores (`uvsemprobe`), libuv rwlocks (`uvrwlockprobe`), libuv mutex types (`uvmutexprobe`), libuv thread names (`uvthreadnameprobe`), libuv thread stack sizing (`uvthreadstackprobe`), libuv thread-local keys/once/thread identity (`uvkeyonceprobe`), timed condition waits (`uvcondprobe`), atfork child reinitialization (`uvatforkprobe`), `mmap-vm` including `largemmapprobe`, `mmapreserveprobe`, and `mapfixedprobe`, signal lifecycle/handler frames and the libuv watcher self-pipe path (`uvsignalprobe`), high-resolution timers, event notification (`eventfd` plus `poll`/`select`, including `uvwakeprobe`), and local full-duplex pairs (`socketpair`, including `uvsocketpairprobe`). | Static Node is hard but possible in custom builds. The first SwiftOS profile uses Node's `--v8-lite-mode` jitless configuration; optional V8 JIT enablement is a later executable-code policy decision. Fixed-address guard-page behavior, libuv-style async eventfd wake, libuv POSIX semaphore behavior, libuv read/write lock behavior, libuv error-check/recursive mutex types, libuv thread-name helpers, libuv thread stack sizing, libuv key/once/thread identity wrappers, libuv timed condition waits, libuv local socketpairs, pthread_atfork child reinitialization, libuv `fork`/`execvp` spawn setup, libuv child environment handoff, and the libuv signal watcher self-pipe path are now covered by C/newlib probes. Native addons are deferred without dynamic loading. | `node -e 'require("http").createServer((_,r)=>r.end("ok")).listen(8080)'` and fetch from host. |
+| `nodejs` | JavaScript server runtime for modern web apps and tooling. | Node.js. | XL | V8, OpenSSL, zlib, ICU, c-ares or resolver. | `base-posix` including environment mutation/lookup, `proc-basic` including the libuv `fork`/`execvp` process-spawn handshake (`uvspawnprobe`) and child environment handoff (`uvenvprobe`), `net-client`, `net-server`, `tls-base`, `threads` including pthread semaphores/rwlocks, libuv semaphores (`uvsemprobe`), libuv rwlocks (`uvrwlockprobe`), libuv mutex types (`uvmutexprobe`), libuv thread names (`uvthreadnameprobe`), libuv thread stack sizing (`uvthreadstackprobe`), libuv thread-local keys/once/thread identity (`uvkeyonceprobe`), timed condition waits (`uvcondprobe`), atfork child reinitialization (`uvatforkprobe`), `mmap-vm` including `largemmapprobe`, `mmapreserveprobe`, and `mapfixedprobe`, signal lifecycle/handler frames and the libuv watcher self-pipe path (`uvsignalprobe`), high-resolution timers, event notification (`eventfd` plus `poll`/`select`, including `uvwakeprobe`), and local full-duplex pairs (`socketpair`, including `uvsocketpairprobe`). | Built: Node 24.16 runs in QEMU as an opt-in (`INCLUDE_NODE=1`), proven by `make node-test`, `make node-http-test`, `make npm-test`, and `make npm-install-test`; not a `.swpkg` yet. The SwiftOS profile uses Node's `--v8-lite-mode` jitless configuration; optional V8 JIT enablement is a later executable-code policy decision. Fixed-address guard-page behavior, libuv-style async eventfd wake, libuv POSIX semaphore behavior, libuv read/write lock behavior, libuv error-check/recursive mutex types, libuv thread-name helpers, libuv thread stack sizing, libuv key/once/thread identity wrappers, libuv timed condition waits, libuv local socketpairs, pthread_atfork child reinitialization, libuv `fork`/`execvp` spawn setup, libuv child environment handoff, and the libuv signal watcher self-pipe path are now covered by C/newlib probes. Native addons are deferred without dynamic loading. | `node -e 'require("http").createServer((_,r)=>r.end("ok")).listen(8080)'` and fetch from host. |
 | `npm` | JavaScript package manager for Node.js apps and tooling. | npm CLI. | XL | nodejs. | `base-posix`, `proc-basic` including child-process spawn behavior covered by `uvspawnprobe` and install-script environment handoff covered by `uvenvprobe`, `net-client`, `tls-base`, writable cache/global prefix policy. | Pure JavaScript package, but install scripts and native addons must be constrained until process and build-tool policy exists. | `npm --version`; later install a pure-JS package into `/tmp/npm-prefix`. |
 | `pm2` | Production process manager for Node.js services. | PM2. | L | nodejs, npm. | `base-posix`, `proc-basic` including child-process spawn behavior covered by `uvspawnprobe` and per-app environment handoff covered by `uvenvprobe`, `net-server`, `service`, `threads`, signal lifecycle including the `uvsignalprobe` watcher path, logging, persistent process state policy. | Pure JavaScript package, but daemon mode, cluster mode, startup generation, and file watching need SwiftOS service/storage decisions. Full PM2 lifecycle support still depends on Node.js and service/storage policy. | `pm2-runtime start /tmp/app.js --no-daemon`; fetch the app from host. |
 | `openjdk-runtime` | JVM target for Java services and long-horizon project goal. | OpenJDK, with Adoptium as packaging reference. | XL | zlib, libffi optional, font/rendering pieces disabled for headless, ca-certificates. | `base-posix`, `net-client`, `net-server`, `tls-base`, `threads`, `mmap-vm`, signals, atomics, large files, entropy. | Static HotSpot is not the normal distribution model. Expect major build-system and runtime porting. Dynamic class loading is fine at Java level, but native JNI libraries are deferred. | `java -version`; then run a one-file HTTP server or `HelloWorld.class`. |
@@ -416,7 +422,7 @@ to fake Linux compatibility.
 | `restic` | Encrypted remote backups to object storage. | restic. | Blocked until Go runtime/toolchain target works. | Go runtime, TLS, ca-certificates. | `base-posix`, `net-client`, `tls-base`, `threads`, file locking. | Static after Go port. Needs careful entropy and clock behavior. | Backup and restore a small directory to a host S3-compatible test service. |
 | `borgbackup` | Deduplicated backups. | BorgBackup. | Blocked until Python and native extension story works. | Python, OpenSSL, zstd/lz4, msgpack. | `base-posix`, `proc-basic`, `db-fs`, `threads`. | Static Python extension packaging is complex. Later than restic unless Python lands first. | Create repo in tmpfs; backup and restore one directory. |
 | `rclone` | Remote file sync to object stores. | rclone. | Blocked until Go runtime/toolchain target works. | Go runtime, TLS. | `base-posix`, `net-client`, `tls-base`, `threads`. | Static after Go port. Provider matrix may be trimmed. | Copy a file to a host WebDAV/S3 fixture and back. |
-| `top` | Basic live process/memory view. | first-party `swos-top`, not Linux `procps` initially. | M | libc, terminal library optional. | `procfs-like`, `term-ui`, timers. | Static. Avoid Linux `/proc` compatibility trap. | Start two processes; `top -b -n1` lists them. |
+| `top` | Basic live process/memory view. | first-party `/bin/top` in the base image, not Linux `procps`. | M | libc, terminal library optional. | `procfs-like`, `term-ui`, timers. | Built. Avoids the Linux `/proc` compatibility trap. | `./tests/top_test.sh` runs `top -b -n 2` at `-smp 4`. |
 | `htop` | Familiar interactive process viewer. | htop. | Blocked until process metrics API and terminal maturity exist. | ncurses. | `procfs-like`, `term-ui`. | Static build with ncurses is fine after metrics mapping. | `htop --version`; later scripted terminal smoke. |
 
 ## Recommended First Package Waves
@@ -442,7 +448,9 @@ Acceptance workflow:
 
 ```sh
 pkg update
-pkg install lua zlib ca-certificates
+pkg install lua
+pkg install zlib
+pkg install ca-certificates
 lua -e 'print(_VERSION)'
 echo zlib-ok > /tmp/zlib.txt
 minigzip /tmp/zlib.txt
@@ -463,7 +471,7 @@ Packages:
 - `curl` over HTTP first, HTTPS when TLS is ready
 - `dns-tools`
 - `nano`
-- `mc` with reduced features
+- `mc` (built as an opt-in binary, `make mc-test`; not yet a package)
 
 Acceptance workflow:
 
@@ -480,10 +488,10 @@ Goal: host a static site and proxy to a tiny local service.
 
 Packages:
 
-- `lighttpd` or `nginx` HTTP-only first
+- `nginx` (packaged with TLS; also baked into the base image as `/sbin/nginx`)
 - `pcre2`
 - `openssl` or `libressl`
-- `acme-sh`
+- `acme-sh` (optional; native `/bin/acme` covers HTTP-01 issuance)
 - `logrotate`
 - `swos-service`
 - `swos-syslogd`
@@ -527,8 +535,8 @@ Goal: satisfy long-horizon server platform goals after the OS has threads,
 
 Packages:
 
-- `nodejs`
-- `npm`
+- `nodejs` (runs as an opt-in binary, `make node-test`; needs a `.swpkg`)
+- `npm` (runs on that binary, `make npm-test`, `make npm-install-test`)
 - `pm2`
 - `go-runtime-toolchain`
 - `caddy`

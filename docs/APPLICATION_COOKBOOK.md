@@ -326,7 +326,7 @@ The current checked-in fixtures cover five levels:
 | Package-store activation | A package-store image can activate a payload at boot | `make package-store-test` |
 | Guest local install | `/bin/pkg install FILE` installs into a writable package-store disk | `make package-local-install-test` |
 | Signed repository install | `/bin/pkg install NAME` resolves dependencies and verifies a signed catalog | `make package-repo-install-test` |
-| Real source-port repository install | `/bin/pkg install lua`, `zlib`, `bzip2`, `ca-certificates`, `pcre2`, `tzdata`, `nginx`, and `sqlite` install real upstream/data packages | `make package-ports-seed-repo-install-test` |
+| Real source-port repository install | `/bin/pkg install` of `lua`, `zlib`, `bzip2`, `zstd`, `xz`, `libarchive`, `ca-certificates`, `openssl`, `pcre2`, `curl`, `tzdata`, `nginx`, and `sqlite` installs real upstream/data packages; `rsync` is published too and installed by `make rsync-test` | `make package-ports-seed-repo-install-test` |
 
 The sample fixture builds `/usr/bin/pkghello`:
 
@@ -369,19 +369,20 @@ pkg install pkghello
 /usr/bin/pkghello
 ```
 
-Public hosted repositories, remove, upgrade, rollback, and version-constraint
-solving are not current behavior.
+`pkg remove NAME` deactivates an installed package at the next boot
+(`make package-remove-test`). Public hosted repositories, upgrade, rollback, and
+version-constraint solving are not current behavior.
 
 ### Recipe: Build And Install Source Ports
 
-Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite are the
+Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, sqlite, and rsync are the
 current real port fixtures. They prove checksum-verified source fetch, static
 AArch64 cross-build or data-only staging, `.swpkg` creation, signed local
 repository publication, and target-side install from a default repository URL.
 The Lua-only smoke remains useful for the interpreter path; the seed repository
 smoke installs Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
-tzdata, nginx, and sqlite and runs the `minigzip`, bzip2, zstd, xz, and
-`bsdtar` smoke paths, CA bundle marker,
+curl, tzdata, nginx, and sqlite and runs the `minigzip`, bzip2, zstd, xz, and
+`bsdtar` smoke paths, CA bundle marker, a `curl` HTTP fetch,
 `pcre2grep` regex match, zoneinfo marker read, nginx version/marker smoke, and
 a SQLite in-memory query in the guest. The static-host smoke serves the same
 seed repository from a deployable web-root layout and repeats that
@@ -408,32 +409,34 @@ make ports-hosted-url-verify-test
 make package-static-host-dns-repo-install-test
 ```
 
-The guest-side flow exercised by the test is:
+The Lua-only test points the guest at the fixture with
+`pkg repo set http://10.0.2.2:<port>/aarch64/current` and runs `/usr/bin/lua`.
+The seed repository test skips `pkg repo set` and uses the repository URL baked
+into the image. Its guest-side flow, abridged, is:
 
 ```sh
-pkg repo set http://10.0.2.2:<port>/aarch64/current
 pkg update
 pkg install lua
-/usr/bin/lua -v
-/usr/bin/lua -e 'print(21 * 2)'
 pkg install zlib
+echo zlib-ok | /usr/bin/minigzip | /usr/bin/minigzip -d
 pkg install bzip2
+pkg install zstd
+pkg install xz
+echo xz-ok | /usr/bin/xz -q -c | /usr/bin/xz -q -d -c
+pkg install libarchive
+/usr/bin/bsdtar --version
 pkg install ca-certificates
+cat /usr/share/certs/swiftos-ca-bundle.version
+pkg install openssl
+/usr/bin/openssl version
 pkg install pcre2
+echo nginx-lighttpd > /tmp/pcre2.txt
+/usr/bin/pcre2grep 'nginx|lighttpd' /tmp/pcre2.txt
+pkg install curl
+/usr/bin/curl --version
 pkg install tzdata
 pkg install nginx
 pkg install sqlite
-echo zlib-ok > /tmp/zlib.txt
-/usr/bin/minigzip /tmp/zlib.txt
-/usr/bin/minigzip -d /tmp/zlib.txt.gz
-cat /tmp/zlib.txt
-echo bzip2-ok > /tmp/bzip2.txt
-/usr/bin/bzip2 /tmp/bzip2.txt
-/usr/bin/bzip2 -d /tmp/bzip2.txt.bz2
-cat /tmp/bzip2.txt
-cat /usr/share/certs/swiftos-ca-bundle.version
-echo nginx-lighttpd > /tmp/pcre2.txt
-/usr/bin/pcre2grep 'nginx|lighttpd' /tmp/pcre2.txt
 cat /usr/share/zoneinfo/swiftos-tzdata.version
 /usr/sbin/nginx -v
 /usr/bin/sqlite3 -batch -noheader -cmd '.mode list' :memory: 'select 6*7;'
@@ -465,8 +468,8 @@ Before merging a new application:
 
 - The program is static and does not import host-only APIs.
 - The program handles negative `swiftos_*` returns explicitly.
-- Filesystem writes stay under `/tmp` unless the design adds a new writable
-  service.
+- Filesystem writes stay under `/tmp`, or under `/data` for state that must
+  survive reboot.
 - The delivery path is explicit: base image `/bin`, package payload, package
   store, signed repository fixture, or source-port recipe.
 - Networking tools document the required QEMU host forwarding and `capNet`.

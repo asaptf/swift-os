@@ -42,10 +42,10 @@ Current non-support targets:
 
 - Linux binary compatibility.
 - Docker or OCI compatibility.
-- Persistent writable root filesystem behavior.
-- Production TLS trust decisions from `tlsget`.
+- Persistent writable root filesystem behavior (persistent state belongs on
+  `/data`).
 - General x86-64, Raspberry Pi, or PC hardware boot.
-- Target-side package remove, upgrade, rollback, and version-constraint solving
+- Target-side package upgrade, rollback, and version-constraint solving
   transactions.
 - Public hosted package channels outside the checked local fixtures.
 
@@ -225,6 +225,12 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
 
 Exit QEMU serial with `Ctrl-A X`.
 
+This command boots without `selftest=1`, so the bring-up demo markers (the C5
+driver-service lines, `log: recent`, `LOG-EXPORT-BEGIN`) do not appear; the
+serial log shows `boot: selftest skipped (selftest=1 to enable)`. Use
+`./tests/boot_test.sh`, which bakes `selftest=1` into its DTB, when you need
+them.
+
 For network services, include the host client output and the serial log:
 
 ```sh
@@ -248,18 +254,20 @@ These markers help locate the failing subsystem.
 | `llmd: generation 2 rejected (model size/sha256 mismatch)` | Deliberately corrupt model generation was rejected |
 | `llmd: bundle stories15M generation 1 verified (ed25519+sha256)` | Signed model fallback selected generation 1 |
 | `llmd: served` | LLM request completed and metrics were logged |
-| `C5a OK: restartable driver service recovered over IPC` | C5a pseudo driver service restarted and recovered |
-| `C5b OK: opaque device handle transferred and released` | C5b device grant moved to the service and reclaimed |
-| `C5c OK: device discovery manifest matched pseudo input` | Headless fallback registry metadata was discovered and matched before claiming |
-| `C5c OK: virtio-input device grant discovered and matched` | Focused C5c gate discovered and matched the virtio-input device grant |
-| `C5d OK: virtio input discovery metadata surfaced` | Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
-| `C5e OK: device authority withheld until explicit handoff` | Focused C5e gate proved future MMIO/IRQ/DMA authority bits remain clear |
+| `C5a OK: restartable driver service recovered over IPC` | `selftest=1` boots: C5a pseudo driver service restarted and recovered |
+| `C5b OK: opaque device handle transferred and released` | `selftest=1` boots: C5b device grant moved to the service and reclaimed |
+| `C5c OK: device discovery manifest matched pseudo input` | `selftest=1` boots: Headless fallback registry metadata was discovered and matched before claiming |
+| `C5c OK: virtio-input device grant discovered and matched` | `selftest=1` boots: Focused C5c gate discovered and matched the metadata-only `virtio-input-meta.0` grant |
+| `C5d OK: virtio input discovery metadata surfaced` | `selftest=1` boots: Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
+| `C5e OK: device authority withheld until explicit handoff` | `selftest=1` boots: Focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `pkghello: hello from package overlay` | Package overlay was visible and executable |
-| `LOG-EXPORT-BEGIN` | Kernel log serialization smoke path ran |
+| `LOG-EXPORT-BEGIN` | `selftest=1` boots: Kernel log serialization smoke path ran |
 | `panic` | Fatal kernel path; include surrounding register/log lines |
+| `panic: rebooting in` | EL1 fault auto-reboot countdown (90 s, then PSCI reset; halts after three panic reboots in a row) |
 
 When reporting a panic, include the first `panic` line and at least 80 lines
-before and after it if available.
+before and after it if available. The countdown lines that follow an EL1 panic
+are not the cause; keep the lines before them.
 
 ## Severity Levels
 
@@ -282,13 +290,13 @@ acceptance path.
 | Limit | Current expected behavior |
 | --- | --- |
 | Writes to `/etc` or `/bin` | Fail because the base image is read-only |
-| `/tmp` persistence | Data is lost on reboot |
+| `/tmp` persistence | Data is lost on reboot; `/data` persists when its disk is attached |
 | `guest` reading files | Fails because `guest` has spawn-only authority |
-| `user` creating sockets | Fails because `user` lacks `capNet` |
+| `user` creating sockets | Fails because `user` lacks `capNet` (no automated test checks this denial) |
 | Linux binaries | Do not run |
 | Dynamic linking | Not supported |
-| `tlsget` trust | TLS runtime smoke only; no production certificate verification |
-| Package remove, upgrade, rollback, version-constraint solving | Not implemented; local file install and signed repository install with name-based dependencies are supported fixtures |
+| `tlsget` trust | Verifies the server chain, signature, name, and validity against `/etc/ssl/cert.pem` by default; `--insecure` skips the check |
+| Package upgrade, rollback, version-constraint solving | Not implemented. Local file install, signed repository install with name-based dependencies, and next-boot `pkg remove` are supported |
 | General x86-64 boot | Not supported |
 
 ## Area-Specific Evidence

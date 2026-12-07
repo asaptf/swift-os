@@ -29,11 +29,11 @@ Use this guide with:
 | --- | --- |
 | Primary runtime | QEMU `virt` on AArch64 |
 | Default memory | 256 MiB in documented QEMU profiles |
-| CPU model | Single-core default; SMP hardening includes gated S5f run-any EL0 placement tests |
+| CPU model | `make run` boots one CPU; with `-smp N` the kernel places EL0 work on every online CPU by default (S5g) |
 | User programs | Static EL0 binaries |
-| Storage | Read-only packed base image plus RAM-backed `/tmp` |
+| Storage | Read-only packed base image, RAM-backed `/tmp`, and a persistent `/data` datafs disk |
 | Networking | virtio-net with QEMU user networking in tests |
-| AI inference | CPU TinyStories inference paths under QEMU |
+| AI inference | CPU inference under QEMU: TinyStories from the base image, TinyLlama-1.1B (Q8 or GGUF Q4_K_M) from a model disk at `/srv/models` |
 | Persistent metrics store | Not implemented |
 | Production capacity claims | Not established yet |
 
@@ -228,9 +228,10 @@ The common QEMU profiles use:
 ```
 
 This is enough for the checked-in boot, userland smoke programs, networking tests,
-package tests, and TinyStories inference paths. Larger future workloads such as Node.js,
-JVM, database ports, and full Swift runtime support will need deliberate sizing
-work.
+package tests, and TinyStories inference paths. Larger workloads run with more
+memory: the Node.js test (`make node-test`) and the TinyLlama serving test
+(`make llm-serve-tinyllama-test`) boot with `-m 2048M`. Record the memory size with
+any result from those paths.
 
 When testing memory-sensitive changes:
 
@@ -332,10 +333,13 @@ not present them as hardware-independent service-level objectives.
 
 ## AI Inference Performance
 
-The TinyStories inference paths prove:
+The inference paths prove:
 
-- Native EL0 inference can run.
-- Model data can live in the base image.
+- Native EL0 inference can run, with matrix multiplies spread over a worker pool
+  sized to the online CPUs (`make llm-smp-test`).
+- Model data can live in the base image (`/models/stories15M`) or on a read-only
+  model disk at `/srv/models`, which `llmd` prefers when attached (TinyLlama GGUF,
+  then TinyLlama Q8, then stories15M).
 - Verified model-bundle generations can be selected and rejected.
 - `/bin/llmd` can serve HTTP completions and expose metrics.
 
@@ -347,6 +351,9 @@ Focused checks:
 ```sh
 ./tests/llm_run_test.sh
 ./tests/llm_serve_test.sh
+make llm-serve-tinyllama-test
+make llm-serve-gguf-test
+make llm-smp-test
 ```
 
 When comparing LLM changes:
@@ -360,10 +367,11 @@ When comparing LLM changes:
 
 ## SMP And CPU Count
 
-The default product contract is still conservative around broad multi-core EL0
-execution. SMP foundations and hardening work exist, several tests run with
-`SMP_CPUS=4`, and S5f proves a gated run-any EL0 placement policy, but
-performance claims should still reflect the active roadmap state.
+SMP is on by default: when QEMU starts with `-smp N`, the kernel enables
+multi-CPU EL0 placement at boot (S5g) on both the serial and the interactive
+path. `make run` still starts one CPU for speed, so use a `-smp` QEMU command
+(or `SMP_CPUS=4` with the test scripts) when a measurement depends on CPU count. There is no load balancer
+beyond the run-any placement policy.
 
 Useful gates:
 
@@ -373,6 +381,7 @@ SMP_CPUS=4 UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 make s1-test
 make s4-resource-stress-test
 make s5-run-any-placement-test
+make s5-ungate-test
 ```
 
 When recording CPU-count-sensitive results:
@@ -380,8 +389,8 @@ When recording CPU-count-sensitive results:
 - Include `SMP_CPUS`.
 - Include whether direct or UEFI boot was used.
 - Include boot markers for CPU discovery and online state.
-- Avoid claiming production load balancing or throughput scaling. S5f proves
-  placement coverage in a gated acceptance path, not a complete CPU policy.
+- Avoid claiming production load balancing or throughput scaling. S5g enables
+  run-any placement, not a complete CPU policy.
 
 ## Package And Image Footprint
 
@@ -504,12 +513,13 @@ Before merging a performance-sensitive change:
 Future performance work includes:
 
 - Production SMP load balancing and CPU policy.
-- Per-cell and per-service resource accounting.
+- Per-service resource accounting (per-cell accounting exists; see
+  [CAPABILITIES.md](CAPABILITIES.md)).
 - Persistent metrics export.
 - Stronger service supervisor health and restart metrics.
 - Real hardware performance profiles.
 - Production package repository and update metrics.
-- Larger runtime targets such as native Swift apps, Node.js, and the JVM.
+- Sizing for larger runtimes: Node.js runs as an opt-in build (`make node-test`); the JVM is not ported.
 
 Until those land, keep performance claims precise: name the artifact, test,
 host, QEMU profile, and evidence.

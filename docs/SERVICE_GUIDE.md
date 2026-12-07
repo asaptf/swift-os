@@ -17,31 +17,36 @@ Use it with:
 
 ## Current Service Model
 
-SwiftOS can run network-facing EL0 programs today, and C5a-C5f adds a narrow
-restartable driver-service plus device-discovery and opaque device-handle
-smoke. It does not yet have a general service manager. Most services are static
-user programs started from the serial shell after login; the default base image
-also has a tiny `/bin/swos-init` boot handoff that starts allowlisted services
-from `/etc/swos/services` before launching `console-login`, with opt-in restart
-tokens for SSHD preflight coverage. Long-running services report readiness
-through deterministic serial log markers.
+SwiftOS can run network-facing EL0 programs today, and the C5 series adds
+restartable driver services, including the userland virtio-input driver
+`/bin/inputd`. It does not yet have a general service manager with dependency
+ordering or health checks. The default base image boots through `/bin/swos-init`,
+which starts the allowlisted services in `/etc/swos/services` (by default
+`inputd`, `sshd`, and `crond`) and then runs `/bin/console-login` as a child,
+reaping the daemons for the life of that session. Tokens ending in
+`-supervised` are restarted on a rate-based policy: a service that dies within
+2 seconds of starting is retried up to 5 times in a row, and one that ran
+longer is always restarted. When any supervised token is listed, `swos-init`
+stays headless as the restart loop and opens no console login (the
+`BASE_PROFILE=prod` profile in `fixtures/swos/services-prod`). Other services
+are started from the serial shell after login. Long-running services report
+readiness through deterministic serial log markers.
 
 | Property | Current behavior |
 | --- | --- |
 | Launch | Manual shell command after login, or the boot allowlist handled by `/bin/swos-init` |
-| Supervision | Manual by default; `/bin/swos-init` has opt-in `sshd-supervised` and `sshd-once` restart tokens |
-| Configuration | Command arguments, immutable base image files such as `/etc/swos/services`, or `/tmp` scratch |
-| Writable state | `/tmp` only; cleared on reboot |
+| Supervision | Manual for shell-launched programs; `/bin/swos-init` tokens `sshd`, `sshd6`, `nginx`, `crond`, `inputd`, `llmd`, their `-supervised` variants, `sshd-once`/`sshd6-once`, and the `false-supervised` restart-policy probe |
+| Configuration | Command arguments, immutable base image files such as `/etc/swos/services`, or files under `/data` |
+| Writable state | `/tmp` scratch (cleared on reboot) and the persistent `/data` tier |
 | Service identity | The logged-in principal for manual services; boot context for `swos-init` services |
 | Network authority | Requires `capNet`; the seeded `root` principal has it |
 | Logging | Serial console markers and service-prefixed messages |
 | Port exposure | QEMU `hostfwd` from host ports to guest ports |
 | Persistence | Rebuild the base image or attach package overlays for installed files |
 
-This is enough for product validation, acceptance tests, and early application
-hosting experiments. The roadmap moves toward explicit handle-based service
-launch, restart policy, package service manifests, and restartable driver and
-network services.
+This is enough for product validation, acceptance tests, and the hosted site
+profile. The roadmap moves toward package service manifests, health policy, and
+moving the primary network driver and stack into restartable userland services.
 
 ## Choose A Service Workflow
 
@@ -55,6 +60,7 @@ that proves the service behaved as expected.
 | Test one inbound TCP request | Network launch profile with TCP 5555 | `/bin/tcpecho` | `printf 'hello tcp\n' | nc -w8 127.0.0.1 5555` | Byte-count marker and `./tests/tcp_echo_test.sh` |
 | Test one inbound UDP datagram | Network launch profile with UDP 5555 | `/bin/udpecho` | `printf 'hello udp' | nc -u -w2 127.0.0.1 5555` | Sender marker and `./tests/udp_echo_test.sh` |
 | Prove SSHD restart supervision | Custom base image with `sshd-once` in `/etc/swos/services` | Boot under `/bin/swos-init` | Two host OpenSSH commands | `swos-init: service sshd-once ... restarting` and `make sshd-supervision-test` |
+| Prove the restart rate policy | Custom base image with `false-supervised` | Boot under `/bin/swos-init` | None | Give-up marker and `make init-restart-rate-test` |
 | Prove driver-service restart shape | Direct QEMU test profile | `/bin/drvsvcdemo` | None for manual run | C5 OK markers and `make c5-device-authority-test` |
 | Debug a startup failure | Same profile as the service | Rerun the command under `root` | Capture host client output if a port is involved | First failure marker, QEMU command, and serial log |
 | Add a new service | Source under `userland/` or a package payload | Stable readiness marker and documented command | Focused host test drives the service | Command Reference entry, guide section, and focused test |
@@ -76,6 +82,7 @@ curl -v http://127.0.0.1:8080/ >curl-httpd.txt 2>&1
 
 | Program | Class | Guest port | Readiness marker | Proof |
 | --- | --- | ---: | --- | --- |
+| `/sbin/nginx` | nginx web server (HTTP and TLS), started by the `nginx` or `nginx-supervised` token with `/usr/etc/nginx/nginx-prod.conf` | TCP 80, 443 | Index page fetch from the host | `./tests/nginx_test.sh`, `./tests/nginx_tls_test.sh` |
 | `/bin/httpd` | Static-file HTTP server | TCP 8080 | `httpd: listening on 8080` | `./tests/httpd_test.sh` |
 | `/bin/llmd` | TinyStories HTTP inference server | TCP 8080 | `llmd: serving on 8080` | `./tests/llm_serve_test.sh` |
 | `/bin/tcpecho` | One-shot TCP echo server | TCP 5555 | `tcpecho: listening on 5555` | `./tests/tcp_echo_test.sh` |
@@ -84,6 +91,8 @@ curl -v http://127.0.0.1:8080/ >curl-httpd.txt 2>&1
 | `/bin/nslookup` | DNS client | UDP client | Query output | `./tests/dns_test.sh` |
 | `/bin/tlsget` | TLS runtime smoke client | TCP client | Handshake/output markers | `./tests/tls_test.sh` |
 | `/bin/drvsvcdemo` | C5 driver-service/device-authority smoke | n/a | `C5a OK: restartable driver service recovered over IPC`; C5e gate also expects `C5e OK: device authority withheld until explicit handoff` | `make c5-device-authority-test` |
+| `/bin/inputd` | Userland virtio-input driver (boot service) | n/a | Keystrokes reach the tty; exits with `inputd: no virtio-input device; exiting` when none is attached | `make c5-userland-driver-test`, `make c5-tty-inject-test` |
+| `/bin/crond` | Cron daemon (boot service) | n/a | `crond: starting` | `./tests/crond_test.sh` |
 
 `/bin/httpd` and `/bin/llmd` both bind guest TCP port 8080. Run one of them at a
 time.
@@ -138,10 +147,12 @@ The ordinary headless boot path has no QEMU keyboard device, so it exercises
 the same lifecycle with the `pseudo-input.0` fallback and emits
 `C5c OK: device discovery manifest matched pseudo input`.
 
-This is not a production device manager yet. C5e exposes discovery metadata for
-manifest matching and proves future authority bits stay clear, but it still does
-not grant MMIO ranges, IRQ endpoints, DMA windows, or real virtio-input queue
-ownership to userland.
+This smoke keeps the metadata-only grant on an inert sibling device. Real MMIO
+authority is handed over in C5h: the supervised userland driver `/bin/inputd`
+maps the virtio-input registers, owns its queue, and injects keystrokes into the
+tty while the kernel no longer drives the device (`make c5-mmio-grant-test`,
+`make c5-userland-driver-test`, `make c5-tty-inject-test`). IRQ endpoints and
+DMA windows are not granted yet.
 
 ## Network Launch Profile
 
@@ -166,7 +177,7 @@ Log in as `root` for socket programs:
 
 ```text
 swift-os login: root
-password: swordfish
+Password: swordfish
 ```
 
 The seeded `user` and `guest` principals are useful for confinement checks, but
@@ -339,9 +350,10 @@ SwiftOS uses QEMU slirp's resolver by default when booted with user networking.
 
 ### TLS Runtime Smoke
 
-`/bin/tlsget` exercises the native TLS 1.3 record and handshake path. Treat it
-as a runtime smoke and test target, not a production HTTPS client: production
-trust-store and certificate policy work is still future work.
+`/bin/tlsget` exercises the native TLS 1.3 record and handshake path and
+verifies the server certificate against the base-image trust store
+`/etc/ssl/cert.pem` by default (`--insecure` skips it). It is a small test
+client, not a general HTTPS client.
 
 ## Operational Evidence
 
@@ -390,7 +402,7 @@ predictable behavior.
 | Readiness | Print one deterministic readiness marker only after bind/listen or equivalent setup succeeds |
 | Errors | Print a short failure marker before returning nonzero |
 | Capabilities | Document required capability bits, especially `capNet`, `capFsRead`, `capTmpWrite`, and `capSpawn` |
-| State | Keep writable runtime state under `/tmp` unless the design adds a new storage service |
+| State | Keep scratch under `/tmp` and state that must survive reboot under `/data`; call `fsync` before relying on it |
 | Files | Close file descriptors on every error path |
 | TCP serving | Use `poll` for multi-connection long-running services |
 | One-shot services | State clearly when a command handles only one request and exits |
@@ -497,20 +509,21 @@ make test
 ## Known Limits
 
 - There is no general service manager, dependency graph, or background service
-  registry yet. `/bin/swos-init` starts a small allowlist from
-  `/etc/swos/services` and has opt-in SSHD restart tokens; C5a-C5f only prove a
-  focused driver-service supervisor/restart/discovery/device-grant authority
-  path.
-- Services inherit the current login session's capability mask; explicit
-  spawn-with-handles is roadmap work.
-- `/tmp` is the only writable runtime area and is lost on reboot.
+  registry yet. `/bin/swos-init` starts a fixed allowlist from
+  `/etc/swos/services` and restarts `-supervised` tokens on a rate-based policy.
+- Services started from the shell inherit the login session's capability mask.
+  Explicit handle inheritance exists as `spawn_handles` (C2), but shell-launched
+  services do not use it.
+- `/tmp` is lost on reboot; only `/data` persists.
 - Package service manifests are documented as future package-manager behavior;
   they are not activated by the target yet.
-- The TCP/IP stack and real virtio drivers are still in the kernel. Moving them
-  to restartable userland services is tracked in
-  [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md).
-- Production TLS trust, certificate bundle management, and long-running HTTPS
-  policy are not complete.
+- The TCP/IP stack and the primary virtio-net and virtio-blk drivers are still
+  in the kernel; virtio-input runs in userland, and `/bin/netsvc` proves a
+  restartable userland service owning a secondary NIC. Moving the rest is
+  tracked in [Risk Remediation Roadmap](RISK_REMEDIATION_ROADMAP.md).
+- The trust store `/etc/ssl/cert.pem` changes only with a new base image;
+  nginx serves HTTPS from certificates under `/data/tls`, renewed by `/bin/acme`
+  (see [Automatic TLS](AUTOMATIC_TLS.md)).
 - IPv6 socket paths exist, but host end-to-end tests can depend on QEMU and host
   platform forwarding behavior.
 
