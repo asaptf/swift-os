@@ -3,8 +3,9 @@
 //
 // Under UEFI with ACPI (the Hetzner VM) there is no device tree, so nothing told
 // the kernel how much RAM it had and it kept the 256 MiB QEMU default. The loader
-// now passes the final memory map from ExitBootServices in x7, through a small
-// handoff block (boot/efi/loader.c). This file is the pure logic over that map:
+// now passes the final memory map from ExitBootServices through a small handoff
+// block whose address it writes into a slot in the kernel image (boot.S,
+// boot/efi/loader.c). This file is the pure logic over that map:
 // validate the handoff, find the contiguous RAM run the kernel lives in, and say
 // which parts of it the OS must not reuse.
 //
@@ -62,8 +63,7 @@ func efiMemTypeIsRam(_ type: UInt32) -> Bool {
 }
 
 /// Read and check the handoff block at physical address `handoff`. Leaves `out`
-/// invalid and returns false when the block is absent or malformed, so a stray
-/// x7 from a non-UEFI boot path is ignored.
+/// invalid and returns false when the block is absent (0) or malformed.
 func efiMemmapRead(handoff: UInt, load: (UInt) -> UInt64, into out: inout EfiMemmap) -> Bool {
     out = EfiMemmap()
     guard handoff != 0, handoff & 7 == 0, handoff <= UInt.max - 32 else { return false }

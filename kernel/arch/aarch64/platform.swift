@@ -130,7 +130,7 @@ private(set) var platformDiscoveredFromAcpi = false
 
 private let qemuDirectBootDtbAddr: UInt = 0x4FF0_0000
 
-/// The UEFI loader's memory map (x7), kept for pmmInit so the firmware's
+/// The UEFI loader's memory map (boot.S handoff slot), kept for pmmInit so the firmware's
 /// reserved RAM stays out of the allocator. Invalid on non-UEFI boot paths, and
 /// when the map lies outside the RAM the kernel maps.
 private(set) var platformEfiMemmap = EfiMemmap()

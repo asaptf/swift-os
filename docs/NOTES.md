@@ -9672,9 +9672,15 @@ Hetzner VM ran on the 256 MiB QEMU default: about 190 MB free, which is what
 pushed `swupdate os-apply-parts` into OOM with 3 MiB parts.
 
 The loader now hands the kernel the final memory map, the one
-`ExitBootServices` accepted, through a small block in x7 (magic "SWOSMMAP", map
-address, size, descriptor size; `boot/efi/loader.c`). `platformInit` reads it
-MMU-off (`kernel/mm/efi_memmap.swift`):
+`ExitBootServices` accepted, through a small block (magic "SWOSMMAP", map
+address, size, descriptor size; `boot/efi/loader.c`). Its address does not go in
+a register: the loader on swiftos.tech predates it, `swupdate` never replaces
+the loader, and that loader enters the kernel with x7 holding whatever
+`ExitBootServices` left there. Instead the kernel image carries a slot at offset
+16 behind the magic "SWOSHOFF" at offset 8 (`boot.S`). A new loader writes the
+block's address there only when it sees the magic, so it never patches an older
+kernel; an old loader never writes it, so the kernel reads 0 and touches nothing
+else. `platformInit` reads the map MMU-off (`kernel/mm/efi_memmap.swift`):
 
 - On the ACPI path `ramSize` becomes the gap-free run of RAM descriptors that
   holds the kernel (reserved RAM counts as part of the run, MMIO does not),

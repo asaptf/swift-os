@@ -19,8 +19,19 @@ _start:
     // (base / width:height / stride:format), zero on the QEMU -kernel path.
     // x4/x5 carry the H3 ramdisk handoff (base / size of the RAM base image),
     // zero when the base FS comes from a virtio-blk disk instead. x6 carries the
-    // H5 ACPI RSDP pointer (0 when the firmware is device-tree based). x7 carries
-    // the UEFI loader's memory-map handoff (0 on every other boot path).
+    // H5 ACPI RSDP pointer (0 when the firmware is device-tree based).
+    //
+    // The UEFI memory-map handoff does not come in a register: loaders older
+    // than it jump here with x7 holding whatever ExitBootServices left there.
+    // A new loader instead writes the handoff address into the slot below,
+    // after checking the magic in front of it, so a kernel booted by an old
+    // loader (or QEMU -kernel) always reads 0 and touches no other memory.
+    b       .Lboot_regs
+    .balign 8
+    .quad   0x46464F48534F5753   // "SWOSHOFF", at image offset 8 (loader.c)
+efi_memmap_handoff_slot:
+    .quad   0                    // memory-map handoff address, image offset 16
+.Lboot_regs:
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -28,7 +39,7 @@ _start:
     mov     x23, x4
     mov     x24, x5
     mov     x25, x6
-    mov     x26, x7
+    ldr     x26, efi_memmap_handoff_slot
 
     // Single-core bring-up: park every CPU whose affinity != 0.
     mrs     x0, mpidr_el1

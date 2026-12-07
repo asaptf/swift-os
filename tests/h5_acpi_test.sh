@@ -10,7 +10,7 @@
 # followed by the whole stack coming up on those ACPI-derived values: GICv3
 # interrupts, the secondary CPU online via PSCI, a virtio-pci device (ECAM), and
 # a DHCP lease over virtio-net-pci. RAM is sized from the loader's UEFI memory
-# map (x7): all 4 GiB, with the firmware's reserved parts kept out of the PMM.
+# map: all 4 GiB, with the firmware's reserved parts kept out of the PMM.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

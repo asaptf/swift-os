@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Host unit test for kernel/mm/efi_memmap.swift: the UEFI memory map the loader
-// hands the kernel in x7. Builds a fake physical memory holding a handoff block
+// hands the kernel through its image's handoff slot. Builds a fake physical memory holding a handoff block
 // and a descriptor array shaped like the Hetzner VM's (4 GiB at 0x4000_0000,
 // firmware regions at the top, unsorted), then checks the RAM run, the reserved
 // ranges, and the handoff validation.
@@ -74,7 +74,7 @@ struct EfiMemmapTest {
         expect(efiMemmapRead(handoff: handoff, load: load, into: &m), "valid handoff accepted")
         expect(m.map == mapBase && m.descSize == descSize && m.count == UInt(hetzner.count),
                "handoff fields decoded")
-        expect(!efiMemmapRead(handoff: 0, load: load, into: &m) && !m.valid, "x7 = 0 means no map")
+        expect(!efiMemmapRead(handoff: 0, load: load, into: &m) && !m.valid, "an empty slot means no map")
         expect(!efiMemmapRead(handoff: handoff + 4, load: load, into: &m), "misaligned handoff rejected")
         install(hetzner, magic: 0x1234)
         expect(!efiMemmapRead(handoff: handoff, load: load, into: &m), "bad magic rejected")

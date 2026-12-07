@@ -1271,8 +1271,9 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
 /// `dtbPhys` is the device-tree pointer the boot stub preserved from x0.
 /// `ramdiskBase`/`ramdiskSize` (x4/x5) are the UEFI loader's H3 RAM base-image
 /// handoff (0/0 when the base comes from a virtio-blk disk instead).
-/// `memmapHandoff` (x7) points at the UEFI loader's memory-map handoff block
-/// (kernel/mm/efi_memmap.swift); 0 on every other boot path.
+/// `memmapHandoff` (x7, read by boot.S from the image's handoff slot) points at
+/// the UEFI loader's memory-map handoff block (kernel/mm/efi_memmap.swift); 0
+/// when the loader predates it and on every other boot path.
 @_cdecl("kernel_main")
 func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UInt,
                 _ ramdiskBase: UInt, _ ramdiskSize: UInt, _ acpiRsdp: UInt,
