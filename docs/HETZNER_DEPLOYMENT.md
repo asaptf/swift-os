@@ -40,7 +40,7 @@ Hetzner Cloud ARM VM = QEMU/KVM with EDK2 (UEFI) firmware. Key facts:
 | Interrupts | **GICv3** (GICD `0x0800_0000`, GICR `0x080a_0000`) | GICv2 (MMIO GICC) |
 | Console | **noVNC graphical only (virtio-gpu)** — no serial tab, no serial input | PL011 serial (matches, but invisible on Hetzner) |
 | Net (real) | DHCP gives a `/32` IPv4 + off-link gateway `172.31.1.1` | tested only against QEMU slirp `/24` |
-| RAM / CPU | base `0x4000_0000`, ~4 GiB, **2 vCPU** | base `0x4000_0000` (matches) |
+| RAM / CPU | base `0x4000_0000`, ~4 GiB, **2 vCPU** | base `0x4000_0000` (matches); size from the DT. Under ACPI the kernel now sizes RAM from the loader's UEFI memory map (it ran on a 256 MiB default before) |
 
 The single thing that matched out of the box was the PL011 base address — but the
 Hetzner Cloud console is graphical (virtio-gpu), so the serial log is invisible

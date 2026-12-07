@@ -9,7 +9,8 @@
 # proof is "M9 OK: hardware discovered from ACPI" (not "from device tree"),
 # followed by the whole stack coming up on those ACPI-derived values: GICv3
 # interrupts, the secondary CPU online via PSCI, a virtio-pci device (ECAM), and
-# a DHCP lease over virtio-net-pci.
+# a DHCP lease over virtio-net-pci. RAM is sized from the loader's UEFI memory
+# map (x7): all 4 GiB, with the firmware's reserved parts kept out of the PMM.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,11 +70,23 @@ chk "M2 GIC: GICv3"                        # GIC from MADT → interrupts live
 chk "S1 OK: secondary CPUs online"         # CPU topology (MADT) + PSCI (FADT)
 chk "H2 OK: virtio-pci"                    # ECAM (MCFG) → PCI enumeration
 chk "net-dhcp OK: lease"                   # NIC over PCI → DHCP
+# RAM came from the loader's UEFI memory map, not the 256 MiB default: the VM
+# has 4 GiB at 0x4000_0000, so the run ends at 0x1_4000_0000 and the 3 GiB past
+# the 1 GiB linear map go through the high-RAM window.
+chk "RAM run 0x0000000040000000..0x0000000140000000, kernel RAM 4096 MiB"
+chk "LM4 vm: high-RAM window mapped, 3 GiB above 0x8000_0000"
+free_frames="$(sed -n 's/.*M4\.5 pmm: \([0-9]*\) free frames.*/\1/p' <<<"$clean" | head -1)"
+# 4 GiB is 1,048,576 frames; the kernel image, PMM metadata, base image and
+# firmware take a few tens of MiB.
+if [[ -z "$free_frames" || "$free_frames" -lt 1000000 ]]; then
+  echo "FAIL: PMM manages ${free_frames:-no} free frames, expected > 1000000 (≈ 4 GiB)" >&2; ok=0
+fi
 
 if [[ "$ok" -eq 1 ]]; then
   echo "PASS: kernel derived GIC/ECAM/UART/CPU/PSCI from ACPI and booted the stack (no FDT)"
   grep -aF "M9 platform: ACPI" <<<"$clean" | head -1
+  grep -aE "UEFI memory map|M4\.5 pmm|pmm: kept" <<<"$clean" | head -3
   exit 0
 fi
-echo "--- serial ---" >&2; grep -aiE 'M9|ACPI|M2 GIC|S1 |H2 OK|net-dhcp|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
+echo "--- serial ---" >&2; grep -aiE 'M9|ACPI|M2 GIC|S1 |H2 OK|net-dhcp|LM4|pmm|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
 exit 1

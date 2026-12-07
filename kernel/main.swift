@@ -1271,9 +1271,12 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
 /// `dtbPhys` is the device-tree pointer the boot stub preserved from x0.
 /// `ramdiskBase`/`ramdiskSize` (x4/x5) are the UEFI loader's H3 RAM base-image
 /// handoff (0/0 when the base comes from a virtio-blk disk instead).
+/// `memmapHandoff` (x7) points at the UEFI loader's memory-map handoff block
+/// (kernel/mm/efi_memmap.swift); 0 on every other boot path.
 @_cdecl("kernel_main")
 func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UInt,
-                _ ramdiskBase: UInt, _ ramdiskSize: UInt, _ acpiRsdp: UInt) {
+                _ ramdiskBase: UInt, _ ramdiskSize: UInt, _ acpiRsdp: UInt,
+                _ memmapHandoff: UInt) {
     uartInit()  // no-op on QEMU; enables the PL011 on VirtualBox before any output
     // The UEFI loader may hand us a GOP framebuffer (x1=base, x2=w<<32|h,
     // x3=stride<<32|format). When present, mirror the boot log to the screen.
@@ -1291,7 +1294,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     // M9/H5: discover the hardware map before any subsystem (PMM, GIC, timer)
     // relies on it. Prefer ACPI when the UEFI loader passed an RSDP (the real
     // Hetzner firmware has no FDT), else the device tree, else QEMU virt defaults.
-    platformInit(dtbPhys, acpiRsdp)
+    // The UEFI memory map, when present, sizes RAM on the ACPI path.
+    platformInit(dtbPhys, acpiRsdp, memmapHandoff)
 
     swiftos_heap_init()
     enableMMU()

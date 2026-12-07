@@ -9614,7 +9614,8 @@ Fixed on the same paths while investigating:
 Known, not fixed here:
 
 - Under UEFI/ACPI boot (Hetzner) there is no device tree, so the platform keeps
-  the QEMU default of 256 MiB RAM whatever the machine has.
+  the QEMU default of 256 MiB RAM whatever the machine has. (Fixed later the same
+  day; see "RAM from the UEFI memory map" below.)
 - `processThreadCreate` never records its 32 KiB EL1 stack, so it is not freed
   when the thread exits.
 - Applying an OS update over SSH: sshd's exec accepts at most 8 argv words, so
@@ -9663,3 +9664,35 @@ lock mechanics once in `spinlock.swift` instead of a copy per subsystem, and the
 
 Not covered yet: lock ordering, and blocking with a lock held when no other
 thread on that CPU contends for it.
+
+### RAM from the UEFI memory map (2026-12-05)
+
+On the ACPI path nothing told the kernel how much RAM it had, so the 4 GiB
+Hetzner VM ran on the 256 MiB QEMU default: about 190 MB free, which is what
+pushed `swupdate os-apply-parts` into OOM with 3 MiB parts.
+
+The loader now hands the kernel the final memory map, the one
+`ExitBootServices` accepted, through a small block in x7 (magic "SWOSMMAP", map
+address, size, descriptor size; `boot/efi/loader.c`). `platformInit` reads it
+MMU-off (`kernel/mm/efi_memmap.swift`):
+
+- On the ACPI path `ramSize` becomes the gap-free run of RAM descriptors that
+  holds the kernel (reserved RAM counts as part of the run, MMIO does not),
+  capped at 64 GiB. The device-tree path keeps the DT's memory node.
+- `pmmInit` keeps out of the allocator what is still in use inside that run:
+  the RAM base image the loader staged (it never was reserved — with more than
+  256 MiB the PMM would have reached it) and every descriptor that is not free
+  after `ExitBootServices` (runtime services, ACPI tables, reserved holes).
+  Boot-services and loader memory are reused.
+- If the PMM's metadata (a few MiB past the kernel image at 4 GiB) would land
+  on the base image or the map, the kernel stops with a panic instead of
+  corrupting them. The loader places both high, so this is a guard, not a path.
+
+On the Hetzner model (`make h5-acpi-test`, 4 GiB) the PMM now manages
+1,029,652 free frames (about 3.9 GiB) instead of what was left of 256 MiB:
+about 1 GiB in the low zone (page tables, kernel structures, ordinary user
+pages) and about 3 GiB in the high zone. Only demand-paged file pages use the
+high zone today, so ordinary processes gain the low zone's growth from under
+256 MiB to about 1 GiB; letting anonymous user memory use the high zone is a
+separate change. `make efi-memmap-test` covers
+the parser on the host.

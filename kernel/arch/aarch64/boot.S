@@ -19,7 +19,8 @@ _start:
     // (base / width:height / stride:format), zero on the QEMU -kernel path.
     // x4/x5 carry the H3 ramdisk handoff (base / size of the RAM base image),
     // zero when the base FS comes from a virtio-blk disk instead. x6 carries the
-    // H5 ACPI RSDP pointer (0 when the firmware is device-tree based).
+    // H5 ACPI RSDP pointer (0 when the firmware is device-tree based). x7 carries
+    // the UEFI loader's memory-map handoff (0 on every other boot path).
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -27,6 +28,7 @@ _start:
     mov     x23, x4
     mov     x24, x5
     mov     x25, x6
+    mov     x26, x7
 
     // Single-core bring-up: park every CPU whose affinity != 0.
     mrs     x0, mpidr_el1
@@ -83,7 +85,7 @@ _start:
 
     // Enter Swift. kernel_main is `@_cdecl` and must not return; if it does,
     // fall through into the parking loop. x0 = dtb, x1-x3 = framebuffer handoff,
-    // x4 = ramdisk base, x5 = ramdisk size, x6 = ACPI RSDP.
+    // x4 = ramdisk base, x5 = ramdisk size, x6 = ACPI RSDP, x7 = memory map.
     mov     x0, x19
     mov     x1, x20
     mov     x2, x21
@@ -91,6 +93,7 @@ _start:
     mov     x4, x23
     mov     x5, x24
     mov     x6, x25
+    mov     x7, x26
     bl      kernel_main
 
 .Lhang:

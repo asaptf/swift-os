@@ -81,7 +81,8 @@ are transport fragments, not independently installable updates.
 sshd's exec accepts at most 8 argv words, so write the full command into a file
 under `/data` and run it with `/bin/sh <file>`. The parts are assembled in one
 growing array: on a 256 MiB system use parts just under 4 MiB, because 3 MiB
-parts pushed the doubling peak past free memory.
+parts pushed the doubling peak past free memory. Kernels before the UEFI
+memory-map handoff (see `docs/NOTES.md`) ran the Hetzner VM on 256 MiB.
 
 ## Verification
 

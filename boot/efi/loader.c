@@ -12,7 +12,8 @@
 //   3. Reserve the kernel's fixed load address and copy the embedded flat kernel
 //      image there, cleaning it to the point of coherency.
 //   4. GetMemoryMap + ExitBootServices to take ownership of the machine.
-//   5. Mask interrupts and jump to the kernel entry with the DTB pointer in x0.
+//   5. Mask interrupts and jump to the kernel entry with the DTB pointer in x0
+//      and the final memory map in x7.
 //
 // The firmware hands us EL1 with the MMU on (verified on AAVMF); the kernel's
 // boot stub turns the MMU and caches off, so no work is needed here beyond a
@@ -143,7 +144,20 @@ static void clean_dcache(UINT64 start, UINT64 len) {
 
 // Memory map scratch (static so requesting it does not perturb the map between
 // GetMemoryMap and ExitBootServices). QEMU virt's map is well under this.
-static UINT8 mmap_buf[16384];
+// 8-aligned: the kernel reads the final map in place (x7 handoff below).
+static UINT8 mmap_buf[16384] __attribute__((aligned(16)));
+
+// x7 handoff: the final memory map, the one ExitBootServices accepted. Without a
+// device tree (ACPI firmware, the Hetzner VM) it is the kernel's only source for
+// how much RAM there is and which of it the firmware still owns. Layout and
+// magic ("SWOSMMAP") match kernel/mm/efi_memmap.swift.
+#define SWOS_MEMMAP_MAGIC 0x50414D4D534F5753ULL
+static struct {
+    UINT64 magic;
+    UINT64 map;        // physical address of the descriptors (mmap_buf)
+    UINT64 size;       // bytes of descriptors
+    UINT64 desc_size;  // bytes per descriptor, as the firmware reports it
+} memmap_handoff __attribute__((aligned(16)));
 
 // U1g: ESP paths, as CHAR16 (UTF-16) arrays so we do not depend on the
 // toolchain's u"" literal. U1g-2 selects between two kernel slots (A/B) named by
@@ -737,15 +751,30 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
         s = bs->ExitBootServices(image_handle, mkey);
     }
 
+    // Hand the kernel the map ExitBootServices accepted. The kernel starts with
+    // the data cache off, so clean both the block and the descriptors to RAM.
+    UINT64 memmap = 0;
+    if (s == EFI_SUCCESS && dsize >= sizeof(EFI_MEMORY_DESCRIPTOR) &&
+        msize >= dsize && msize <= sizeof(mmap_buf)) {
+        memmap_handoff.magic = SWOS_MEMMAP_MAGIC;
+        memmap_handoff.map = (UINT64)(UINTN)mmap_buf;
+        memmap_handoff.size = msize;
+        memmap_handoff.desc_size = dsize;
+        clean_dcache((UINT64)(UINTN)mmap_buf, msize);
+        clean_dcache((UINT64)(UINTN)&memmap_handoff, sizeof(memmap_handoff));
+        memmap = (UINT64)(UINTN)&memmap_handoff;
+    }
+
     // Firmware is gone. Mask interrupts (its timer is still armed but unhandled)
     // and enter the kernel with the device-tree pointer in x0.
     __asm__ volatile("msr daifset, #0xf" ::: "memory");
 
     // x0=dtb, x1=framebuffer base, x2=(width<<32|height), x3=(stride<<32|format),
-    // x4=ramdisk base, x5=ramdisk size (H3), x6=ACPI RSDP (H5; 0 when absent).
-    typedef void (*kernel_entry_t)(UINT64, UINT64, UINT64, UINT64, UINT64, UINT64, UINT64);
+    // x4=ramdisk base, x5=ramdisk size (H3), x6=ACPI RSDP (H5; 0 when absent),
+    // x7=memory-map handoff (0 when ExitBootServices did not accept the map).
+    typedef void (*kernel_entry_t)(UINT64, UINT64, UINT64, UINT64, UINT64, UINT64, UINT64, UINT64);
     kernel_entry_t enter = (kernel_entry_t)(UINTN)KERNEL_LOAD_ADDR;
-    enter((UINT64)(UINTN)dtb, fb_base, fb_dims, fb_strfmt, ramdisk_base, ramdisk_size, rsdp);
+    enter((UINT64)(UINTN)dtb, fb_base, fb_dims, fb_strfmt, ramdisk_base, ramdisk_size, rsdp, memmap);
 
     for (;;) {}
     return EFI_SUCCESS;

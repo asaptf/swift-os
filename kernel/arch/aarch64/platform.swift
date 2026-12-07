@@ -130,12 +130,79 @@ private(set) var platformDiscoveredFromAcpi = false
 
 private let qemuDirectBootDtbAddr: UInt = 0x4FF0_0000
 
+/// The UEFI loader's memory map (x7), kept for pmmInit so the firmware's
+/// reserved RAM stays out of the allocator. Invalid on non-UEFI boot paths, and
+/// when the map lies outside the RAM the kernel maps.
+private(set) var platformEfiMemmap = EfiMemmap()
+
+/// Upper bound on RAM the kernel takes from the memory map. The PMM's metadata
+/// lives in the 1 GiB low zone and the high-RAM window sits below the PCIe ECAM
+/// mapping; 64 GiB keeps both comfortably in range.
+private let platformMaxRamBytes: UInt = 64 << 30
+
+/// The kernel's load address (kernel.ld): the RAM run that holds it is ours.
+private let platformKernelLoadOffset: UInt = 0x8_0000
+
 /// Discover the hardware map and update `platform`.
 ///
 /// Prefer ACPI when the UEFI loader passed an RSDP (the real Hetzner firmware
 /// publishes no FDT — H0); else the device tree from x0; else scan RAM for an
-/// FDT; else keep the compiled-in QEMU virt defaults.
-func platformInit(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
+/// FDT; else keep the compiled-in QEMU virt defaults. Then apply the UEFI memory
+/// map, if the loader passed one.
+func platformInit(_ dtbPhys: UInt, _ acpiRsdp: UInt, _ memmapHandoff: UInt) {
+    platformDiscover(dtbPhys, acpiRsdp)
+    platformApplyEfiMemmap(memmapHandoff)
+}
+
+/// MMU-off physical read for the memory-map parser: RAM is identity-mapped and
+/// every load it issues is 8-byte aligned.
+@inline(__always)
+private func platformPhysLoad64(_ pa: UInt) -> UInt64 {
+    UnsafePointer<UInt64>(bitPattern: pa)!.pointee
+}
+
+/// Take what the UEFI memory map says about RAM. On the ACPI path nothing else
+/// knows the RAM size (it stayed at the 256 MiB default), so it becomes the
+/// gap-free RAM run holding the kernel. On the device-tree path the DT's memory
+/// node stays authoritative and the map only marks what the firmware still owns.
+private func platformApplyEfiMemmap(_ handoff: UInt) {
+    var m = EfiMemmap()
+    guard efiMemmapRead(handoff: handoff, load: platformPhysLoad64, into: &m) else { return }
+    var runBase: UInt = 0
+    var runEnd: UInt = 0
+    guard efiMemmapRamRun(m, containing: platform.ramBase + platformKernelLoadOffset,
+                          load: platformPhysLoad64, base: &runBase, end: &runEnd),
+          runEnd > platform.ramBase else {
+        uartPuts("M9 platform: UEFI memory map has no RAM at the kernel, ignored\n")
+        return
+    }
+    // Only the QEMU-virt / Hetzner layout (RAM at 0x4000_0000) has the high-RAM
+    // window that makes RAM past 1 GiB usable; other boards keep their size.
+    if platformDiscoveredFromAcpi && platform.ramBase == 0x4000_0000 {
+        var size = runEnd - platform.ramBase
+        if size > platformMaxRamBytes { size = platformMaxRamBytes }
+        platform.ramSize = size
+    }
+    // pmmInit re-reads the map with the MMU on, through the identity map or the
+    // high-RAM window, which together cover exactly [ramBase, ramBase + ramSize).
+    let ramEnd = platform.ramBase + platform.ramSize
+    guard m.map >= platform.ramBase, m.map + m.size <= ramEnd else {
+        uartPuts("M9 platform: UEFI memory map lies outside RAM, ignored\n")
+        return
+    }
+    platformEfiMemmap = m
+    uartPuts("M9 platform: UEFI memory map ")
+    uartPutUInt(UInt64(m.count))
+    uartPuts(" entries, RAM run ")
+    uartPutHex(runBase)
+    uartPuts("..")
+    uartPutHex(runEnd)
+    uartPuts(", kernel RAM ")
+    uartPutUInt(UInt64(platform.ramSize >> 20))
+    uartPuts(" MiB\n")
+}
+
+private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
     // 0. ACPI (the real Hetzner firmware path). Everything is applied here, with
     //    the MMU off, because the ACPI tables sit high in RAM (unmapped once the
     //    MMU is on). GIC/UART/ECAM are single aligned stores; CPU topology goes

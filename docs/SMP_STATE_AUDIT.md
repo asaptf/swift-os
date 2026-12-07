@@ -38,6 +38,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/arch/aarch64/platform.swift:datafsRootUuidSet`
 - `kernel/arch/aarch64/platform.swift:platform`
 - `kernel/arch/aarch64/platform.swift:platformDiscoveredFromAcpi`
+- `kernel/arch/aarch64/platform.swift:platformEfiMemmap`
 - `kernel/arch/aarch64/platform.swift:recoveryMode`
 - `kernel/crypto/sysrng.swift:bytesSinceReseed`
 - `kernel/crypto/sysrng.swift:drbgCounter`

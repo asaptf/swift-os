@@ -10,8 +10,10 @@
 // Memory map (QEMU `virt`, -m 256M):
 //   [0x4008_0000 .. __image_end)   kernel image + boot stack + early heap
 //   [__image_end  .. ramEnd)       managed by the PMM (bitmap lives at its head)
-// where ramEnd = platform.ramBase + platform.ramSize, discovered from the DTB
-// by platformInit (default RAM base 0x4000_0000 + 256 MiB = 0x5000_0000).
+// where ramEnd = platform.ramBase + platform.ramSize, discovered by platformInit
+// from the DTB or, on the UEFI/ACPI path, from the loader's memory map (default
+// RAM base 0x4000_0000 + 256 MiB = 0x5000_0000). Inside that range the RAM base
+// image and the firmware's reserved memory are kept out of the allocator.
 
 private var pmm: PageAllocator? = nil
 // LM4 PMM zoning: the kernel's linear identity map covers only the first 1 GiB of
@@ -66,11 +68,16 @@ func pmmInit() {
     let refsStart = (regionStart + bitmapBytes + (PageAllocator.pageSize - 1))
                   & ~(PageAllocator.pageSize - 1)
     let refs = UnsafeMutablePointer<UInt16>(bitPattern: refsStart)!
+    let refsBytes = UInt(pageCount) * 2
+    let metaEnd = refsStart + refsBytes
+
+    // Creating the allocator zeroes [regionStart, metaEnd). Nothing still needed
+    // may sit there: not the base image the loader staged, and not the UEFI
+    // memory map, which is read below once the allocator exists.
+    pmmCheckMetadataPlacement(regionStart, metaEnd)
     var allocator = PageAllocator(base: regionStart, pageCount: pageCount, bitmap: bitmap, refs: refs)
 
     // Protect the bitmap + refcount table frames.
-    let refsBytes = UInt(pageCount) * 2
-    let metaEnd = refsStart + refsBytes
     let metaPages = Int((metaEnd - regionStart + (PageAllocator.pageSize - 1)) / PageAllocator.pageSize)
     allocator.reserve(base: regionStart, count: metaPages)
 
@@ -85,6 +92,22 @@ func pmmInit() {
         let e = fbEnd > ramEnd ? ramEnd : fbEnd
         if e > s {
             allocator.reserve(base: s, count: Int((e - s) / PageAllocator.pageSize))
+        }
+    }
+
+    // The base image the UEFI loader staged in RAM (H3) is read for as long as
+    // the system runs, and the firmware keeps parts of RAM for itself (runtime
+    // services, ACPI tables, reserved holes). None of it may be handed out.
+    var baseImagePages = 0
+    if ramdiskAvailable() {
+        baseImagePages = pmmReserveRange(&allocator, ramdiskBase, ramdiskBase + ramdiskSize,
+                                         regionStart, ramEnd)
+    }
+    var firmwarePages = 0
+    if platformEfiMemmap.valid {
+        efiMemmapForEachReserved(platformEfiMemmap, from: regionStart, to: ramEnd,
+                                 load: pmmFrameLoad64) { s, e in
+            firmwarePages += pmmReserveRange(&allocator, s, e, regionStart, ramEnd)
         }
     }
 
@@ -103,6 +126,49 @@ func pmmInit() {
     uartPuts(" free frames (")
     uartPutUInt(UInt64(pmmLowZoneFrames))
     uartPuts(" low)\n")
+    if baseImagePages > 0 || firmwarePages > 0 {
+        uartPuts("pmm: kept ")
+        uartPutUInt(UInt64(baseImagePages * 4))
+        uartPuts(" KiB for the base image, ")
+        uartPutUInt(UInt64(firmwarePages * 4))
+        uartPuts(" KiB for firmware\n")
+    }
+}
+
+/// Physical read of the UEFI memory map once the MMU is on: low RAM through the
+/// identity map, RAM past 1 GiB through the high-RAM window.
+@inline(__always)
+private func pmmFrameLoad64(_ pa: UInt) -> UInt64 {
+    UnsafePointer<UInt64>(bitPattern: frameVA(pa))!.pointee
+}
+
+/// Reserve the frames of [start, end) that fall inside the managed region
+/// [lo, hi); returns how many frames that covered.
+private func pmmReserveRange(_ allocator: inout PageAllocator, _ start: UInt, _ end: UInt,
+                             _ lo: UInt, _ hi: UInt) -> Int {
+    let s = (start < lo ? lo : start) & ~(PageAllocator.pageSize - 1)
+    var e = end > hi ? hi : end
+    e = (e + (PageAllocator.pageSize - 1)) & ~(PageAllocator.pageSize - 1)
+    guard e > s else { return 0 }
+    let count = Int((e - s) / PageAllocator.pageSize)
+    allocator.reserve(base: s, count: count)
+    return count
+}
+
+/// Stop rather than boot on top of something the PMM metadata would erase. With
+/// several GiB the metadata runs to a few MiB past the kernel image; the loader
+/// places the base image and its own data high, so this only fires if that ever
+/// changes — and then loudly, instead of corrupting the root filesystem.
+private func pmmCheckMetadataPlacement(_ start: UInt, _ end: UInt) {
+    if ramdiskAvailable() && start < ramdiskBase + ramdiskSize && ramdiskBase < end {
+        uartPuts("panic: pmm_init metadata would overwrite the RAM base image\n")
+        while true {}
+    }
+    let m = platformEfiMemmap
+    if m.valid && start < m.map + m.size && m.map < end {
+        uartPuts("panic: pmm_init metadata would overwrite the UEFI memory map\n")
+        while true {}
+    }
 }
 
 @_cdecl("pmm_alloc_page")
