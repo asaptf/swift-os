@@ -79,6 +79,12 @@ private func pkgStoreUnlock(_ daif: UInt64) {
     withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockRelease($0, daif) }
 }
 
+/// Called first by every `...Locked` function below: they rely on the caller
+/// holding this lock, and a missed lock is a race nothing else would catch.
+@inline(__always)
+private func pkgStoreAssertLocked() {
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAssertHeld($0) }
+}
 
 private func pkgLe32(_ p: UnsafePointer<UInt8>, _ off: Int) -> UInt32 {
     UInt32(p[off]) | (UInt32(p[off + 1]) << 8) |
@@ -528,6 +534,7 @@ private func pkgClearActivePayloads() {
 }
 
 private func pkgStoreS4dInvariantsLocked() -> Bool {
+    pkgStoreAssertLocked()
     if pkgActivePayloadCountValue < 0 || pkgActivePayloadCountValue > pkgStoreMaxPayloads {
         return false
     }

@@ -64,6 +64,12 @@ private func netUnlock(_ daif: UInt64) {
     withUnsafeMutablePointer(to: &netSpinLock) { spinLockRelease($0, daif) }
 }
 
+/// Called first by every `...Locked` function below: they rely on the caller
+/// holding this lock, and a missed lock is a race nothing else would catch.
+@inline(__always)
+private func netAssertLocked() {
+    withUnsafeMutablePointer(to: &netSpinLock) { spinLockAssertHeld($0) }
+}
 
 private var sockInUse = [Bool](repeating: false, count: maxSockets)
 private var sockBound = [Bool](repeating: false, count: maxSockets)
@@ -125,7 +131,8 @@ func socketFamilyOf(_ s: Int) -> Int {
 }
 
 private func allocEphemeralPortLocked(for s: Int) -> UInt16 {
-    nextEphemeralPort(cursor: &ephemeralCursor) { localPortInUseLocked($0, except: s) }
+    netAssertLocked()
+    return nextEphemeralPort(cursor: &ephemeralCursor) { localPortInUseLocked($0, except: s) }
 }
 
 /// Bring up the NIC once and create the shared NetStack.
@@ -513,6 +520,7 @@ func netPump() {
 
 @discardableResult
 private func netPumpLocked() -> RxOutcome {
+    netAssertLocked()
     var outcome = RxOutcome()
     if !netReady { return outcome }
     outcome = virtioNetPoll(&gNet)
@@ -694,6 +702,7 @@ private func socketAlloc(owner: UInt32, proto: UInt8, family: Int = AF_INET) -> 
 }
 
 private func socketAllocLocked(owner: UInt32, proto: UInt8, family: Int = AF_INET) -> Int {
+    netAssertLocked()
     if !netReady { return Errno.netDown.code }
     for s in 0..<maxSockets where !sockInUse[s] {
         sockInUse[s] = true; sockBound[s] = false; sockPort[s] = 0
@@ -726,12 +735,14 @@ func socketBind(_ s: Int, port: UInt16) -> Int {
 }
 
 private func isConnectedTCPLocked(_ s: Int) -> Bool {
-    sockProto[s] == sockProtoTCP && !sockIsListener[s] && sockRemotePort[s] != 0
+    netAssertLocked()
+    return sockProto[s] == sockProtoTCP && !sockIsListener[s] && sockRemotePort[s] != 0
 }
 
 /// Release a socket slot without any protocol action (the caller has already
 /// sent whatever the peer must see).
 private func freeSocketSlotLocked(_ s: Int) {
+    netAssertLocked()
     sockInUse[s] = false; sockBound[s] = false; sockPort[s] = 0
     sockHead[s] = 0; sockCount[s] = 0
     sockProto[s] = sockProtoUDP; sockIsListener[s] = false; sockListenerOf[s] = -1
@@ -749,6 +760,7 @@ private func freeSocketSlotLocked(_ s: Int) {
 /// return their slots. Accepted connections belong to their fds and are only
 /// detached from the listener index, which is about to be reused.
 private func dropListenerChildrenLocked(_ l: Int) {
+    netAssertLocked()
     let now = systemTicks
     for c in 0..<maxSockets where sockInUse[c] && sockListenerOf[c] == l {
         if sockAccepted[c] {
@@ -764,6 +776,7 @@ private func dropListenerChildrenLocked(_ l: Int) {
 }
 
 private func pendingConnCountLocked(_ l: Int) -> Int {
+    netAssertLocked()
     var n = 0
     for c in 0..<maxSockets where sockInUse[c] && sockListenerOf[c] == l && !sockAccepted[c] {
         n += 1
@@ -1251,6 +1264,7 @@ func socketPollReadable(_ s: Int) -> Bool {
 }
 
 private func socketPollReadableLocked(_ s: Int) -> Bool {
+    netAssertLocked()
     if !socketValidLocked(s) { return false }
     if sockProto[s] == sockProtoTCP {
         if sockIsListener[s] {
@@ -1289,6 +1303,7 @@ func socketClose(_ s: Int) {
 }
 
 private func netS4eInvariantsLocked() -> Bool {
+    netAssertLocked()
     if netReady && !virtioNetAvailable() { return false }
     var s = 0
     while s < maxSockets {

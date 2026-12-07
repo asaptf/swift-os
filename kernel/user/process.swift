@@ -557,6 +557,12 @@ private func processSlotStorageUnlock(_ daif: UInt64) {
     withUnsafeMutablePointer(to: &processSlotStorageSpinLock) { spinLockRelease($0, daif) }
 }
 
+/// Called first by every `...Locked` function below: they rely on the caller
+/// holding this lock, and a missed lock is a race nothing else would catch.
+@inline(__always)
+private func processSlotStorageAssertLocked() {
+    withUnsafeMutablePointer(to: &processSlotStorageSpinLock) { spinLockAssertHeld($0) }
+}
 
 @inline(__always)
 private func processAlignUp(_ value: Int, _ alignment: Int) -> Int {
@@ -805,6 +811,7 @@ private func processFreeSegmentPages(base: UInt, pages: Int) {
 /// Publish capacity by appending whole PMM-backed segments. Never copies live
 /// slot storage. Caller must hold processSlotStorageLock.
 private func processInstallSlotStorageLocked(capacity newCapacity: Int) -> Bool {
+    processSlotStorageAssertLocked()
     if newCapacity <= processSlotBackingCapacity { return true }
     processEnsureSlotLayout()
     processBindFieldFacades()
@@ -845,6 +852,7 @@ private func processInstallSlotStorage(capacity newCapacity: Int) -> Bool {
 /// Caller must hold processSlotStorageLock (irq-masked). Freeing is deferred
 /// only until the lock is held — there is no unlocked free path.
 private func processTryShrinkSlotStorageLocked() {
+    processSlotStorageAssertLocked()
     while processSegmentCount > 1 {
         let top = processSegmentCount - 1
         let slotBase = top * processSegmentSlots

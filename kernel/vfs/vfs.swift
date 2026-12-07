@@ -428,6 +428,12 @@ private func vfsUnlock(_ daif: UInt64) {
     withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockRelease($0, daif) }
 }
 
+/// Called first by every `...Locked` function below: they rely on the caller
+/// holding this lock, and a missed lock is a race nothing else would catch.
+@inline(__always)
+private func vfsAssertLocked() {
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAssertHeld($0) }
+}
 
 // ---- construction ---------------------------------------------------------
 
@@ -1971,6 +1977,7 @@ func vfsApplyCellNamespace(slot childSlot: Int, cellRaw: UInt32) {
 // later cell_create). The caller must hold the handle — a process that was never
 // given it cannot name the cell.
 private func cellRawForControlHandleLocked(_ proc: Int, _ fd: Int) -> Int {
+    vfsAssertLocked()
     guard fd >= 0 && fd < maxFDs && fdEntry(proc, fd).inUse else { return Errno.badFD.code }
     let entry = fdEntry(proc, fd)
     guard entry.kind == .cell else { return Errno.badFD.code }
@@ -2040,6 +2047,7 @@ private func findDeviceByName(_ name: UnsafePointer<UInt8>) -> Int {
 }
 
 private func writeDeviceInfoLocked(_ dev: Int, _ out: UnsafeMutablePointer<UInt8>) {
+    vfsAssertLocked()
     for i in 0..<Int(deviceInfoSize) { out[i] = 0 }
     let raw = UnsafeMutableRawPointer(out)
     raw.storeBytes(of: devices[dev].kind, toByteOffset: 0, as: UInt32.self)
@@ -2800,6 +2808,7 @@ private func allocPipe() -> Int {
 }
 
 private func vfsS4bAccountingSelfTestLocked() -> Bool {
+    vfsAssertLocked()
     if nodes == nil || nodeCount <= 0 || !nodes[0].inUse || !nodes[0].isDir {
         return false
     }
