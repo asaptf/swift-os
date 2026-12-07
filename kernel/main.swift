@@ -1316,6 +1316,11 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     panicReboot(seconds: 0)
 #endif
 
+#if SPINLOCK_MISUSE_INJECT
+    // Test-only (the spinlock-misuse-test kernel variant), at the same early point.
+    spinLockMisuseInject()
+#endif
+
     let swiftRaw = UnsafeMutableRawPointer.allocate(byteCount: 24, alignment: 16)
     swiftRaw.storeBytes(of: UInt64(0x1234_5678_90AB_CDEF), as: UInt64.self)
     swiftRaw.deallocate()

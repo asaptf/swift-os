@@ -490,6 +490,10 @@ func fdtParseInto(_ base: UnsafePointer<UInt8>, _ info: inout PlatformInfo) {
                             // Opt-in: `selftest=1` restores the full pre-login
                             // milestone demo sequence (default is skip).
                             if bytesContain(valPtr, len, "selftest=1") { fdtSelftestRequested = true }
+#if SPINLOCK_MISUSE_INJECT
+                            if bytesContain(valPtr, len, "spinlock-misuse=release") { spinLockMisuseMode = 1 }
+                            if bytesContain(valPtr, len, "spinlock-misuse=assert") { spinLockMisuseMode = 2 }
+#endif
                             fdtParseDatafsRoot(valPtr, len)
                         }
                     }

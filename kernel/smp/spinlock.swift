@@ -168,3 +168,34 @@ private func spinLockReportStall(_ lock: UnsafeMutablePointer<SpinLock>, holder:
     spinLockPutHolder(holder)
     uartPuts(")\n")
 }
+
+#if SPINLOCK_MISUSE_INJECT
+// Test-only (the spinlock-misuse-test kernel variant). Each mode misuses a lock
+// the way that used to freeze the machine or race silently, and must now panic
+// naming the lock. The mode comes from /chosen/bootargs:
+//   (none)                   take one lock twice on the same CPU;
+//   spinlock-misuse=release  release a lock nobody holds;
+//   spinlock-misuse=assert   claim a lock is held when it is not.
+// Never compiled into a production kernel.
+var spinLockMisuseMode = 0
+private var spinLockInjectLock = SpinLock("inject-test")
+
+func spinLockMisuseInject() -> Never {
+    withUnsafeMutablePointer(to: &spinLockInjectLock) { lock in
+        switch spinLockMisuseMode {
+        case 1:
+            uartPuts("spinlock-misuse-test: releasing a lock nobody holds\n")
+            spinLockRelease(lock, irq_save())
+        case 2:
+            uartPuts("spinlock-misuse-test: asserting a lock nobody holds\n")
+            spinLockAssertHeld(lock)
+        default:
+            uartPuts("spinlock-misuse-test: taking one lock twice\n")
+            _ = spinLockAcquire(lock)
+            _ = spinLockAcquire(lock)
+        }
+    }
+    uartPuts("spinlock-misuse-test: misuse went unnoticed\n")
+    while true {}
+}
+#endif

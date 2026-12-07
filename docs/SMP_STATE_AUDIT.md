@@ -346,6 +346,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/smp/percpu.swift:smpTlbShootdownRequestGeneration`
 - `kernel/smp/secondary.c:smp_secondary_mailboxes`
 - `kernel/smp/secondary.c:smp_secondary_stacks`
+- `kernel/smp/spinlock.swift:spinLockInjectLock`
+- `kernel/smp/spinlock.swift:spinLockMisuseMode`
 - `kernel/timer/generic_timer.swift:systemTicks`
 - `kernel/timer/generic_timer.swift:timerHz`
 - `kernel/timer/generic_timer.swift:timerIntervalTicks`
