@@ -66,7 +66,8 @@ touches shared behavior or a release candidate.
 | --- | --- | --- |
 | Documentation only | `git diff --check`, `make docs-test` | Links, commands, or examples depend on changed code |
 | Host-only parser, manifest, or crypto logic | Host Swift unit test for that file | The logic feeds a booting user-visible path |
-| Kernel or userland build rule | `make build` | The artifact is staged into `build/base.img` or booted |
+| Kernel build rule | `make build` | The kernel image is booted |
+| Userland build rule | `make base-image` (builds and stages the userland ELFs) | The program is exercised by a QEMU test |
 | Base-image contents or accounts | `make base-image`, then the focused VFS/login test | A release candidate or shared boot path is affected |
 | One guest command | Command-specific QEMU test | Shell, VFS, process, or capability behavior changes broadly |
 | Network service or client | Service-specific network test, such as `make sshd-supervision-test` for SSHD restart behavior | Shared socket, virtio-net, DNS, TLS, or polling behavior changes |
@@ -114,6 +115,10 @@ The normal test suite expects:
 | AAVMF firmware | UEFI disk boot tests |
 | `curl` | HTTP and service tests |
 | Host Swift compiler | Host Swift unit tests |
+| `aarch64-elf-gcc` and the newlib sysroot (`make newlib`) | Newlib-linked base-image programs (busybox, `sqlite3`, `nginx`, compat probes) |
+| `openssl` | Host TLS servers in `tests/tls_test.sh` and `tests/tls_truststore_test.sh` |
+| `nc` | Host side of `tests/tcp_echo_test.sh` and `tests/udp_echo_test.sh` |
+| OpenSSH client and server | `tests/ssh_transport_test.sh` and the `sshd_*` tests |
 
 Check tool paths with:
 
@@ -158,6 +163,9 @@ entries for every program staged into the base image's `/bin`. It also checks
 that every executable host Swift tool built from `tools/*.swift` is covered by
 [HOST_TOOL_REFERENCE.md](HOST_TOOL_REFERENCE.md), and that every checked
 `ports/*/*/Port.json` recipe is visible from the ports/package reference docs.
+`make docs-test` then also runs `make phase1-roadmap-test`,
+`make api-complete-examples-test`, `make examples-verification-test`, and
+`make stability-coverage-test`.
 
 ## Full Gate
 
@@ -175,6 +183,12 @@ Command:
 make test
 ```
 
+QEMU harnesses run through `tests/lib/run_qemu_harness.sh`, which retries a
+run that ended without a `PASS:`/`FAIL:` line (an infrastructure flake) and logs
+retries to `build/qemu-harness-retries.log`; a substantive `FAIL:` is never
+retried. Partway through, the gate rebuilds the disk with `BASE_PROFILE=prod` for
+the production-profile and `/data` tests, then restores the default base image.
+
 Current full-gate coverage includes:
 
 - Documentation fence, local-link/anchor, API table, Swift bridge,
@@ -188,12 +202,16 @@ Current full-gate coverage includes:
 - Direct QEMU boot and userland smoke.
 - SMP boot smoke with `SMP_CPUS=4`.
 - UEFI disk boot in single-core and SMP profiles.
-- Virtio block and virtio net.
+- Virtio block and virtio net, including virtio-pci, ACPI, and the Hetzner
+  topology.
+- Persistent `/data` (datafs), `fsync`, and SQLite on `/data`; nginx over HTTP
+  and HTTPS.
 - IPv4, IPv6, UDP, TCP, DNS, TLS, HTTP, and zero-copy throughput guard paths.
 - SSHD/static-IPv6 Hetzner deploy evidence bundle generation.
 - VFS, disk exec, console login, capability enforcement, redirection, core
-  commands, busybox shell, `vi`, `top`, threads, mmap, packages, and LLM
-  serving.
+  commands, busybox shell, `vi`, `top`, threads, mmap, packages, LLM
+  serving, and SSHD SFTP.
+- C6/C7 Cells: accounting, namespace roots, caps, teardown, and supervision.
 - C5 driver-service/device-authority readiness, including restartable
   supervision, device grant transfer, discovery metadata, authority
   withholding, metadata-only rights, and guest denial before grant minting.
@@ -250,7 +268,8 @@ make ports-test
 | Local / operator | `make ports-test` (or a CI group target) | On demand when those ports or the runtime shim change |
 | CI `ci · ports` | matrix: `ports-mc-stack-test` / `ports-bash-test` / `ports-zsh-test` + `ports-gate` | Weekly (Sunday 04:00 UTC) and `workflow_dispatch` |
 | CI `ci · nightly` | `make test` | Daily — does **not** include the five harnesses |
-| CI `ci · fast` | `make ci-test` | Every PR / push to main — unchanged |
+| CI `ci · fast` | `make host-test`, `make ci-test`, `make release-manifest` | Every PR / push to main |
+| CI `ci · nightly` (second job) | `make prod-boot-test`, `make hetzner-deploy-pipeline-test`, `make hetzner-deploy-test` | Daily |
 
 Coverage must not silently disappear: the five harnesses still exist unchanged;
 only their scheduling gate moved. Content stamps (`build/<name>.inputs-hash`
@@ -328,7 +347,7 @@ kernel state.
 Examples:
 
 ```sh
-/usr/bin/swiftc tests/base_image_test.swift -o build/base_image_test
+/usr/bin/swiftc tests/base_image_test.swift kernel/crypto/sha256.swift -o build/base_image_test
 build/base_image_test build/base.img
 ```
 
@@ -411,19 +430,29 @@ Notes:
   Linux hosts without usable IPv6), those tests fall back to the IPv6
   link-local/NDP smoke. The host `net_test` covers protocol logic more
   aggressively.
-- TLS support is a smoke path; certificate trust policy is not production-ready.
+- `tlsget`, `acme`, and `swupdate` verify server certificates by default against
+  the baked `/etc/ssl/cert.pem`; host TLS tests that use a self-signed server
+  pass `--insecure` or `--cafile`. `make tls-verify-test` and
+  `make tls-truststore-test` cover verification.
 
 Use [Networking Guide](NETWORKING_GUIDE.md) for the complete runbook.
 
 ## Package Tests
 
-Package tests cover three current paths:
+The first three package paths run in `make test`; the others are focused gates
+run when package or ports code changes:
 
 | Path | Command |
 | --- | --- |
 | Read-only package payload overlay | `make package-overlay-test` |
 | Package-store boot activation | `make package-store-test` |
 | Local package install flow | `make package-local-install-test` |
+| Remove, then reboot with the same store | `make package-remove-test` |
+| Signed repository install (with a dependency) | `make package-repo-install-test` |
+| Lua from a source-port repository | `make package-lua-repo-install-test` |
+| Ports seed repository (13 installs) | `make package-ports-seed-repo-install-test` |
+| Static-host and DNS-resolved repository URLs | `make package-static-host-repo-install-test`, `make package-static-host-dns-repo-install-test` |
+| Hosted URL install | `make package-hosted-url-install-test` |
 
 Useful direct scripts:
 

@@ -43,7 +43,7 @@ format, manifest, signature, or fixture.
 | `build/pkgstore` | `make pkgstore` | Create and inspect package-store disk images. | `tests/pkgstore_tool_test.swift`, `make package-store-test` |
 | `build/pkgrepo` | `make pkgrepo` | Create and verify signed static HTTP package repositories. | `tests/pkgrepo_tool_test.swift`, `make package-repo-install-test` |
 | `build/sitepack` | `make sitepack` | Pack a static-site directory into a signed `SWSITE` bundle (and verify one) for reflash-free site updates via `/bin/swupdate`. | `make site-bundle-test`, `make site-update-test` |
-| `build/swport` | `make swport` | Validate/list/inspect the ports catalog, emit the catalog-driven packaged seed list, validate/fetch/manifest/package/repo-fixture the checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and `databases/sqlite` recipes, and validate/manifest the `ports/net/curl/Port.json`, `ports/security/acme-sh/Port.json`, `ports/lang/nodejs/Port.json`, `ports/lang/npm/Port.json`, and `ports/sysutils/pm2/Port.json` intake scaffolds. | `make ports-catalog-test`, `make ports-recipe-test` |
+| `build/swport` | `make swport` | Validate/list/inspect the ports catalog, emit the catalog-driven packaged seed list, validate/fetch/manifest/package/repo-fixture the checked Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, curl, nginx, and `databases/sqlite` recipes, and validate/manifest the `ports/security/acme-sh/Port.json`, `ports/lang/nodejs/Port.json`, `ports/lang/npm/Port.json`, and `ports/sysutils/pm2/Port.json` intake scaffolds. | `make ports-catalog-test`, `make ports-recipe-test` |
 | `scripts/build-lua.sh` | `make ports-lua-repo-fixture` | Cross-build static AArch64 `lua`/`luac`, package them, and publish a signed local repository fixture. | `make ports-lua-repo-fixture`, `make package-lua-repo-install-test` |
 | `scripts/build-zlib.sh` | `make ports-zlib-repo-fixture` | Cross-build static zlib, headers, pkgconf metadata, and `minigzip`, then publish a signed local repository fixture. | `make ports-zlib-repo-fixture` |
 | `scripts/build-bzip2.sh` | `make ports-bzip2-repo-fixture` | Cross-build static bzip2 CLI tools, `libbz2.a`, header, and pkgconf metadata, then publish a signed local repository fixture. | `make ports-bzip2-repo-fixture` |
@@ -54,7 +54,8 @@ format, manifest, signature, or fixture.
 | `scripts/build-openssl.sh` | `make ports-openssl-repo-fixture` | Cross-build the static OpenSSL CLI and version marker, then publish a signed local repository fixture. | `make ports-openssl-repo-fixture` |
 | `scripts/build-pcre2.sh` | `make ports-pcre2-repo-fixture` | Cross-build static PCRE2 libraries, headers, pkgconf metadata, and `pcre2grep`, then publish a signed local repository fixture. | `make ports-pcre2-repo-fixture` |
 | `scripts/build-tzdata.sh` | `make ports-tzdata-repo-fixture` | Compile IANA time zone data with host `zic`, package `/usr/share/zoneinfo`, and publish a signed local repository fixture. | `make ports-tzdata-repo-fixture` |
-| `scripts/build-nginx.sh` | `make ports-nginx-repo-fixture` | Cross-build minimal static HTTP-only nginx, package it, and publish a signed local repository fixture. | `make ports-nginx-repo-fixture` |
+| `scripts/build-curl.sh` | `make ports-curl-repo-fixture` | Cross-build static HTTP-only `curl`, package it, and publish a signed local repository fixture. | `make ports-curl-repo-fixture` |
+| `scripts/build-nginx.sh` | `make ports-nginx-repo-fixture` | Cross-build static nginx with the SSL module linked against the OpenSSL port, package it, and publish a signed local repository fixture. | `make ports-nginx-repo-fixture` |
 | `scripts/build-sqlite.sh` | `make ports-sqlite-repo-fixture` | Cross-build static SQLite, package `sqlite3`, `libsqlite3.a`, headers, and pkgconf metadata, then publish a signed local repository fixture. | `make ports-sqlite-repo-fixture` |
 | `scripts/build-rsync.sh` | `make ports-rsync-repo-fixture` | Cross-build the static `rsync` CLI from `ports/net/rsync/Port.json` (R1: build + `rsync --version`; no TLS/xattr/ACL/symlink), package it, and publish a signed local repository fixture. | `make ports-rsync-repo-fixture`, `make rsync-test` |
 | `scripts/build-ports-seed-repo.sh` | `make ports-seed-repo-fixture` | Publish every catalog entry with `status: "packages"` into one signed local seed repository. | `make package-ports-seed-repo-install-test` |
@@ -63,6 +64,7 @@ format, manifest, signature, or fixture.
 | `build/modelmanifest` | `make base-image` | Generate verified model bundle manifests. | `./tests/llm_serve_test.sh` |
 | `build/modelsign` | `make base-image` | Generate model signing keys and sign/verify manifests. | `./tests/llm_serve_test.sh` |
 | `build/quantize` | `make model` | Quantize TinyStories checkpoints for AI inference. | `./tests/llm_run_test.sh` |
+| `build/systemdisk` | `make system-disk` | Assemble the single-disk GPT system image (ESP, base A/B update store, and `/data` partition) used for Hetzner installation. | `make system-disk-test` |
 | `build/ggufdump` | `make ggufdump` | Parse a GGUF model with the shared reader and print header, hyperparameters, tokenizer summary, and tensor table. | `make gguf-dump-test` |
 | `build/releasemanifest` | `make release-manifest` | Emit `build/release-manifest.json` with version, toolchain, git, and artifact SHA-256 metadata. | `make release-manifest` |
 | `make node-test` | `make node-test` | Opt-in QEMU smoke: repack `base-image` with `INCLUDE_NODE=1`, then `node --version` and `node -e "console.log(6*7)"` (2 GiB DTB). Requires `build/node.elf` from Docker (`scripts/build-node-docker.sh` + `scripts/link-node.sh`). | `tests/node_test.sh` |
@@ -74,8 +76,11 @@ format, manifest, signature, or fixture.
 by the guest VFS.
 
 ```text
-basepack <root-dir> <output-image>
+basepack <root-dir> <output-image> [signing-seed]
 ```
+
+With a signing seed, the image is signed with that Ed25519 key; the Makefile
+passes the image-signing seed.
 
 Normal use is through the Makefile:
 
@@ -240,10 +245,12 @@ paths inside QEMU. See [UPDATE_GUIDE.md](UPDATE_GUIDE.md) for the operator runbo
 ## Ports And Recipe Tool
 
 `swport` implements the checked ports catalog and recipe subcommands for the
-current twelve-package seed: Lua, zlib, bzip2, zstd, xz, libarchive,
-ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite. It also validates
-the planned curl/acme.sh intake recipes and the Node.js/npm/PM2 runtime scaffolds at
-`ports/net/curl/Port.json`, `ports/security/acme-sh/Port.json`,
+packaged recipes it tests: Lua, zlib, bzip2, zstd, xz, libarchive,
+ca-certificates, OpenSSL, pcre2, tzdata, curl, nginx, and sqlite. The catalog
+has 14 `status: "packages"` entries; the 14th, rsync, is built and published by
+`scripts/build-rsync.sh` but is not covered by `make ports-recipe-test`. It also
+validates the acme.sh intake recipe and the Node.js/npm/PM2 runtime scaffolds at
+`ports/security/acme-sh/Port.json`,
 `ports/lang/nodejs/Port.json`, `ports/lang/npm/Port.json`, and
 `ports/sysutils/pm2/Port.json`.
 The tool validates catalog metadata, emits the `status: "packages"` seed list,
@@ -355,7 +362,8 @@ Use `make ports-catalog-test` before changing `ports/catalog.json`, and
 `make ports-zstd-repo-fixture`, `make ports-xz-repo-fixture`,
 `make ports-libarchive-repo-fixture`, `make ports-ca-certificates-repo-fixture`,
 `make ports-openssl-repo-fixture`, `make ports-pcre2-repo-fixture`, `make ports-tzdata-repo-fixture`,
-`make ports-nginx-repo-fixture`, and `make ports-sqlite-repo-fixture`) plus
+`make ports-curl-repo-fixture`, `make ports-nginx-repo-fixture`,
+`make ports-sqlite-repo-fixture`, and `make ports-rsync-repo-fixture`) plus
 `make package-ports-seed-repo-install-test` before changing the checked port
 packaging path. Use `make ports-static-host-publish` and
 `make package-static-host-repo-install-test` before changing the static
@@ -370,7 +378,7 @@ Normal users should prefer the Makefile targets, but the tools are useful when
 debugging bundle generation.
 
 ```text
-quantize <in-fp32.bin> <out-q8.bin>
+quantize <in-fp32.bin> <out-q8.bin> [seqlen-override]
 modelmanifest <name> <generation> <model.bin> <tokenizer.bin> <out.toml>
 modelsign keygen <seed-out> <pub-out>
 modelsign sign <manifest.toml> <seed>
@@ -404,7 +412,7 @@ Example:
 
 ```sh
 make ggufdump
-build/ggufdump models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
+build/ggufdump models/tinyllama-q4km.gguf
 make gguf-dump-test
 ```
 

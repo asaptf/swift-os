@@ -51,7 +51,7 @@ syntax, examples, limits, and acceptance coverage remain in the sections below.
 | Test TCP, UDP, DNS, or TLS | `tcpecho`, `udpecho`, `tcpget`, `nslookup`, `tlsget` | QEMU virtio-net and `capNet`; inbound tools also need host forwarding | Network tests listed in [Networking Guide](NETWORKING_GUIDE.md) |
 | Exercise runtime features | `threadsdemo`, `mmapdemo`, `calc`, `kv` | Normal login shell | `tests/threads_test.sh`, `tests/mmap_test.sh`, `tests/calc_test.sh`, `tests/kv_test.sh` |
 | Validate update slots | `swos-update`, `swos-activate`, `swos-confirm`, `swos-kstage`, `swos-kactivate`, `swos-kconfirm` | Matching A/B update-store or UEFI ESP test profile | Update tests listed in [Update And Rollback Guide](UPDATE_GUIDE.md) |
-| Work with packages | `pkg`, `/usr/bin/pkghello`, `/usr/bin/lua`, `/usr/bin/minigzip`, `/usr/bin/bzip2`, `/usr/bin/pcre2grep`, `/usr/bin/nginx`, `/usr/bin/sqlite3` | Package payload, package-store, or signed repository fixture mounted or installed | Package tests listed in [Package Guide](PACKAGE_GUIDE.md) |
+| Work with packages | `pkg`, `/usr/bin/pkghello`, `/usr/bin/lua`, `/usr/bin/minigzip`, `/usr/bin/bzip2`, `/usr/bin/pcre2grep`, `/usr/sbin/nginx`, `/usr/bin/sqlite3`, `/usr/bin/curl` | Package payload, package-store, or signed repository fixture mounted or installed | Package tests listed in [Package Guide](PACKAGE_GUIDE.md) |
 | Prove driver-service/device-grant behavior | `drvsvcdemo`, `deviceauthdemo` | C5 test profile or manual direct boot | `make c5-device-authority-test`, `make device-authority-cap-test` |
 
 Example: to prove writable scratch space from the guest shell, use only tmpfs
@@ -705,8 +705,8 @@ Acceptance coverage: `tests/httpd_test.sh`,
 
 ### `llmd`
 
-Serve TinyStories completions over HTTP from the native Embedded Swift inference
-engine.
+Serve completions and chat over HTTP from the native Embedded Swift inference
+engine (llama2.c fp32/Q8_0 checkpoints and GGUF Q4_K_M models).
 
 ```text
 llmd [model.bin] [tokenizer.bin]
@@ -731,15 +731,19 @@ Endpoints:
 | Endpoint | Method | Response |
 | --- | --- | --- |
 | `/health` | `GET` | Liveness plus model shape |
-| `/completion` | `POST` | Generated text for the request body prompt |
+| `/completion` | `POST` | Generated text for the request body prompt (greedy by default) |
+| `/chat` | `POST` | Reply to the body wrapped in the TinyLlama chat template (sampled by default) |
 | `/metrics` | `GET` | `requests`, `tokens_total`, `last_ttft_ms`, `last_tok_s` |
 
 Notes:
 
 - `llmd` listens on TCP port 8080, the same guest port used by `httpd`; run one
   server at a time.
-- By default, the daemon resolves the verified bundle rooted at
-  `/models/stories15M`.
+- By default, the daemon first looks for a verified bundle on a read-only model
+  disk mounted at `/srv/models`, trying `tinyllama-gguf`, `tinyllama`, then
+  `stories15M`, and falls back to the base-image bundle at `/models/stories15M`.
+- `/completion` and `/chat` accept `?temp=`, `?top_k=`, `?top_p=`, `?seed=` and
+  `?n=` query parameters; `?n` caps prompt plus generated positions (default 64).
 - Bundle generations live under
   `/models/stories15M/<generation>/{manifest.toml,model.bin,tokenizer.bin}`.
   The loader tries numeric generations newest-first, requires a valid Ed25519
@@ -755,13 +759,13 @@ Notes:
   `llmd [model.bin] [tokenizer.bin]`. Raw path overrides bypass bundle manifest
   signature and payload-hash verification; the loader still detects supported
   fp32 and Q8 checkpoint formats at runtime.
-- Model weights are mapped from the read-only base image with file-backed mmap.
-- The default generation length is 64 tokens.
-- Generation runs inline on the current single-core system. Other connections
-  can queue while one request is generating.
+- Model weights are mapped read-only with file-backed mmap.
+- Matrix multiplies run on a worker pool sized to the present CPUs. Requests are
+  served one at a time; other connections queue while one request is generating.
 - Socket creation still requires `capNet`.
 
-Acceptance coverage: `tests/llm_serve_test.sh`.
+Acceptance coverage: `tests/llm_serve_test.sh`, `tests/llm_serve_disk_test.sh`,
+`tests/llm_serve_gguf_test.sh`, `tests/llm_chat_test.sh`, `tests/llm_smp_test.sh`.
 
 For the full serving runbook, bundle layout, health and metrics semantics, and
 support evidence checklist, see [AI_HOSTING_GUIDE.md](AI_HOSTING_GUIDE.md).
@@ -866,10 +870,11 @@ Acceptance coverage: `tests/ssh_transport_test.sh`,
 
 ### `sshd`
 
-Run the current SSH server session/exec preflight.
+Run the SSH server: remote command exec, an interactive PTY shell, and an SFTP
+v3 subsystem.
 
 ```text
-sshd [-p PORT]
+sshd [-p PORT] [-6|--ipv6] [--once|-1]
 sshd [PORT]
 ```
 
@@ -914,18 +919,25 @@ Notes:
   manifests can use the `sshd6` token to autostart `/bin/sshd -6` from
   `/bin/swos-init`; `sshd6-supervised` keeps the same IPv6 listener under the
   restart loop, and `sshd6-once` is the deterministic IPv6 restart test token.
+- Pass `--once` or `-1` to serve a single connection and exit (the `sshd-once`
+  test mode).
 - Custom base images can replace `/etc/swos/services` with
   `SWOS_SERVICES_FILE=PATH`. The opt-in tokens `sshd-supervised` and
   `sshd-once` keep `/bin/swos-init` alive as a restart loop for SSHD
   preflights; the IPv6 variants are `sshd6-supervised` and `sshd6-once`.
-  Default `sshd` still hands off to the serial login.
+  With the default `sshd` token, `swos-init` starts the serial login as a
+  child and keeps reaping the daemons.
 - This command exchanges SSH identification strings with a normal OpenSSH
   client, negotiates `curve25519-sha256`, `ssh-ed25519`, OpenSSH strict KEX, and
   `chacha20-poly1305@openssh.com`, authenticates `root` with an `ssh-ed25519`
-  key listed in `/etc/ssh/authorized_keys`, opens a `session` channel, and runs
-  a bounded direct `/bin/<tool>` or `/usr/bin/<tool>` command. It forwards up
-  to 512 bytes of remote stdin into the command's fd 0 and returns up to 4096
-  bytes of captured stdout/stderr.
+  key listed in `/etc/ssh/authorized_keys`, and opens a `session` channel.
+  On that channel it serves one of:
+  - `exec`: a bounded direct `/bin/<tool>` or `/usr/bin/<tool>` command. It
+    forwards up to 512 bytes of remote stdin into the command's fd 0 and
+    returns up to 4096 bytes of captured stdout/stderr.
+  - `pty-req` + `shell`: an interactive `/bin/sh` on a PTY.
+  - `subsystem sftp`: SFTP v3 with stat, directory listing, read, write,
+    mkdir, rmdir, remove, rename and setstat.
 - Use `build/sshkey known-host --host HOST --seed-file
   base/etc/ssh/ssh_host_ed25519_seed` to derive the host known_hosts line from
   the same seed file `/bin/sshd` loads in the guest. For a deploy-specific
@@ -950,11 +962,11 @@ Notes:
   enforce them. The
   command parser supports direct single-component `/bin/` and `/usr/bin/`
   executables with whitespace splitting, quote removal, and backslash escaping;
-  redirects, globbing, shell sessions, PTY, scp, sftp, runtime host-key
-  rotation, larger streaming stdin/stdout, and broader key option enforcement
-  are not implemented yet.
-  Output beyond the current 4096-byte cap is truncated and logged on the serial
-  console.
+  redirects and globbing in `exec` commands, the legacy `scp` protocol
+  (SFTP is supported), runtime host-key rotation, larger streaming exec stdin/stdout, and
+  broader key option enforcement are not implemented yet.
+  Exec output beyond the current 4096-byte cap is truncated and logged on the
+  serial console.
 - A successful host command exits 0 and prints the remote command's stdout.
 
 Acceptance coverage: `tests/sshd_transport_test.sh`,
@@ -964,14 +976,17 @@ Acceptance coverage: `tests/sshd_transport_test.sh`,
 `tests/sshd_kex_seed_test.sh`,
 `tests/sshd_authorized_keys_test.sh`,
 `tests/sshd_ipv6_supervision_test.sh`,
-`tests/sshd_deploy_preflight_test.sh`.
+`tests/sshd_deploy_preflight_test.sh`,
+`tests/sshd_sftp_test.sh`,
+`tests/sshd_sftp_write_test.sh`,
+`tests/sshd_interactive_test.sh`.
 
 ### `tcpget`
 
 Connect to a TCP server, send one request line, and print the reply.
 
 ```text
-tcpget [ip] [port]
+tcpget [host] [port] [dns-ip] [dns-port]
 ```
 
 Examples:
@@ -979,15 +994,19 @@ Examples:
 ```sh
 /bin/tcpget
 /bin/tcpget 10.0.2.2 5555
+/bin/tcpget test.swos 5555 10.0.2.2 5354
 ```
 
 Notes:
 
 - The default target is `10.0.2.2:5555`, the usual QEMU slirp host alias.
+- A `host` that is not an IPv4 literal is resolved through DNS first, using the
+  optional `dns-ip`/`dns-port` server; the client then logs
+  `tcpget: resolved NAME -> IP`.
 - The client sends `GET swos\n`.
 - It prints connection status, bytes sent, and received data.
 
-Acceptance coverage: `tests/tcp_connect_test.sh`.
+Acceptance coverage: `tests/tcp_connect_test.sh`, `tests/tcpget_by_name_test.sh`.
 
 ### `tlsget`
 
@@ -1275,17 +1294,29 @@ Notes:
 
 - The kernel starts `/bin/swos-init` automatically when it is present in the
   base image.
-- `swos-init` reads immutable `/etc/swos/services`, starts allowlisted services
-  such as `sshd`, and then `execve()`s `/bin/console-login`.
-- The opt-in tokens `sshd-supervised` and `sshd-once` keep `swos-init` alive as
-  a simple restart loop. `sshd-once` is a test token: it starts `/bin/sshd` in
-  one-session mode and proves the supervisor can restart it for a second SSH
-  command. `sshd6-supervised` and `sshd6-once` do the same for `/bin/sshd -6`.
+- `swos-init` first runs `/bin/swupdate seed` to seed or recover the `/data`
+  web root, then reads immutable `/etc/swos/services` and starts each
+  allowlisted token as a child. The default file starts `inputd`, `sshd` and
+  `crond`.
+- Accepted tokens: `sshd`, `sshd6`, `sshd-supervised`, `sshd6-supervised`,
+  `sshd-once`, `sshd6-once`, `nginx`, `nginx-supervised` (runs `/sbin/nginx -c
+  /usr/etc/nginx/nginx-prod.conf`), `crond`, `crond-supervised`, `inputd`,
+  `llmd`, `llmd-supervised`, and the test token `false-supervised`.
+- Without a `*-supervised`/`*-once` token, `swos-init` starts
+  `/bin/console-login` as a child, reaps daemons for the life of that session,
+  and exits with the login's status. With one, it runs headless as a
+  supervision loop and opens no console session (the `BASE_PROFILE=prod` path).
+  `sshd-once` is a test token: it starts `/bin/sshd` in one-session mode and
+  proves the supervisor can restart it for a second SSH command.
+- Restarts are rate-based: a supervised child that dies within 2 seconds of
+  starting counts as a quick death, and the service is given up on after 5
+  consecutive quick deaths; a child that ran longer is restarted at once.
 - It is deliberately not a full service manager: there is no dependency graph,
-  package service activation, or production health policy yet.
+  package service activation, or health probing.
 
 Acceptance coverage: `tests/sshd_transport_test.sh`,
-`tests/sshd_supervision_test.sh`.
+`tests/sshd_supervision_test.sh`, `tests/init_restart_rate_test.sh`,
+`tests/crond_test.sh`.
 
 Examples:
 
@@ -1455,6 +1486,7 @@ swupdate apply-local <bundle.swsite>   # apply a local signed site bundle
 swupdate site <https-url>              # fetch a signed site bundle over HTTPS and apply
 swupdate os <https-url>                # fetch a signed SWSYS OS bundle and stage+activate
 swupdate os-apply-local <bundle.swsys> # stage+activate a local SWSYS bundle (offline/test)
+swupdate os-apply-parts <part-0> ... <part-N>  # reassemble 1-32 local parts, then os-apply
 swupdate confirm [--auto]              # health-confirm the booted OS generation (OS-5)
 ```
 
@@ -1472,6 +1504,11 @@ previous generation is retained in `/data/www/prev` for rollback.
 SWOSBOOT slot and (when an ESP is present) the padded kernel into the inactive
 ESP slot, then flip the single ESP selector so kernel + base activate together.
 Needs `capConsole`. A version ≤ the anti-rollback floor is refused.
+
+`os-apply-parts` exists because datafs caps one file at 4 MiB: it reads up to 32
+parts (each ≤ 4 MiB) in argv order, reassembles them in memory, and runs the same
+signed-bundle verification as `os-apply-local` before staging anything. See
+[AUTOMATIC_TLS.md](AUTOMATIC_TLS.md) for the upload procedure on small-RAM boxes.
 
 `confirm` marks the booted generation healthy: base A/B via `update_confirm` and
 kernel A/B via `kernel_confirm` (best-effort per half). Confirm also raises the
@@ -1511,11 +1548,12 @@ Acceptance: site path `tests/site_update_test.sh`; OS stage/update
 Notes:
 
 - **Security.** The trigger is gated by the operator SSH key (the bounded-exec
-  allowlist permits `/bin/*`); the content by the Ed25519 bundle signature. No
+  allowlist permits `/bin/*` and `/usr/bin/*`); the content by the Ed25519 bundle signature. No
   scp, no writable root. HTTPS cert verification is on by default (`--insecure`
   for mock bring-up only); the payload signature remains the authenticity anchor.
-- **Inode budget.** datafs holds 256 inodes total; with `current`+`next`+`prev`
-  that is ~3× the site, so a site bundle is capped at 64 entries.
+- **Inode budget.** A datafs volume of at least 128 blocks has 1024 inodes
+  (smaller volumes get 256); `current`+`next`+`prev` hold ~3× the site, and a
+  site bundle is capped at 64 entries.
 - Low-level half-tools remain: `swos-confirm` / `swos-kconfirm` for base-only or
   kernel-only confirm; prefer `swupdate confirm` for the unified path.
 - Acceptance coverage: `make site-seed-test`, `make site-bundle-test`,
@@ -1635,8 +1673,8 @@ Notes:
 Acceptance coverage: `tests/pkg_local_install_test.sh`,
 `tests/pkg_remove_test.sh`, and
 `tests/pkg_repo_install_test.sh`; the multi-package ports seed/default-repo
-flow for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, tzdata, nginx, and sqlite is
-by `tests/pkg_ports_seed_repo_install_test.sh`, and the DNS-resolved
+flow for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite is
+covered by `tests/pkg_ports_seed_repo_install_test.sh`, and the DNS-resolved
 hosted-style URL flow is covered by
 `tests/pkg_static_host_dns_repo_install_test.sh`.
 
@@ -1696,6 +1734,22 @@ Notes:
 - A database stored under `/data` survives reboot; under `/tmp` it does not.
 
 Acceptance coverage: `tests/datafs_sqlite_test.sh`.
+
+## Opt-In And Non-`/bin` Programs
+
+`/sbin/nginx` is always in the base image. The other programs below are packed
+only when the base image is built with the listed flag; the matching test
+targets set it themselves.
+
+| Program | Build flag | Purpose | Acceptance coverage |
+| --- | --- | --- | --- |
+| `/sbin/nginx` | always | nginx with TLS, linked against the OpenSSL port; started by the `nginx`/`nginx-supervised` service tokens with `-c /usr/etc/nginx/nginx-prod.conf` | `make nginx-test`, `make nginx-tls-test` |
+| `/bin/node`, `/bin/npm` | `INCLUDE_NODE=1` | Node.js 24.16 (V8 lite mode, jitless) and a bundled npm | `make node-test`, `make node-http-test`, `make npm-test`, `make npm-install-test` |
+| `/bin/bash` | `INCLUDE_BASH=1` | GNU bash 5.2 | `make bash-test` |
+| `/bin/zsh` | `INCLUDE_ZSH=1` | zsh 5.9; also becomes root's login shell | `make zsh-test` |
+| `/bin/ncdemo` | `INCLUDE_NCURSES=1` | ncurses 6.5 smoke program | `make ncurses-test` |
+| `/bin/glibdemo` | `INCLUDE_GLIB=1` | GLib 2.56 smoke program | `make glib-test` |
+| `/bin/mc` | `INCLUDE_MC=1` | Midnight Commander 4.8.31 | `make mc-test` |
 
 ## Bring-up Diagnostic Commands
 

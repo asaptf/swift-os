@@ -31,7 +31,7 @@ that fits the program you are writing:
 
 | Layer | Use it for | Include or entry point | Error convention |
 | --- | --- | --- | --- |
-| Native Swift bridge | First-party Embedded Swift tools and new SwiftOS applications | `-import-objc-header userland/lib/swift_user.h` | Most helpers return negative errno-like values; address-returning helpers return 0 on failure |
+| Native Swift bridge | First-party Embedded Swift tools and new SwiftOS applications | `-import-objc-header userland/lib/swift_user.h` | Most helpers return negative errno-like values; `swiftos_mmap`/`swiftos_mmap_file` return 0 on failure, while the `long`-returning address helpers (`swiftos_device_mmap`, `swiftos_shmring_map`, `swiftos_virt_to_phys`) return a negative errno |
 | Raw C syscall wrappers | ABI probes, very small utilities, and tests that need exact kernel behavior | `#include "lib/syscall.h"` | Negative errno-like values are returned directly |
 | C filesystem/terminal headers | Small C programs that want SwiftOS layouts without newlib | `lib/fs.h`, `lib/termios.h` | Negative errno-like values are returned directly |
 | newlib compatibility | Larger C ports and POSIX-shaped source builds | `crt0_newlib.o`, `newlib_syscalls.o`, `userland/compat/*`, newlib | Most failures become `-1` plus `errno` |
@@ -135,7 +135,7 @@ SwiftOS exposes its own POSIX-like syscall ABI. It is not the Linux syscall ABI.
 | Kernel mode | EL1 |
 | Trap instruction | `svc #0` |
 | Syscall number | `x8` |
-| Arguments | `x0...x5` are reserved; current public wrappers use up to `x3` |
+| Arguments | `x0...x5`; most wrappers use up to `x3`, `cell_spawn` uses `x0...x4`, and the `mmap` wrapper passes all six (the kernel reads `x0...x3`) |
 | Return value | `x0` |
 | Linking | Static only |
 | Dynamic loader | None |
@@ -152,6 +152,7 @@ the syscall table.
 ```c
 static inline long __syscall3(long n, long a0, long a1, long a2);
 static inline long __syscall4(long n, long a0, long a1, long a2, long a3);
+static inline long __syscall6(long n, long a0, long a1, long a2, long a3, long a4, long a5);
 ```
 
 Example:
@@ -167,8 +168,8 @@ int main(void) {
 ```
 
 Raw helpers generally return negative errors directly. Native `swiftos_*`
-helpers return negative errors for most integer-returning calls, but some
-address-returning helpers use a sentinel such as 0. newlib and compatibility
+helpers return negative errors for most integer-returning calls, but
+`swiftos_mmap` and `swiftos_mmap_file` use 0 as the failure sentinel. newlib and compatibility
 wrappers convert many failures to `-1` plus `errno`. Do not mix those error
 conventions without checking the wrapper you are calling.
 
@@ -179,9 +180,9 @@ Use the wrapper's convention rather than guessing from the syscall table:
 | Call style | Success | Failure |
 | --- | --- | --- |
 | Raw integer syscall wrapper | Nonnegative syscall-specific value | Negative errno-like value |
-| Raw value-returning syscall (`time`, `resolve`, `sbrk`, `mmap`, `mmap_file`) | Returned directly in `x0` | Wrapper-specific sentinel or encoded negative value |
+| Raw value-returning syscall (`time`, `resolve`, `sbrk`, `mmap`, `mmap_file`, `device_mmap`, `shmring_map`, `virt_to_phys`) | Returned directly in `x0` | Wrapper-specific sentinel or encoded negative value |
 | Native Swift bridge integer helper | Nonnegative result or 0 | Negative errno-like value |
-| Native Swift bridge address helper | Nonzero virtual address | 0 |
+| Native Swift bridge address helper | Nonzero virtual address | 0 for `swiftos_mmap`/`swiftos_mmap_file`; negative errno for `swiftos_device_mmap`, `swiftos_shmring_map`, `swiftos_virt_to_phys` |
 | newlib compatibility call | POSIX-shaped result | Usually `-1` plus `errno` |
 
 When writing examples or tests, print the raw negative value near the failing
@@ -203,11 +204,11 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 6 | `lseek` | `fd`, `offset`, `whence` | new offset or negative error |
 | 7 | `tcgetattr` | `fd`, `termios*` | 0 or negative error |
 | 8 | `tcsetattr` | `fd`, `actions`, `termios*` | 0 or negative error |
-| 9 | `sigaction` | `sig`, `handler`, `restorer` | 0 |
+| 9 | `sigaction` | `sig`, `handler`, `restorer` | 0, or `-EINVAL` for an invalid signal number |
 | 10 | `kill` | `pid`, `sig` | 0, negative error, or termination through signal delivery |
 | 11 | `getpid` | none | process id |
 | 12 | `spawn` | `path`, `argv` | child exit status or negative error |
-| 13 | `waitpid` | `pid`, `status*`, `options` | pid or negative error |
+| 13 | `waitpid` | `pid`, `status*`, `options` (ignored) | pid or negative error |
 | 14 | `stat` | `path`, `kstat*` | 0 or negative error |
 | 15 | `fstat` | `fd`, `kstat*` | 0 or negative error |
 | 16 | `getdents` | `fd`, `buf`, `count` | bytes copied or negative error |
@@ -223,7 +224,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 26 | `poll` | `pollfd*`, `nfds`, `timeout_ms` | ready count, 0 timeout, or negative error |
 | 27 | `unlink` | `path` | 0 or negative error |
 | 28 | `rename` | `oldpath`, `newpath` | 0 or negative error |
-| 29 | `mkdir` | `path`, `mode` | 0 or negative error |
+| 29 | `mkdir` | `path`, `mode` (ignored) | 0 or negative error |
 | 30 | `rmdir` | `path` | 0 or negative error |
 | 31 | `security_info` | `security_info*` | 0 or negative error |
 | 32 | `login` | `principal`, `session`, `caps` | 0 or negative error |
@@ -248,7 +249,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 51 | `endpoint_create` | `int ends[2]` | 0 or negative error |
 | 52 | `ipc_send` | `fd`, `msg*` | 0 or negative error |
 | 53 | `ipc_recv` | `fd`, `msg*` | bytes received or negative error |
-| 54 | `mmap` | `addr`, `length`, `prot` | base VA or negative error |
+| 54 | `mmap` | `addr`, `length`, `prot`, `flags` | base VA or negative error |
 | 55 | `munmap` | `addr`, `length` | 0 or negative error |
 | 56 | `mprotect` | `addr`, `length`, `prot` | 0 or negative error |
 | 57 | `nanosleep` | `seconds`, `nanoseconds` | 0 or negative error |
@@ -289,7 +290,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 92 | `ipc_reply_recv` | `fd`, `msg*` | request bytes or negative error (reply then receive) |
 | 93 | `ipc_badge` | `fd`, `badge` | 0 or negative error (stamp a server-chosen client tag on a send-end endpoint handle) |
 | 94 | `update_stage_begin` | `version`, `total` | 0 or negative error (reserve the inactive A/B slot for streaming; needs `capConsole`) |
-| 95 | `update_stage_write` | `buf`, `count` | bytes accepted or negative error (append base-image bytes to the inactive slot; needs `capConsole`) |
+| 95 | `update_stage_write` | `buf`, `count` | 0 or negative error (append base-image bytes to the inactive slot; needs `capConsole`) |
 | 96 | `update_stage_commit` | none | 0 or negative error (validate + flush the staged slot present/untried; needs `capConsole`) |
 | 97 | `update_stage_abort` | none | 0 or negative error (discard an in-progress stage; needs `capConsole`) |
 | 98 | `spawn_handles_async` | `path`, `argv`, `specs`, `count` | child pid or negative error (non-blocking explicit-handle spawn) |
@@ -307,7 +308,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 110 | `cell_pids` | `cell_fd`, `buf`, `cap` | live member count or negative error (enumerate a cell's processes by tag, for supervised teardown) |
 | 111 | `cell_destroy` | `cell_fd` | 0, `-EBUSY` while members live, or negative error (free the CellId once the cell is empty) |
 | 112 | `kernel_install_begin` | none | 0 or negative error (reserve the inactive ESP kernel slot for a streamed new-kernel install; needs `capConsole`) |
-| 113 | `kernel_install_write` | `buf`, `count` | bytes accepted or negative error (append kernel-image bytes to the inactive ESP slot; needs `capConsole`) |
+| 113 | `kernel_install_write` | `buf`, `count` | 0 or negative error (append kernel-image bytes to the inactive ESP slot; needs `capConsole`) |
 | 114 | `kernel_install_commit` | `entry` | 0 or negative error (verify hash + per-slot signature and write the signed manifest entry; needs `capConsole`) |
 | 115 | `kernel_install_abort` | none | 0 or negative error (discard an in-progress kernel install; needs `capConsole`) |
 | 116 | `recovery_mode` | none | 1 if the kernel booted in recovery mode (K4), else 0 |
@@ -322,8 +323,9 @@ Notes:
 - `spawn` inherits only stdio by default. Use `spawn_handles` for explicit
   handle inheritance.
 - `fork` remains for compatibility and inherits the full handle table.
-- `time`, `resolve`, `sbrk`, raw `mmap`, and raw `mmap_file` are
-  value-returning paths and need wrapper-specific error handling.
+- `time`, `resolve`, `sbrk`, raw `mmap`, raw `mmap_file`, `device_mmap`,
+  `shmring_map`, and `virt_to_phys` are value-returning paths and need
+  wrapper-specific error handling.
 - `fcntl` command numbers match the active newlib `<fcntl.h>` used by the
   sysroot. The kernel handles the subset needed by shell redirection and status
   flags.
@@ -345,8 +347,8 @@ SwiftOS kernel open flags:
 | `O_RDONLY` | `0` | Read-only |
 | `O_WRONLY` | `1` | Write-only |
 | `O_RDWR` | `2` | Read-write |
-| `O_CREAT` | `0x40` | Create a tmpfs file if missing |
-| `O_TRUNC` | `0x80` | Truncate writable tmpfs file |
+| `O_CREAT` | `0x40` | Create the file if missing (tmpfs, or datafs under `/data` and runtime mounts) |
+| `O_TRUNC` | `0x80` | Truncate a writable file |
 | `O_APPEND` | `0x100` | Append writes |
 | `O_CLOEXEC` | `0x200` | Close fd on exec |
 | `O_NONBLOCK` | `0x4000` | Nonblocking status flag used through `fcntl` |
@@ -356,7 +358,7 @@ to these kernel values.
 
 ### `struct stat`
 
-The kernel stat record is 32 bytes:
+The kernel stat record is 48 bytes:
 
 ```c
 struct stat {
@@ -366,6 +368,8 @@ struct stat {
     unsigned int st_gid;    // offset 16
     unsigned int st_nlink;  // offset 20
     unsigned long st_mtime; // offset 24
+    unsigned long st_ino;   // offset 32
+    unsigned long st_dev;   // offset 40
 };
 ```
 
@@ -408,7 +412,8 @@ struct dirent {
 - Writes and creates require `capTmpWrite`.
 - The base image is read-only even for privileged users.
 - Path mutation syscalls such as `unlink`, `rename`, `mkdir`, `rmdir`, `chmod`,
-  and `chown` require tmpfs write authority and operate on writable nodes.
+  and `chown` require `capTmpWrite` and operate on writable nodes: tmpfs and
+  datafs (`/data`, runtime mounts). `rename` does not cross filesystems.
 
 `confine(path)` narrows the current process to a filesystem subtree. It is
 confine-only: a process cannot widen the root after confinement.
@@ -605,12 +610,30 @@ cell (C7d, `/bin/kv` over pipes) are shown in `userland/cell-supervisor.swift` a
 C5b added an opaque device-handle scaffold for restartable driver services, and
 C5c connects that scaffold to real virtio-input discovery when QEMU exposes a
 `virtio-keyboard-device`. C5d keeps the virtio-mmio location visible as
-non-authoritative metadata through the public device-info ABI. C5e is the
-current focused gate: it claims `virtio-input.0`, checks the manifest metadata,
-surfaced virtio-mmio base/length, and withheld authority mask, transfers the
-handle to `/bin/drvinputd`, and reclaims it after service exit. Headless boots
-without an input device keep the `pseudo-input.0` fallback so the supervisor
-path remains testable.
+non-authoritative metadata through the public device-info ABI. C5h–C5j turned
+`virtio-input.0` into a real MMIO grant: the supervised userland driver
+(`/bin/svc-input`, then `/bin/inputd`) maps the window with `device_mmap`,
+resolves DMA addresses with `virt_to_phys`, owns the virtqueue, and feeds the tty
+through `tty_inject`; the kernel no longer drives the device. The metadata-only
+C5e path lives on in an inert sibling grant, `virtio-input-meta.0`, over the same
+transport window: `drvsvcdemo` claims it, checks the manifest metadata, surfaced
+virtio-mmio base/length, and withheld authority mask, transfers the handle to
+`/bin/drvinputd`, and reclaims it after service exit. Headless boots without an
+input device keep the `pseudo-input.0` fallback so the supervisor path remains
+testable.
+
+The registry publishes these grant names:
+
+| Name | Discoverable | Authority |
+| --- | --- | --- |
+| `virtio-input.0` | yes | MMIO grant (`.map` right); owned by the userland input driver |
+| `virtio-input-meta.0` | yes | metadata only (`SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`) |
+| `pseudo-input.0` | yes | metadata only; registered instead of the two above when no input device exists |
+| `virtio-net.0` | no (claim by name) | MMIO grant; the in-kernel net driver keeps operating this NIC |
+| `virtio-net.1` | no (claim by name) | MMIO grant for a second NIC, driven entirely by the userland net driver (NS2/NS3) |
+
+There are no IRQ or DMA-window grants: userland drivers poll, and
+`virt_to_phys` is the only DMA-related primitive.
 
 ```c
 struct swiftos_device_info {
@@ -646,14 +669,14 @@ Contract:
 - A second claim while a live handle owns the grant returns `-16`.
 - Moving the handle through `ipc_send` invalidates the sender's source fd.
 - Closing the final fd for the device releases the registry claim.
-- `device_info` fills the fixed 64-byte metadata record. C5c/C5d expose discovery
-  metadata only: device handles still have `getattr + transfer` rights and
-  `SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`, so there is no userland MMIO map, IRQ
-  endpoint, or DMA window yet.
-- C5e reserves `SWIFTOS_DEVICE_FLAG_MMIO_GRANT`,
-  `SWIFTOS_DEVICE_FLAG_IRQ_GRANT`, and `SWIFTOS_DEVICE_FLAG_DMA_GRANT` for the
-  future handoff milestones. Current grants must keep
-  `SWIFTOS_DEVICE_FLAG_HARDWARE_AUTHORITY` clear.
+- `device_info` fills the fixed 64-byte metadata record. Metadata-only grants
+  (`virtio-input-meta.0`, `pseudo-input.0`) have `getattr + transfer` rights and
+  `SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`. Grants that carry
+  `SWIFTOS_DEVICE_FLAG_MMIO_GRANT` (`virtio-input.0`, `virtio-net.0`,
+  `virtio-net.1`) give a `CAP_CONSOLE` claimer the `.map` right that
+  `device_mmap` requires.
+- `SWIFTOS_DEVICE_FLAG_IRQ_GRANT` and `SWIFTOS_DEVICE_FLAG_DMA_GRANT` are
+  reserved; no grant sets them.
 
 Supervisor-side handoff pattern:
 
@@ -721,14 +744,17 @@ long n = ipc_recv(command_endpoint, cmd, sizeof(cmd), &received_fd);
 if (n == 4 && received_fd >= 0) {
     struct swiftos_device_info info;
     if (device_info(received_fd, &info) == 0) {
-        // Current grants are metadata-only authority, not MMIO/IRQ/DMA access.
+        // virtio-input-meta.0 is a metadata-only grant: no MMIO/IRQ/DMA access.
         close(received_fd);
     }
 }
 ```
 
 The complete checked-in example is `userland/drvsvcdemo.c` supervising
-`userland/drvinputd.c`; `make c5-device-authority-test` validates the discovery
+`userland/drvinputd.c`. For the mappable path (`device_mmap`, `virt_to_phys`,
+`tty_inject`) see `userland/svc-input.swift` and `userland/inputd.swift`, gated
+by `make c5-mmio-grant-test`, `make c5-userland-driver-test`, and
+`make c5-tty-inject-test`. `make c5-device-authority-test` validates the discovery
 metadata, withheld-authority envelope, handoff, busy-claim, and release markers
 under `-smp 4`.
 `make c5-device-discovery-test` and `make c5-device-handle-test` remain
@@ -876,7 +902,11 @@ Current handle kinds are:
 | `pipe` | Pipe endpoint |
 | `socket` | Network socket |
 | `endpoint` | IPC endpoint |
+| `event` | Event counter handle (`eventfd`-style wakeups) |
 | `device` | Opaque device-ownership grant |
+| `ptyMaster` | Pseudo-terminal master end |
+| `ptySlave` | Pseudo-terminal slave end |
+| `cell` | Cell control handle returned by `cell_create` |
 
 Rights constants from `userland/lib/syscall.h`:
 
@@ -1346,9 +1376,11 @@ SwiftOS signal support is deliberately narrow while the runtime port matures:
 - `kill(pid, SIGTERM)` terminates a child under the default disposition.
 - `waitpid` reports signaled children with the signal number in the low bits.
 
-Process groups, enforced signal masks, blocked-syscall interruption, remote
-async custom handler delivery, and complete libuv-style signal watcher
-semantics are not implemented yet.
+Process groups, enforced signal masks, general blocked-syscall interruption,
+remote async custom handler delivery, and complete libuv-style signal watcher
+semantics are not implemented yet. The one interruption path today is a
+blocking PTY read, which returns `-EINTR` when a signal is pending for the
+caller.
 
 ### POSIX-Shaped Event Counters
 
@@ -1527,7 +1559,9 @@ path. `selector` names a volume by 32-hex UUID or label; `mountpoint` must be
 
 `swiftos_fsync` flushes an open file's data to stable media for datafs (`/data`)
 durability, returning 0 on success. The mutation helpers (`swiftos_mkdir`
-through `swiftos_chown`) apply to tmpfs only; the base image is read-only.
+through `swiftos_chown`) apply to tmpfs and datafs; the base image is
+read-only. On datafs, `chmod` is written through to the inode, while `chown`
+changes only the in-memory node.
 
 ### Package Store
 

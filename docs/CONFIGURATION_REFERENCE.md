@@ -32,7 +32,7 @@ Use this with:
 | UEFI firmware | AAVMF/edk2 AArch64 firmware |
 | UEFI disk image | `build/swift-os.img` |
 | Guest init | `/bin/swos-init`, falling back to `/bin/console-login` |
-| Login shell | `/bin/busybox` `ash` |
+| Login shell | `/bin/sh` (a copy of busybox, running `ash`) |
 | Writable guest storage | `/tmp` tmpfs (ephemeral) and `/data` datafs (persistent, when a data disk is attached) |
 | Package overlay fixture | `build/pkghello-payload.img` |
 | Package-store fixture | `build/pkgstore-pkghello.img` |
@@ -108,7 +108,13 @@ Makefile and [NOTES.md](NOTES.md) before changing them.
 | `SSHD_KEX_SEED_FILE` | empty | Optional hex-encoded 32-byte SSHD KEX mix seed staged into `/etc/ssh/ssh_kex_seed` during `make base-image`; runtime entropy comes from `SYS_RANDOM` when virtio-rng is attached |
 | `SSHD_AUTHORIZED_KEYS_FILE` | empty | Optional SSHD authorized_keys file staged into `/etc/ssh/authorized_keys` during `make base-image` |
 | `NET_IPV6_CONFIG_FILE` | empty | Optional static IPv6 config staged into `/etc/swos/net-ipv6` during `make base-image`; accepts `address=<ipv6>/64` and `gateway=fe80::1` lines |
-| `SWOS_SERVICES_FILE` | empty | Optional boot service manifest staged into `/etc/swos/services` during `make base-image` |
+| `SWOS_SERVICES_FILE` | empty (`fixtures/swos/services-prod` under `BASE_PROFILE=prod`) | Optional boot service manifest staged into `/etc/swos/services` during `make base-image` |
+| `BASE_PROFILE` | `dev` | `prod` selects the production service manifest (supervised nginx, sshd, llmd, crond, plus inputd), the locked-password identity file `fixtures/prod/swos/passwd`, and `/bin/sh` as root's shell |
+| `SWOS_PASSWD_FILE` | empty (`fixtures/prod/swos/passwd` under `BASE_PROFILE=prod`) | Optional identity file staged over `/etc/swos/passwd` during `make base-image` |
+| `PKG_DEFAULT_REPO_URL` | empty | Optional default package repository URL written to `/etc/pkg/repo-url` |
+| `PKG_DEFAULT_DNS_SERVER` | empty | Optional DNS server for `pkg` written to `/etc/pkg/dns-server` |
+| `NGINX_SITE_DIR` | empty | Optional directory copied into `/usr/share/nginx/html` instead of the default nginx index page |
+| `INCLUDE_NODE`, `INCLUDE_BASH`, `INCLUDE_ZSH`, `INCLUDE_NCURSES`, `INCLUDE_GLIB`, `INCLUDE_MC` | `0` | Set to `1` to bake the matching port (Node.js, bash, zsh, ncurses, GLib, Midnight Commander) into the base image |
 
 ## Board Selection
 
@@ -238,6 +244,7 @@ inputs are missing or stale.
 | `build/kernel.elf` | `make build` | Direct QEMU `-kernel`, debugger symbols |
 | `build/kernel.bin` | `make build` | UEFI loader embedding |
 | `build/base.img` | `make base-image` | Read-only guest base filesystem |
+| `build/data.img` | `make run` (created blank with the `SWDATAFS` stamp if missing; `DATA_IMG_SIZE_MB`, default 16) | Persistent `/data` tier |
 | `build/virt.dtb` | QEMU DTB capture target | Direct QEMU boot |
 | `build/virt-smp4.dtb` | QEMU DTB capture target | SMP tests |
 | `build/BOOTAA64.EFI` | `make uefi` | EFI System Partition |
@@ -265,6 +272,8 @@ The default direct boot profile is:
 -device loader,file=build/virt.dtb,addr=0x4FF00000,force-raw=on
 -drive file=build/base.img,format=raw,if=none,id=swosbase,readonly=on
 -device virtio-blk-device,drive=swosbase
+-drive file=build/data.img,format=raw,if=none,id=swosdata
+-device virtio-blk-device,drive=swosdata
 -kernel build/kernel.elf
 ```
 
@@ -274,6 +283,8 @@ Important details:
   drivers.
 - The DTB is loaded into guest RAM at `0x4FF00000`.
 - The base image is read-only and identified as `swosbase`.
+- `build/data.img` is the writable `/data` disk, identified as `swosdata`; it is
+  preserved between runs.
 - `make run` does not attach a NIC by default.
 
 ## Network QEMU Profile
@@ -404,7 +415,10 @@ deploy host-key, KEX, and login key material is intentionally omitted.
 | Path | Source | Writable | Lifetime |
 | --- | --- | --- | --- |
 | `/bin` | `build/base.img` | No | Immutable across boot |
+| `/sbin` (nginx) | `build/base.img` | No | Immutable across boot |
 | `/etc` | `build/base.img` | No | Immutable across boot |
+| `/usr/etc`, `/usr/share` | `build/base.img` (nginx config and default site) | No | Immutable across boot |
+| `/packages` | `build/base.img` (`pkghello.swpkg` fixture) | No | Immutable across boot |
 | `/www` | `build/base.img` | No | Immutable across boot |
 | `/models` | `build/base.img` | No | Immutable across boot |
 | `/tmp` | tmpfs | Yes, with `capTmpWrite` | Lost on reboot |
@@ -420,15 +434,18 @@ To change package payload files, rebuild the package fixture or the relevant
 ### Console
 
 `/bin/swos-init` runs as the first user process when present in the base image.
-It reads `/etc/swos/services`, starts allowlisted boot services such as `sshd`
-or `sshd6`, and then replaces itself with `/bin/console-login` unless an opt-in
-supervised service token keeps it running as a restart loop. If `swos-init` is
-missing, the kernel falls back to `/bin/console-login` directly.
+It reads `/etc/swos/services` and starts the allowlisted boot services (by
+default `inputd`, `sshd`, and `crond`). It then runs `/bin/console-login` as a
+child, stays its parent, reaps the daemons, and exits with the login's status.
+When any `-supervised` token is listed it instead stays headless as a restart
+loop with no console login. If `swos-init` is missing, the kernel falls back to
+`/bin/console-login` directly.
 
 After successful authentication, console-login starts the configured shell. When
 the shell exits, init/login starts again for the next session.
 
-The default shell is busybox `ash`, staged as `/bin/busybox`.
+The login shell for the seeded accounts is `/bin/sh`, a copy of the busybox
+binary (also staged as `/bin/busybox`) that runs `ash`.
 
 ## Package Overlay Configuration
 
@@ -475,8 +492,9 @@ make package-local-install-test
 ```
 
 Repository install with name-based dependency resolution works for signed
-fixtures. Remove, upgrade, rollback, public hosting, and version-constraint
-solving remain future package-manager work.
+fixtures. `pkg remove NAME` deactivates a package for the next boot
+(`make package-remove-test`). Upgrade, rollback, public hosting, and
+version-constraint solving remain future package-manager work.
 
 For the package-store boot profile and current package limits, see
 [PACKAGE_GUIDE.md](PACKAGE_GUIDE.md).
@@ -635,14 +653,15 @@ These are intentional current limits:
   immutable; persistent state goes on the narrow `/data` tier (datafs), which has
   no journaling and relies on honest `fsync` plus application journaling for
   crash-safety. See [SETTINGS_GUIDE.md](SETTINGS_GUIDE.md).
-- No public hosted package channel, package upgrade, remove, rollback,
+- No public hosted package channel, package upgrade, rollback,
   or version-constraint solver. Local
-  `pkg install FILE` and signed `pkg repo set`/`pkg update [URL]`/
-  `pkg install NAME` work for signed fixtures when a writable package-store
+  `pkg install FILE`, signed `pkg repo set`/`pkg update [URL]`/
+  `pkg install NAME`, and next-boot `pkg remove NAME` work for signed fixtures when a writable package-store
   image is attached, including name-based dependency resolution, streamed
   repository package installs, and rejection paths for expired or incompatible
   catalogs and package hash mismatches.
-- No production certificate store for `tlsget`.
+- The system trust store `/etc/ssl/cert.pem` is baked into the base image and
+  changes only with a new image.
 - No default graphical desktop shell.
 
 Track product hardening in
