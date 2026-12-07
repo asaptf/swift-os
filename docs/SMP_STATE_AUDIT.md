@@ -220,7 +220,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/ipc/shmring_chan.swift:shmInUse`
 - `kernel/ipc/shmring_chan.swift:shmOwner`
 - `kernel/ipc/shmring_chan.swift:shmPages`
-- `kernel/ipc/shmring_chan.swift:shmRingLockWord`
+- `kernel/ipc/shmring_chan.swift:shmRingSpinLock`
 - `kernel/log/log.swift:currentLogSink`
 - `kernel/log/log.swift:minLogLevel`
 - `kernel/log/log.swift:ring`
@@ -235,10 +235,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/main.swift:kernelPolledKbdActive`
 - `kernel/main.swift:retainedProbe`
 - `kernel/mm/pmm.swift:pmm`
-- `kernel/mm/pmm.swift:pmmLockAcquireCount`
-- `kernel/mm/pmm.swift:pmmLockContentionCount`
-- `kernel/mm/pmm.swift:pmmLockWord`
 - `kernel/mm/pmm.swift:pmmLowZoneFrames`
+- `kernel/mm/pmm.swift:pmmSpinLock`
 - `kernel/mm/vm.swift:highRamWindowBlocks`
 - `kernel/mm/vm_early.c:l0_table`
 - `kernel/mm/vm_early.c:l1_table`
@@ -262,10 +260,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/net/socket.swift:netIPv6StaticConfigured`
 - `kernel/net/socket.swift:netLocalIP`
 - `kernel/net/socket.swift:netLocalIPv6`
-- `kernel/net/socket.swift:netLockAcquireCount`
-- `kernel/net/socket.swift:netLockContentionCount`
-- `kernel/net/socket.swift:netLockWord`
 - `kernel/net/socket.swift:netReady`
+- `kernel/net/socket.swift:netSpinLock`
 - `kernel/net/socket.swift:netSubnetMask`
 - `kernel/net/socket.swift:sockAccepted`
 - `kernel/net/socket.swift:sockBacklog`
@@ -293,10 +289,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/pkg/store.swift:pkgMaxGeneration`
 - `kernel/pkg/store.swift:pkgNextRecordOffset`
 - `kernel/pkg/store.swift:pkgPayloads`
-- `kernel/pkg/store.swift:pkgStoreLockAcquireCount`
-- `kernel/pkg/store.swift:pkgStoreLockContentionCount`
-- `kernel/pkg/store.swift:pkgStoreLockWord`
 - `kernel/pkg/store.swift:pkgStoreMutationInProgress`
+- `kernel/pkg/store.swift:pkgStoreSpinLock`
 - `kernel/pkg/store.swift:pkgStreamActive`
 - `kernel/pkg/store.swift:pkgStreamDataOffset`
 - `kernel/pkg/store.swift:pkgStreamFirstByteCount`
@@ -321,10 +315,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/runtime/heap.c:heap_lock_contention_count`
 - `kernel/runtime/heap.c:heap_lock_word`
 - `kernel/sched/futex.swift:futexAddr`
-- `kernel/sched/futex.swift:futexLockAcquireCount`
-- `kernel/sched/futex.swift:futexLockContentionCount`
-- `kernel/sched/futex.swift:futexLockWord`
 - `kernel/sched/futex.swift:futexSlot`
+- `kernel/sched/futex.swift:futexSpinLock`
 - `kernel/sched/futex.swift:maxFutexWaiters`
 - `kernel/sched/scheduler.swift:contexts`
 - `kernel/sched/scheduler.swift:currentThread`
@@ -513,9 +505,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processRunQueueDispatchCount`
 - `kernel/user/process.swift:processRunQueueEnqueueCount`
 - `kernel/user/process.swift:processRunQueueHead`
-- `kernel/user/process.swift:processRunQueueLockAcquireCount`
-- `kernel/user/process.swift:processRunQueueLockContentionCount`
-- `kernel/user/process.swift:processRunQueueLockWord`
+- `kernel/user/process.swift:processRunQueueSpinLocks`
 - `kernel/user/process.swift:processRunQueueTail`
 - `kernel/user/process.swift:processSecondarySchedulerActiveMask`
 - `kernel/user/process.swift:processSecondarySchedulerRunMask`
@@ -528,15 +518,11 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processSegmentPages`
 - `kernel/user/process.swift:processSlotBackingCapacity`
 - `kernel/user/process.swift:processSlotLayoutReady`
-- `kernel/user/process.swift:processSlotStorageLockAcquireCount`
-- `kernel/user/process.swift:processSlotStorageLockContentionCount`
-- `kernel/user/process.swift:processSlotStorageLockWord`
+- `kernel/user/process.swift:processSlotStorageSpinLock`
 - `kernel/user/process.swift:s5dFanoutSlots`
 - `kernel/user/process.swift:s5eNextThreadCpu`
 - `kernel/user/process.swift:s5eThreadPlacementActive`
-- `kernel/user/process.swift:s5eThreadTelemetryLockAcquireCount`
-- `kernel/user/process.swift:s5eThreadTelemetryLockContentionCount`
-- `kernel/user/process.swift:s5eThreadTelemetryLockWord`
+- `kernel/user/process.swift:s5eThreadTelemetrySpinLock`
 - `kernel/user/process.swift:s5fNextPlacementCpu`
 - `kernel/user/process.swift:s5fRunAnyPlacementActive`
 - `kernel/user/process.swift:s5fRunAnySlots`
@@ -558,11 +544,9 @@ manifest entries left behind after globals move or disappear.
 - `kernel/vfs/vfs.swift:serviceNameBytes`
 - `kernel/vfs/vfs.swift:serviceNames`
 - `kernel/vfs/vfs.swift:vfsGroupLeader`
-- `kernel/vfs/vfs.swift:vfsLockAcquireCount`
-- `kernel/vfs/vfs.swift:vfsLockContentionCount`
-- `kernel/vfs/vfs.swift:vfsLockWord`
 - `kernel/vfs/vfs.swift:vfsManifestBuf`
 - `kernel/vfs/vfs.swift:vfsProcessStates`
+- `kernel/vfs/vfs.swift:vfsSpinLock`
 - `kernel/vfs/vfs.swift:vfsVerifyScratch`
 
 ## Immediate S1/S2 Risks

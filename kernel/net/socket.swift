@@ -52,51 +52,18 @@ private var ephemeralCursor: UInt16 = ephemeralPortLow
 var gNet = NetStack(mac: .zero, ip: netLocalIP)   // replaced in netInit with the real MAC
 var netReady = false
 private var gDnsScratch: UInt = 0   // one PMM page: query at +0, response at +1024 (net-f)
-private var netLockWord: UInt64 = 0
-private var netLockAcquireCount: UInt64 = 0
-private var netLockContentionCount: UInt64 = 0
+private var netSpinLock = SpinLock("net")
 
 @inline(__always)
 private func netLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &netLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &netLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &netLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &netSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func netUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &netLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &netSpinLock) { spinLockRelease($0, daif) }
 }
 
-@inline(__always)
-private func netLockAtomicLoad(_ word: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &word) { ptr in
-        smpAtomicLoad(ptr)
-    }
-}
 
 private var sockInUse = [Bool](repeating: false, count: maxSockets)
 private var sockBound = [Bool](repeating: false, count: maxSockets)
@@ -1357,11 +1324,11 @@ private func netS4eInvariantsLocked() -> Bool {
 }
 
 func netS4eLockAcquireCount() -> UInt64 {
-    netLockAtomicLoad(&netLockAcquireCount)
+    withUnsafeMutablePointer(to: &netSpinLock) { spinLockAcquireCount($0) }
 }
 
 func netS4eLockContentionCount() -> UInt64 {
-    netLockAtomicLoad(&netLockContentionCount)
+    withUnsafeMutablePointer(to: &netSpinLock) { spinLockContentionCount($0) }
 }
 
 func netS4eReadinessSelfTest() -> Bool {
@@ -1371,7 +1338,7 @@ func netS4eReadinessSelfTest() -> Bool {
 }
 
 func netS4eLockBoundaryHeldSelfTest() -> Bool {
-    if netLockAtomicLoad(&netLockWord) != 0 || netS4eLockAcquireCount() == 0 {
+    if withUnsafeMutablePointer(to: &netSpinLock) { spinLockIsLocked($0) } || netS4eLockAcquireCount() == 0 {
         return false
     }
     return netS4eReadinessSelfTest()

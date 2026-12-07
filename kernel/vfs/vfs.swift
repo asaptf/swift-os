@@ -416,51 +416,18 @@ private func setConfineNode(_ proc: Int, _ node: Int) {
     if vfsProcessValid(proc) { vfsProcessStates[proc].confine = node }
 }
 
-private var vfsLockWord: UInt64 = 0
-private var vfsLockAcquireCount: UInt64 = 0
-private var vfsLockContentionCount: UInt64 = 0
+private var vfsSpinLock = SpinLock("vfs")
 
 @inline(__always)
 private func vfsLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &vfsLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &vfsLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &vfsLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func vfsUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &vfsLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockRelease($0, daif) }
 }
 
-@inline(__always)
-private func vfsLockAtomicLoad(_ word: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &word) { ptr in
-        smpAtomicLoad(ptr)
-    }
-}
 
 // ---- construction ---------------------------------------------------------
 
@@ -1094,15 +1061,7 @@ func vfsVirtioInputUserlandOwned() -> Bool {
 }
 
 func vfsInit() {
-    withUnsafeMutablePointer(to: &vfsLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    withUnsafeMutablePointer(to: &vfsLockAcquireCount) { count in
-        smpAtomicStore(count, 0)
-    }
-    withUnsafeMutablePointer(to: &vfsLockContentionCount) { count in
-        smpAtomicStore(count, 0)
-    }
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockReset($0) }
 
     guard let raw = swiftos_kernel_alloc(UInt(MemoryLayout<VNode>.stride * maxNodes), 16) else {
         uartPuts("panic: vfs node table allocation failed\n")
@@ -2990,11 +2949,11 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
 }
 
 func vfsS4bLockAcquireCount() -> UInt64 {
-    vfsLockAtomicLoad(&vfsLockAcquireCount)
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAcquireCount($0) }
 }
 
 func vfsS4bLockContentionCount() -> UInt64 {
-    vfsLockAtomicLoad(&vfsLockContentionCount)
+    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockContentionCount($0) }
 }
 
 func vfsS4bReadinessSelfTest() -> Bool {
@@ -3004,7 +2963,7 @@ func vfsS4bReadinessSelfTest() -> Bool {
 }
 
 func vfsS4bLockBoundaryHeldSelfTest() -> Bool {
-    if vfsLockAtomicLoad(&vfsLockWord) != 0 || vfsS4bLockAcquireCount() == 0 {
+    if withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockIsLocked($0) } || vfsS4bLockAcquireCount() == 0 {
         return false
     }
     return vfsS4bReadinessSelfTest()

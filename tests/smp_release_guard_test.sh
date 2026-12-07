@@ -279,14 +279,23 @@ if grep -q 'address_space_mmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
 fi
 
 for needle in \
-  'private var pmmLockWord: UInt64 = 0' \
-  'private var pmmLockAcquireCount: UInt64 = 0' \
-  'private var pmmLockContentionCount: UInt64 = 0' \
-  'private func pmmLock() -> UInt64' \
+  'struct SpinLock' \
   'let daif = irq_save()' \
-  'smpAtomicCompareExchange(word, expected: &expected, desired: 1)' \
-  'private func pmmUnlock(_ daif: UInt64)' \
+  'smpAtomicCompareExchange(word, expected: &expected, desired: me)' \
+  'smpAtomicStore(word, 0)' \
   'irq_restore(daif)' \
+  'func spinLockAssertHeld' \
+  'panicReboot(seconds: 90)'; do
+  if ! grep -Fq -- "$needle" "$ROOT/kernel/smp/spinlock.swift"; then
+    echo "FAIL: shared kernel SpinLock missing $needle." >&2
+    exit 1
+  fi
+done
+
+for needle in \
+  'private var pmmSpinLock = SpinLock("pmm")' \
+  'private func pmmLock() -> UInt64' \
+  'private func pmmUnlock(_ daif: UInt64)' \
   'private func pmmWithAllocator' \
   '@_cdecl("pmm_frame_release")' \
   'pmmS4aBoundedStressForCurrentCpu' \
@@ -544,9 +553,7 @@ if ! grep -q 'S4e OK: network lock boundary ready' "$MAIN_SWIFT" ||
 fi
 
 for needle in \
-  'private var vfsLockWord: UInt64 = 0' \
-  'private var vfsLockAcquireCount: UInt64 = 0' \
-  'private var vfsLockContentionCount: UInt64 = 0' \
+  'private var vfsSpinLock = SpinLock("vfs")' \
   'private func vfsLock() -> UInt64' \
   'private func vfsUnlock(_ daif: UInt64)' \
   'private func borrowDescriptionForFD' \
@@ -596,9 +603,7 @@ if ! grep -q 'swiftos_heap_lock_acquire_count' "$IO_HDR" ||
 fi
 
 for needle in \
-  'private var pkgStoreLockWord: UInt64 = 0' \
-  'private var pkgStoreLockAcquireCount: UInt64 = 0' \
-  'private var pkgStoreLockContentionCount: UInt64 = 0' \
+  'private var pkgStoreSpinLock = SpinLock("pkg-store")' \
   'private var pkgStoreMutationInProgress = false' \
   'private func pkgStoreLock() -> UInt64' \
   'private func pkgStoreUnlock(_ daif: UInt64)' \
@@ -629,9 +634,7 @@ if ! grep -Eq 'if !pkgStoreBeginMutation\(\) \{ return (Errno\.again\.code|-11) 
 fi
 
 for needle in \
-  'private var netLockWord: UInt64 = 0' \
-  'private var netLockAcquireCount: UInt64 = 0' \
-  'private var netLockContentionCount: UInt64 = 0' \
+  'private var netSpinLock = SpinLock("net")' \
   'private func netLock() -> UInt64' \
   'private func netUnlock(_ daif: UInt64)' \
   'private func netPumpLocked() -> RxOutcome' \
@@ -1160,8 +1163,7 @@ for needle in \
 done
 
 for needle in \
-  'private var processRunQueueLockWord' \
-  'private var processRunQueueLockAcquireCount' \
+  'private var processRunQueueSpinLocks' \
   'private func processRunQueueLock(_ cpu: UInt32) -> UInt64' \
   'private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64)' \
   'let daif = processRunQueueLock(cpu)' \
@@ -1267,9 +1269,7 @@ for needle in \
 done
 
 for needle in \
-  'futexLockWord' \
-  'futexLockAcquireCount' \
-  'futexLockContentionCount' \
+  'private var futexSpinLock = SpinLock("futex")' \
   'private func futexLock()' \
   'private func futexUnlock' \
   'func futexS5eLockBoundaryHeldSelfTest' \
@@ -1288,7 +1288,7 @@ for needle in \
   'lastS5eThreadSecondaryCpuMask' \
   'lastS5eThreadFutexLockAcquireCount' \
   's5eThreadPlacementActive' \
-  's5eThreadTelemetryLockWord' \
+  's5eThreadTelemetrySpinLock' \
   'processNextS5eThreadHomeCpu' \
   'recordS5eThreadCreate' \
   'recordS5eThreadExit' \

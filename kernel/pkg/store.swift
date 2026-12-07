@@ -50,9 +50,7 @@ private var pkgActivePayloadCountValue = 0
 private var pkgActiveGeneration: UInt64 = 0
 private var pkgMaxGeneration: UInt64 = 0
 private var pkgNextRecordOffset: UInt64 = UInt64(pkgStoreHeaderSize)
-private var pkgStoreLockWord: UInt64 = 0
-private var pkgStoreLockAcquireCount: UInt64 = 0
-private var pkgStoreLockContentionCount: UInt64 = 0
+private var pkgStoreSpinLock = SpinLock("pkg-store")
 private var pkgStoreMutationInProgress = false
 private var pkgStreamActive = false
 private var pkgStreamOwnerPid = -1
@@ -73,45 +71,14 @@ private var pkgStreamSHA = SHA256Stream()
 
 @inline(__always)
 private func pkgStoreLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &pkgStoreLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &pkgStoreLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &pkgStoreLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func pkgStoreUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &pkgStoreLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockRelease($0, daif) }
 }
 
-@inline(__always)
-private func pkgStoreAtomicLoad(_ word: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &word) { ptr in
-        smpAtomicLoad(ptr)
-    }
-}
 
 private func pkgLe32(_ p: UnsafePointer<UInt8>, _ off: Int) -> UInt32 {
     UInt32(p[off]) | (UInt32(p[off + 1]) << 8) |
@@ -954,15 +921,7 @@ func pkgStoreRemove(nameVA: UInt) -> Int {
 }
 
 func pkgStoreInit() {
-    withUnsafeMutablePointer(to: &pkgStoreLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    withUnsafeMutablePointer(to: &pkgStoreLockAcquireCount) { count in
-        smpAtomicStore(count, 0)
-    }
-    withUnsafeMutablePointer(to: &pkgStoreLockContentionCount) { count in
-        smpAtomicStore(count, 0)
-    }
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockReset($0) }
 
     var daif = pkgStoreLock()
     pkgStoreMutationInProgress = false
@@ -1358,11 +1317,11 @@ func pkgStoreStreamAbort() -> Int {
 }
 
 func pkgStoreS4dLockAcquireCount() -> UInt64 {
-    pkgStoreAtomicLoad(&pkgStoreLockAcquireCount)
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAcquireCount($0) }
 }
 
 func pkgStoreS4dLockContentionCount() -> UInt64 {
-    pkgStoreAtomicLoad(&pkgStoreLockContentionCount)
+    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockContentionCount($0) }
 }
 
 func pkgStoreS4dReadinessSelfTest() -> Bool {
@@ -1372,7 +1331,7 @@ func pkgStoreS4dReadinessSelfTest() -> Bool {
 }
 
 func pkgStoreS4dLockBoundaryHeldSelfTest() -> Bool {
-    if pkgStoreAtomicLoad(&pkgStoreLockWord) != 0 || pkgStoreS4dLockAcquireCount() == 0 {
+    if withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockIsLocked($0) } || pkgStoreS4dLockAcquireCount() == 0 {
         return false
     }
     return pkgStoreS4dReadinessSelfTest()

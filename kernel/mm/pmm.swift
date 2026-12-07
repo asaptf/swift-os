@@ -23,43 +23,16 @@ private var pmm: PageAllocator? = nil
 // (RAM ≤ 1 GiB), which keeps every existing single-zone profile unchanged.
 let pmmLinearLimit: UInt = 0x8000_0000
 private var pmmLowZoneFrames = 0
-private var pmmLockWord: UInt64 = 0
-private var pmmLockAcquireCount: UInt64 = 0
-private var pmmLockContentionCount: UInt64 = 0
+private var pmmSpinLock = SpinLock("pmm")
 
 @inline(__always)
 private func pmmLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &pmmLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &pmmLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &pmmLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func pmmUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &pmmLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockRelease($0, daif) }
 }
 
 @inline(__always)
@@ -69,13 +42,6 @@ private func pmmWithAllocator<T>(default defaultValue: T,
     defer { pmmUnlock(daif) }
     guard pmm != nil else { return defaultValue }
     return body(&pmm!)
-}
-
-@inline(__always)
-private func pmmLockAtomicLoad(_ word: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &word) { ptr in
-        smpAtomicLoad(ptr)
-    }
 }
 
 /// Initialise the PMM over all RAM past the kernel image. Must run once, early
@@ -122,15 +88,7 @@ func pmmInit() {
         }
     }
 
-    withUnsafeMutablePointer(to: &pmmLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    withUnsafeMutablePointer(to: &pmmLockAcquireCount) { count in
-        smpAtomicStore(count, 0)
-    }
-    withUnsafeMutablePointer(to: &pmmLockContentionCount) { count in
-        smpAtomicStore(count, 0)
-    }
+    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockReset($0) }
     pmm = allocator
 
     // LM4: split into low (identity-mapped, < 0x8000_0000) and high zones. With
@@ -255,15 +213,15 @@ func pmmAllocZeroedPage() -> UInt {
 }
 
 func pmmS4aLockAcquireCount() -> UInt64 {
-    pmmLockAtomicLoad(&pmmLockAcquireCount)
+    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockAcquireCount($0) }
 }
 
 func pmmS4aLockContentionCount() -> UInt64 {
-    pmmLockAtomicLoad(&pmmLockContentionCount)
+    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockContentionCount($0) }
 }
 
 func pmmS4aLockBoundaryHeldSelfTest() -> Bool {
-    pmmLockAtomicLoad(&pmmLockWord) == 0 && pmmS4aLockAcquireCount() != 0
+    !withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockIsLocked($0) } && pmmS4aLockAcquireCount() != 0
 }
 
 private func pmmS4aExerciseOnePage() -> Bool {

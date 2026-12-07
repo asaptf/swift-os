@@ -214,6 +214,7 @@ SWIFT_SRCS := \
 	kernel/crypto/ed25519.swift \
 	kernel/pkg/store.swift \
 	kernel/smp/atomic.swift \
+	kernel/smp/spinlock.swift \
 	kernel/smp/percpu.swift \
 	kernel/smp/secondary.swift \
 	kernel/smp/topology.swift \
@@ -3372,6 +3373,7 @@ panic-loop-test: build $(QEMU_DTB) base-image
 	  KERNEL_OBJ=$(BUILD)/kernel-paniclooptest.o KERNEL_ELF=$(PANIC_LOOP_KERNEL) \
 	  EXTRA_SWIFT_DEFS="-D PANIC_LOOP_INJECT"
 	PANIC_LOOP_KERNEL=$(PANIC_LOOP_KERNEL) $(RUNTEST) ./tests/panic_loop_test.sh
+
 
 pty-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/pty_test.sh

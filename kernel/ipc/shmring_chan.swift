@@ -30,28 +30,16 @@ private var shmBasePA = [UInt](repeating: 0, count: maxShmRings)
 private var shmPages = [UInt](repeating: 0, count: maxShmRings)
 private var shmOwner = [Int](repeating: -1, count: maxShmRings)   // creator process slot
 
-private var shmRingLockWord: UInt64 = 0
+private var shmRingSpinLock = SpinLock("shm-ring")
 
 @inline(__always)
 private func shmRingLockAcquire() -> UInt64 {
-    let daif = irq_save()
-    while true {
-        var expected: UInt64 = 0
-        let got = withUnsafeMutablePointer(to: &shmRingLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if got { smpMemoryBarrier(); return daif }
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &shmRingSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func shmRingLockRelease(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &shmRingLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &shmRingSpinLock) { spinLockRelease($0, daif) }
 }
 
 // Current process slot used as the channel owner key. processCurrentPid()

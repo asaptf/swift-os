@@ -118,9 +118,7 @@ private var processSlotLayoutReady = false
 // (e.g. cell handle-cap checks). Never hold this lock across yield/schedule.
 // Hot-path single-slot access (scheduler, current process) names live slots in
 // non-empty segments and does not take the lock.
-private var processSlotStorageLockWord: UInt64 = 0
-private var processSlotStorageLockAcquireCount: UInt64 = 0
-private var processSlotStorageLockContentionCount: UInt64 = 0
+private var processSlotStorageSpinLock = SpinLock("process-slots")
 // Admission reserve: refuse growth that would push free physical frames below
 // this floor kept for console/init/drivers/network. 2048 frames = 8 MiB.
 // Chosen from a healthy idle + console session on QEMU virt -m 256M (idle free
@@ -447,9 +445,8 @@ private var pReparentedOrphan = ProcessSlotField<Bool>()
 
 private var processRunQueueHead = [Int32](repeating: noProcessSlot, count: processSchedulerCpuSlots)
 private var processRunQueueTail = [Int32](repeating: noProcessSlot, count: processSchedulerCpuSlots)
-private var processRunQueueLockWord = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
-private var processRunQueueLockAcquireCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
-private var processRunQueueLockContentionCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
+private var processRunQueueSpinLocks = [SpinLock](repeating: SpinLock("run-queue"),
+                                                  count: processSchedulerCpuSlots)
 private var processRunQueueEnqueueCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processRunQueueDispatchCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processDispatchTelemetryCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
@@ -509,9 +506,7 @@ private var lastS5eThreadTelemetryLockAcquireCount: UInt64 = 0
 private var lastS5eThreadTelemetryLockContentionCount: UInt64 = 0
 private var s5eThreadPlacementActive = false
 private var s5eNextThreadCpu: UInt32 = 1
-private var s5eThreadTelemetryLockWord: UInt64 = 0
-private var s5eThreadTelemetryLockAcquireCount: UInt64 = 0
-private var s5eThreadTelemetryLockContentionCount: UInt64 = 0
+private var s5eThreadTelemetrySpinLock = SpinLock("thread-telemetry")
 private var lastS5fRunAnyTelemetryValid = false
 private var lastS5fRunAnyProcessCount: UInt64 = 0
 private var lastS5fRunAnySchedulerCpuMask: UInt64 = 0
@@ -554,38 +549,14 @@ private func processDefaultSecurityContext() -> ProcessSecurityContext {
 
 @inline(__always)
 private func processSlotStorageLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &processSlotStorageLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &processSlotStorageLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &processSlotStorageLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &processSlotStorageSpinLock) { spinLockAcquire($0) }
 }
 
 @inline(__always)
 private func processSlotStorageUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &processSlotStorageLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &processSlotStorageSpinLock) { spinLockRelease($0, daif) }
 }
+
 
 @inline(__always)
 private func processAlignUp(_ value: Int, _ alignment: Int) -> Int {
@@ -936,9 +907,7 @@ func processInit() {
         schedCtx[Int(cpu)] = CPUContext()
         processRunQueueHead[Int(cpu)] = noProcessSlot
         processRunQueueTail[Int(cpu)] = noProcessSlot
-        processRunQueueLockWord[Int(cpu)] = 0
-        processRunQueueLockAcquireCount[Int(cpu)] = 0
-        processRunQueueLockContentionCount[Int(cpu)] = 0
+        withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockReset($0) }
         processRunQueueEnqueueCount[Int(cpu)] = 0
         processRunQueueDispatchCount[Int(cpu)] = 0
         processDispatchTelemetryCount[Int(cpu)] = 0
@@ -1009,9 +978,7 @@ func processInit() {
         s5dFanoutSlots[cpuSlot] = -1
     }
     resetLastS5eThreadFanoutTelemetry()
-    s5eThreadTelemetryLockWord = 0
-    s5eThreadTelemetryLockAcquireCount = 0
-    s5eThreadTelemetryLockContentionCount = 0
+    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockReset($0) }
     resetLastS5fRunAnyTelemetry()
     processDefaultMultiCpuEl0 = false
     resetLastS5gDefaultPlacementTelemetry()
@@ -1025,38 +992,12 @@ private func processAtomicStore(_ value: inout UInt64, _ newValue: UInt64) {
     withUnsafeMutablePointer(to: &value) { smpAtomicStore($0, newValue) }
 }
 
-private func processRunQueueAtomicLoad(_ value: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &value) { smpAtomicLoad($0) }
-}
-
 private func processRunQueueLock(_ cpu: UInt32) -> UInt64 {
     if !processValidSchedulerCpu(cpu) {
         uartPuts("panic: invalid EL0 run queue lock CPU\n")
         while true {}
     }
-    let daif = irq_save()
-    let idx = Int(cpu)
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &processRunQueueLockWord[idx]) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &processRunQueueLockContentionCount[idx]) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &processRunQueueLockAcquireCount[idx]) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    return withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockAcquire($0) }
 }
 
 private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64) {
@@ -1064,18 +1005,14 @@ private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64) {
         uartPuts("panic: invalid EL0 run queue unlock CPU\n")
         while true {}
     }
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &processRunQueueLockWord[Int(cpu)]) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockRelease($0, daif) }
 }
 
 private func processRunQueueLockAcquireTotal() -> UInt64 {
     var total: UInt64 = 0
     var cpu: UInt32 = 0
     while cpu < processRunQueueCpuCount {
-        total &+= processRunQueueAtomicLoad(&processRunQueueLockAcquireCount[Int(cpu)])
+        total &+= withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockAcquireCount($0) }
         cpu += 1
     }
     return total
@@ -1085,51 +1022,28 @@ private func processRunQueueLockContentionTotal() -> UInt64 {
     var total: UInt64 = 0
     var cpu: UInt32 = 0
     while cpu < processRunQueueCpuCount {
-        total &+= processRunQueueAtomicLoad(&processRunQueueLockContentionCount[Int(cpu)])
+        total &+= withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockContentionCount($0) }
         cpu += 1
     }
     return total
 }
 
+@inline(__always)
 private func processS5eThreadTelemetryLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &s5eThreadTelemetryLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &s5eThreadTelemetryLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &s5eThreadTelemetryLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquire($0) }
 }
 
+@inline(__always)
 private func processS5eThreadTelemetryUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &s5eThreadTelemetryLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockRelease($0, daif) }
 }
 
 private func processS5eThreadTelemetryLockAcquireCount() -> UInt64 {
-    processRunQueueAtomicLoad(&s5eThreadTelemetryLockAcquireCount)
+    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquireCount($0) }
 }
 
 private func processS5eThreadTelemetryLockContentionCount() -> UInt64 {
-    processRunQueueAtomicLoad(&s5eThreadTelemetryLockContentionCount)
+    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockContentionCount($0) }
 }
 
 private func processCpuBit(_ cpu: UInt32) -> UInt64 {
@@ -1887,9 +1801,9 @@ func processDispatchTelemetrySelfTest() -> Bool {
     if s5eThreadPlacementActive || s5eNextThreadCpu != 1 {
         return false
     }
-    if s5eThreadTelemetryLockWord != 0 ||
-       s5eThreadTelemetryLockAcquireCount != 0 ||
-       s5eThreadTelemetryLockContentionCount != 0 {
+    if withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockIsLocked($0) } ||
+       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquireCount($0) } != 0 ||
+       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockContentionCount($0) } != 0 {
         return false
     }
     if lastS5fRunAnyTelemetryValid { return false }
@@ -2265,7 +2179,7 @@ func processS5cPlacementStressSelfTest() -> Bool {
     var cpu: UInt32 = 0
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
-        if processRunQueueLockWord[idx] != 0 {
+        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
             return processS5cPlacementStressFail(19)
         }
         if processRunQueueHead[idx] != noProcessSlot {
@@ -2362,7 +2276,7 @@ func processS5dFanoutSelfTest() -> Bool {
     cpu = 0
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
-        if processRunQueueLockWord[idx] != 0 {
+        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
             return processS5dFanoutFail(18)
         }
         if processRunQueueHead[idx] != noProcessSlot {
@@ -2422,7 +2336,7 @@ func processS5eThreadFanoutSelfTest() -> Bool {
         return processS5eThreadFanoutFail(8)
     }
     if lastS5eThreadTelemetryLockAcquireCount == 0 ||
-       s5eThreadTelemetryLockWord != 0 {
+       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockIsLocked($0) } {
         return processS5eThreadFanoutFail(9)
     }
 
@@ -2457,7 +2371,7 @@ func processS5eThreadFanoutSelfTest() -> Bool {
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
         let bit = processCpuBit(cpu)
-        if processRunQueueLockWord[idx] != 0 {
+        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
             return processS5eThreadFanoutFail(17)
         }
         if processRunQueueHead[idx] != noProcessSlot ||
@@ -2549,7 +2463,7 @@ func processS5fRunAnyPlacementSelfTest() -> Bool {
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
         let bit = processCpuBit(cpu)
-        if processRunQueueLockWord[idx] != 0 {
+        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
             return processS5fRunAnyPlacementFail(16)
         }
         if processRunQueueHead[idx] != noProcessSlot ||
@@ -3806,7 +3720,7 @@ func processS5gDefaultPlacementSelfTest() -> Bool {
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
         let bit = processCpuBit(cpu)
-        if processRunQueueLockWord[idx] != 0 {
+        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
             return processS5gDefaultPlacementFail(14)
         }
         if processRunQueueHead[idx] != noProcessSlot ||

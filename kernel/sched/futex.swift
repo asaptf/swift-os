@@ -28,45 +28,16 @@ private var maxFutexWaiters = kInitialProcessSlots
 // Parallel arrays: a waiter entry is (process slot, watched user VA).
 private var futexSlot: UnsafeMutablePointer<Int>! = nil
 private var futexAddr: UnsafeMutablePointer<UInt>! = nil
-private var futexLockWord: UInt64 = 0
-private var futexLockAcquireCount: UInt64 = 0
-private var futexLockContentionCount: UInt64 = 0
+private var futexSpinLock = SpinLock("futex")
 
-private func futexAtomicLoad(_ value: inout UInt64) -> UInt64 {
-    withUnsafeMutablePointer(to: &value) { smpAtomicLoad($0) }
-}
-
+@inline(__always)
 private func futexLock() -> UInt64 {
-    let daif = irq_save()
-    var contended = false
-    while true {
-        var expected: UInt64 = 0
-        let acquired = withUnsafeMutablePointer(to: &futexLockWord) { word in
-            smpAtomicCompareExchange(word, expected: &expected, desired: 1)
-        }
-        if acquired {
-            if contended {
-                withUnsafeMutablePointer(to: &futexLockContentionCount) { count in
-                    _ = smpAtomicFetchAdd(count, 1)
-                }
-            }
-            withUnsafeMutablePointer(to: &futexLockAcquireCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
-            smpMemoryBarrier()
-            return daif
-        }
-        contended = true
-        smpLoadBarrier()
-    }
+    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockAcquire($0) }
 }
 
+@inline(__always)
 private func futexUnlock(_ daif: UInt64) {
-    smpMemoryBarrier()
-    withUnsafeMutablePointer(to: &futexLockWord) { word in
-        smpAtomicStore(word, 0)
-    }
-    irq_restore(daif)
+    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockRelease($0, daif) }
 }
 
 private func futexGrowTable<T>(_ old: UnsafeMutablePointer<T>?,
@@ -115,19 +86,19 @@ func futexEnsureWaiterCapacity(_ requestedCapacity: Int) -> Bool {
 }
 
 func futexS5eLockAcquireCount() -> UInt64 {
-    futexAtomicLoad(&futexLockAcquireCount)
+    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockAcquireCount($0) }
 }
 
 func futexS5eLockContentionCount() -> UInt64 {
-    futexAtomicLoad(&futexLockContentionCount)
+    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockContentionCount($0) }
 }
 
 func futexS5eLockBoundaryHeldSelfTest() -> Bool {
-    futexAtomicLoad(&futexLockWord) == 0 && futexS5eLockAcquireCount() != 0
+    !withUnsafeMutablePointer(to: &futexSpinLock) { spinLockIsLocked($0) } && futexS5eLockAcquireCount() != 0
 }
 
 func futexS5eWaitTableIdleSelfTest() -> Bool {
-    if futexAtomicLoad(&futexLockWord) != 0 { return false }
+    if withUnsafeMutablePointer(to: &futexSpinLock) { spinLockIsLocked($0) } { return false }
     if futexSlot == nil || futexAddr == nil { return false }
     for i in 0..<maxFutexWaiters {
         if futexSlot[i] != -1 || futexAddr[i] != 0 { return false }
