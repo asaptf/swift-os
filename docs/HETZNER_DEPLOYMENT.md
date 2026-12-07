@@ -1,10 +1,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Deploying SwiftOS on a Hetzner Cloud ARM VM
 
-Handoff note: how SwiftOS was brought up as the **actual OS** of a Hetzner Cloud
-ARM (CAX) server — not as a QEMU guest under Linux. Written so a fresh session
-can understand what was done, reproduce it, and continue. Done 2026-06-16; all
-changes are on `main` (`ff7c7d2`, `c7ff85e`, `b7fa6d2`, `ac0484e`).
+How SwiftOS runs as the **actual OS** of a Hetzner Cloud ARM (CAX) server — not
+as a QEMU guest under Linux. The bring-up record below dates from 2026-06-16
+(`ff7c7d2`, `c7ff85e`, `b7fa6d2`, `ac0484e`). Since then the first install is
+scripted ([Deploy pipeline](#deploy-pipeline)), and a running box is updated
+without reflashing: `swupdate os` (see [Update Guide](UPDATE_GUIDE.md)) for the
+kernel and base, `swupdate site` for the hosted site.
 
 ## TL;DR — current state
 
@@ -16,7 +18,10 @@ ssh root@138.199.222.99 /bin/netinfo   →  ipv4 138.199.222.99/32  gw 172.31.1.
 ```
 
 - Target server: `swiftos.tech` / `138.199.222.99`, Hetzner Cloud aarch64 VM, **fully wipeable**.
-- sshd is **bounded-exec only** (runs `/bin/<tool>`; `/bin/id`, `/bin/echo`, `/bin/netinfo`, …). No interactive shell yet.
+- sshd runs bounded exec commands (`/bin/<tool>`, `/usr/bin/<tool>`), an interactive PTY shell
+  (`make sshd-interactive-test`), and SFTP v3 with read and write (`make sshd-sftp-write-test`).
+- The production profile (`BASE_PROFILE=prod`, `fixtures/swos/services-prod`) runs nginx (HTTP and
+  HTTPS), sshd, llmd, crond, and inputd under `swos-init` supervision.
 - Login key: the operator's `~/.ssh/id_ed25519` (staged into the image as `/etc/ssh/authorized_keys`).
 - SwiftOS host key for `known_hosts` (derived from the staged seed):
   `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEaFnBj5Su/fhH1HqYa7Ri/8HECFadpoJWBv55FW5weO`
@@ -99,24 +104,47 @@ the headless/console reality.** Each fix came with a test that *does* reproduce 
 
 4. **Persistent (supervised) sshd** — a config, not a code change. The default
    `/etc/swos/services` token `sshd` is **single-shot**: `swos-init` forks it once,
-   it serves one session, exits, and is not restarted (then `swos-init` execs
-   `console-login`). SwiftOS's TCP sends no RST on a closed port, so the *second*
+   it serves one session, exits, and is not restarted (`swos-init` meanwhile runs
+   `console-login` as a child). SwiftOS's TCP sends no RST on a closed port, so the *second*
    SSH connection just times out. Fix: build with the `sshd-supervised` token →
    `swos-init` enters its `waitpid` restart loop, restarting sshd after each
    session (and skipping console-login, which is useless without a keyboard). See
    `fixtures/swos/services-supervised`.
 
 ### Still open / known
-- Hetzner's noVNC keyboard is **USB-HID** (QEMU XHCI); SwiftOS only has
-  virtio-input, so you cannot type at the console. Not needed (SSH is the access
-  path); a USB stack is a large future driver.
+- Hetzner's noVNC keyboard is **USB-HID** (QEMU XHCI). SwiftOS brings up the xHCI
+  controller and detects ports (`make usb-xhci-test`) but has no USB enumeration
+  or HID driver yet, so you cannot type at the console. Not needed (SSH is the
+  access path).
 - The regression test's full `/bin/id` round-trip is **best-effort**: under loaded
   TCG with the NIC behind a bridge, the encrypted-auth read sometimes fails
   (`sshd: encrypted auth read failed`) for the hc5 fixture key. This does NOT
   happen on real KVM (full `/bin/id` works there) — likely RX timing / IRQ routing
   for a bridge-behind NIC under TCG. Worth investigating.
 
-## How to build the deploy image
+## Deploy pipeline
+
+`scripts/hetzner-deploy.sh` wraps the manual steps below. Configure it through
+`build/hetzner-deploy/deploy.env` (start from `fixtures/hetzner/deploy.env.example`):
+
+```sh
+./scripts/hetzner-deploy.sh build                       # prod kernel + base + GPT disk + release manifest
+./scripts/hetzner-deploy.sh preflight                   # build, then the local QEMU regression
+./scripts/hetzner-deploy.sh health                      # SSH health check of the live box
+HETZNER_CONFIRM=1 ./scripts/hetzner-deploy.sh promote   # upload, flash, reboot, verify
+HETZNER_CONFIRM=1 ./scripts/hetzner-deploy.sh rollback
+```
+
+The same stages are available as `make hetzner-deploy-build`,
+`make hetzner-deploy-preflight`, `make hetzner-deploy-health`, and
+`make hetzner-deploy-promote`; `make hetzner-deploy-pipeline-test` checks the
+pipeline itself. `promote` still flashes the whole disk, so it needs the Linux
+access described in [How to flash a server](#how-to-flash-a-server-live-dd).
+For a box that already runs SwiftOS, prefer the reflash-free `swupdate os` path
+(`make hetzner-update-store` builds a store image with room for it;
+`make hetzner-os-update-test` proves it on the Hetzner topology).
+
+## How to build the deploy image by hand
 
 Built in a worktree that has a full `build/` (toolchain: `qemu-system-aarch64`,
 `aarch64-elf-gcc`, host `swiftc`, `lld-link`, AAVMF at
@@ -130,13 +158,10 @@ build/sshkey known-host --host 138.199.222.99 --seed-file $D/ssh_host_ed25519_se
 printf 'sshd-supervised\n' > $D/services             # persistent sshd
 ```
 
-Then build the kernel and the GPT disk. **`make build` MUST be run explicitly
-before `make disk`** — `make disk` does NOT rebuild the kernel from a changed
-`kernel/` source (it restages a cached `kernel.bin`):
+Then build the GPT disk. `make disk` rebuilds the kernel from changed `kernel/`
+sources (through `kernel-slot.bin`) and restages the ESP:
 
 ```sh
-make build
-rm -f build/swift-os.img build/esp/EFI/swift-os/kernel*.bin build/esp/EFI/swift-os/kernel-boot
 make disk \
   SSHD_HOST_SEED_FILE=$PWD/build/hetzner-deploy/ssh_host_ed25519_seed \
   SSHD_AUTHORIZED_KEYS_FILE=$PWD/build/hetzner-deploy/authorized_keys \
@@ -149,11 +174,11 @@ must be paired with this worktree's `kernel.elf`. Do not mix images across
 worktrees.
 
 ### Verify locally before flashing
-`build/hetzner-deploy/verify-topo.sh` (and `verify-gpu.sh`, `verify.sh`) boot the
-exact GPT image under the **real Hetzner topology** — devices behind
-`pcie-root-port`, GPU on bus 0, GICv3, `-smp 2`, serial OUTPUT-ONLY — and run
-OpenSSH against it. Always boot a **copy** of the image: a RW boot mutates the
-A/B boot-attempt counters in the ESP. The committed gate is `make hetzner-deploy-test`.
+`make hetzner-deploy-test` boots a GPT image under the **real Hetzner topology** —
+devices behind `pcie-root-port`, GPU on bus 0, GICv3, `-smp 2`, serial
+OUTPUT-ONLY — and runs OpenSSH against it; `make hetzner-run` boots the same
+topology interactively. If you boot the deploy image by hand, boot a **copy**: a
+RW boot mutates the A/B boot-attempt counters in the ESP.
 
 ## How to flash a server (live-dd)
 
@@ -205,8 +230,7 @@ flashing.
   `panic: unexpected EL1 exception … FAR_EL1=0x80_…` (a PCI MMIO map gap).
 
 ## Follow-ups
-- Interactive SSH shell / PTY (sshd is bounded-exec only).
-- USB-HID keyboard so the noVNC console is usable.
+- USB enumeration and a HID keyboard driver so the noVNC console is usable.
 - Investigate the bridge-behind-NIC RX timing under TCG (best-effort in the gate).
-- Then: host the website (nginx/Node) on the live server — see the Hetzner
-  section of `docs/DEPLOYMENT_GUIDE.md`.
+- Node.js hosting on the live server (Node runs in QEMU as an opt-in port but is
+  not part of the production image).

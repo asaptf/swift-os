@@ -14,17 +14,17 @@ service-oriented.
 
 | Area | Current state |
 | --- | --- |
-| Primary target | `qemu-system-aarch64 -M virt` |
+| Primary target | `qemu-system-aarch64 -M virt`; a Hetzner Cloud ARM VM (ACPI, GICv3, virtio-pci) through the `hetzner-*` profile |
 | Boot paths | UEFI/GPT disk through AAVMF and direct `-kernel` fallback |
 | Console | PL011 serial through QEMU `-nographic` |
-| Filesystem | Read-only packed base image plus RAM-backed `/tmp` |
+| Filesystem | Read-only packed base image, RAM-backed `/tmp`, and a persistent `fsync`-durable `/data` disk |
 | Userland | Static native SwiftOS programs plus busybox shell compatibility |
 | ABI | SwiftOS POSIX-like syscall surface, not the Linux ABI |
 | Security | Principal/session/capability context plus per-handle rights |
-| Networking | virtio-net, TCP/UDP/DNS smoke paths, static HTTP server, LLM serving |
-| Packages | Host-built `.swpkg` artifacts, read-only package payload overlays, package-store activation, local and signed-repository installs, plus the thirteen-package seed ports repository fixture |
-| AI hosting | Local TinyStories inference and HTTP serving daemon with verified model bundles |
-| Driver services | C5a supervisor/service smoke, C5b opaque device-handle handoff, and C5c-C5f virtio-input discovery metadata, withheld-authority matching, and metadata-only grant rights over endpoint IPC; real MMIO/IRQ/DMA driver handoff remains next |
+| Networking | virtio-net, TCP/UDP/DNS, IPv6, static HTTP server, nginx with TLS, sshd with exec, PTY shell, and SFTP, LLM serving |
+| Packages | Host-built `.swpkg` artifacts, read-only package payload overlays, package-store activation, local and signed-repository installs, plus the fourteen-package seed ports repository fixture |
+| AI hosting | Local inference (TinyStories, TinyLlama, GGUF Q4_K_M) and the `llmd` HTTP serving daemon with verified model bundles |
+| Driver services | The virtio-input driver runs as a supervised, restartable userland service with a mapped MMIO grant (C5h–C5j); a userland virtio-net service does TX/RX on a secondary NIC (NS1–NS3). IRQ and DMA grants do not exist yet; the main NIC, block, and TCP/IP stack stay in the kernel |
 
 ## Use These Notes By Role
 
@@ -50,11 +50,9 @@ the exact command and evidence requirement.
 - Supports the primary UEFI/GPT disk image flow and a direct `-kernel` fallback.
 - Mounts the immutable base image from virtio-blk.
 - Keeps VirtualBox ARM notes as a best-effort hardware-adjacent path.
-- Has SMP readiness work, smoke tests, S5a per-CPU utilization telemetry in
-  `/bin/top`, restricted S5b/S5c EL0 scheduler placement gates, and S5d
-  independent EL0 fanout across online scheduler CPUs, S5e shared-address-space
-  thread fanout, and an S5f run-any placement gate for default EL0 process
-  placement.
+- Runs SMP: with `-smp N`, EL0 processes and threads are placed on any online
+  CPU by default (S5g). S5a per-CPU utilization shows in `/bin/top`. `make run`
+  still boots one CPU unless asked for more.
 
 ### User Experience
 
@@ -67,7 +65,7 @@ the exact command and evidence requirement.
 - `/bin/top` can render process/resource snapshots, aggregate CPU busy/idle,
   and per-CPU busy percentages under SMP test profiles.
 - Uses `/tmp` as writable scratch storage. `/tmp` is RAM-backed and cleared on
-  reboot.
+  reboot. Persistent state goes on `/data`.
 
 ### Security And Isolation
 
@@ -84,7 +82,9 @@ the exact command and evidence requirement.
 - Builds `build/base.img` from `base/` plus staged `/bin` programs and model
   bundle files.
 - Keeps the base filesystem read-only by design.
-- Provides tmpfs mutation under `/tmp` for writable runtime state.
+- Provides tmpfs mutation under `/tmp` for scratch, and a persistent datafs at
+  `/data` with `fsync` durability (backs SQLite, the site docroot, and the
+  password overlay).
 - Builds sample `.swpkg` artifacts, read-only package payload overlays, and a
   preseeded package-store image.
 - Provides a narrow local target-side `pkg install FILE`, `pkg list`,
@@ -94,7 +94,7 @@ the exact command and evidence requirement.
   name, and `pkg install NAME`; the QEMU acceptance path rejects expired
   catalogs, incompatible catalogs, and package SHA-256 mismatches.
 - Provides maintainer-side ports scaffolding: `ports/catalog.json`, checked
-  Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite recipes,
+  Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite recipes,
   `swport catalog validate/list/inspect`, and `swport recipe` commands for
   `validate`, `manifest`, `fetch`, `package`, and `repo-fixture`.
 - Cross-builds real static AArch64 `lua` and `luac` binaries against the local
@@ -103,9 +103,9 @@ the exact command and evidence requirement.
 - Installs real Lua from the signed local repository fixture inside QEMU and
   runs `lua -v` plus a small expression smoke with
   `make package-lua-repo-install-test`.
-- Publishes Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite
+- Publishes Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, rsync, tzdata, nginx, and sqlite
   into one signed local seed
-  repository and verifies `pkg install lua`, `pkg install zlib`,
+  repository (rsync is installed by its own `make rsync-test`) and verifies `pkg install lua`, `pkg install zlib`,
   `pkg install bzip2`, `pkg install zstd`, `pkg install xz`,
   `pkg install libarchive`,
   `pkg install ca-certificates`, `pkg install openssl`, `pkg install pcre2`, `pkg install tzdata`,
@@ -117,14 +117,14 @@ the exact command and evidence requirement.
   `make package-ports-seed-repo-install-test`.
 - Publishes that seed into a static-hostable web root with `hosted-repo.json`,
   `repo-root.pub`, and SHA-256 sidecar checks, then verifies Lua, zlib, bzip2,
-  zstd, xz, libarchive, ca-certificates, pcre2, curl, tzdata, nginx, and sqlite install from that
+  zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl, tzdata, nginx, and sqlite install from that
   hosted layout with `make package-static-host-repo-install-test`.
 - Verifies hosted static-root URLs from the host and proves target-side install
   from a DNS-resolved HTTP repository hostname with
   `make package-static-host-dns-repo-install-test`.
 - Does not yet provide public hosted package channels, version-constraint
-  solving, broad source-port coverage, live package unmount, upgrade, rollback,
-  or streaming large-package downloads.
+  solving, broad source-port coverage, live package unmount, upgrade, or
+  rollback. Repository installs already stream payloads into the store.
 
 ### Networking And Services
 
@@ -133,8 +133,9 @@ the exact command and evidence requirement.
 - Ships `/bin/httpd` for static files under `/www`.
 - Ships `/bin/tcpecho`, `/bin/udpecho`, `/bin/tcpget`, and `/bin/nslookup` for
   network validation.
-- Ships `/bin/tlsget` as a TLS 1.3 client smoke path. Production certificate
-  validation is not complete.
+- Ships `/bin/tlsget` as a TLS 1.3 client. It verifies the server chain,
+  CertificateVerify, SAN, and validity against `/etc/ssl/cert.pem` by default;
+  `--insecure` turns that off for test servers.
 - `/bin/httpd` and `/bin/llmd` both bind guest TCP port 8080, so run one at a
   time.
 
@@ -213,8 +214,9 @@ llmd: served
 - No Linux ABI is provided. Software must be ported or rebuilt for the SwiftOS
   syscall surface.
 - User programs are statically linked. There is no dynamic loader.
-- The base filesystem is read-only. Persistent writable storage is not part of
-  the current product surface.
+- The base filesystem is read-only. Persistent writes go to `/data`, a small
+  non-journaling filesystem; crash safety relies on `fsync` plus the
+  application's own journaling.
 - Package payloads are read-only once active. Local target-side package install
   and signed repository fixture install with name-based dependencies exist. The
   checked seed repository can install Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2, curl,
@@ -224,19 +226,15 @@ llmd: served
   broad source-port coverage, version-constraint solving, live package unmount,
   upgrade, and rollback remain roadmap work. Repository installs stream payload
   bytes directly into the package store.
-- The current capability model is useful and tested, but the stronger long-term
-  handle and service model is still being hardened.
-- Many drivers and the network stack still live in the kernel. C5a-C5f prove
-  the supervisor/service IPC shape, opaque device-handle ownership transfer,
-  discovered virtio-input metadata/manifest matching, surfaced virtio-mmio
-  metadata, withheld hardware authority, and metadata-only grant rights; real
-  restartable userland driver services with MMIO/IRQ/DMA authority are still
-  roadmap work.
-- SMP foundations, per-CPU utilization telemetry, and restricted S5 placement
-  stress gates exist, but broad multi-core EL0 scheduling is not the default
-  product contract yet.
-- TLS client support is a smoke path. Treat production trust validation as
-  incomplete.
+- The handle-based capability model (C1–C7: typed handles, spawn-with-handles,
+  handle-passing IPC, Cells) is in place; nested cells and richer per-cell
+  limits are not.
+- The main NIC driver, virtio-blk, and the TCP/IP stack still live in the
+  kernel. Only virtio-input (C5h–C5j) and a secondary NIC (NS1–NS3) run as
+  userland driver services, and they get MMIO grants only: IRQ and DMA grants
+  are roadmap work.
+- TLS clients verify certificates against a trust store baked into the base
+  image; there is no certificate revocation checking.
 - LLM inference under QEMU TCG is a correctness and integration demonstration,
   not a throughput target.
 - The deliberately corrupt `/models/stories15M/2` generation is expected in the
@@ -269,11 +267,12 @@ make model
 make base-image
 ```
 
-- The checked A/B validation model now covers base-image slot staging,
-  activation, confirmation, rollback, and durable writes, plus UEFI ESP kernel
-  slot staging, boot-state activation, health confirmation, boot-attempt
-  counting, and attempt-based rollback. Production update channels and key
-  rotation remain roadmap work.
+- The A/B model covers base-image slot staging, activation, confirmation,
+  rollback, and durable writes; UEFI ESP kernel slot staging, new-kernel
+  install, boot-state activation, health confirmation, and attempt-based
+  rollback; signed `SWSYS` bundles that update kernel and base together over
+  HTTPS (`swupdate os`); and a monotonic anti-rollback floor. Update servers,
+  delta bundles, and key rotation remain roadmap work.
 - For the current update and rollback procedures, use [UPDATE_GUIDE.md](UPDATE_GUIDE.md);
   for the store and manifest formats, use [UPDATE_STORE.md](UPDATE_STORE.md).
 

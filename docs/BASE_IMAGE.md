@@ -29,16 +29,19 @@ The base image is the immutable system root:
 | Path | Source | Writable In Guest | Purpose |
 | --- | --- | --- | --- |
 | `/bin` | Staged EL0 programs | No | Native Swift tools, diagnostics, services, update commands, package manager, busybox |
-| `/etc` | `base/etc` plus generated trust roots | No | Login identity store, hostname, package repository trust, model signing trust |
+| `/etc` | `base/etc` plus generated trust roots | No | Login identity store, hostname, boot services, sudoers, crontab, SSH keys, TLS trust store (`/etc/ssl/cert.pem`), package repository trust, model signing trust, update trust roots (`/etc/swupdate/site-root.pub`, `/etc/swupdate/os-root.pub`) |
+| `/sbin` | Ports build | No | `/sbin/nginx`, linked with the OpenSSL port |
+| `/usr/etc/nginx`, `/usr/share/nginx/html` | Makefile staging | No | nginx configuration, test TLS certificate, and default page |
 | `/www` | `base/www` | No | Static content served by `/bin/httpd` |
 | `/models` | `models/` build artifacts | No | Local LLM files and signed serving bundles |
 | `/packages` | Build fixtures | No | Sample `.swpkg` files for local package install tests |
 | `/tmp` | RAM tmpfs, not the base image | Yes | Scratch files that disappear on reboot |
+| `/data` | Separate datafs disk, not the base image | Yes | Persistent state that survives reboot (site docroot, password overlay, SQLite databases, TLS certificates) |
 
 Changes made inside `/bin`, `/etc`, `/www`, `/models`, or `/packages` in a
-running guest do not persist because those paths are read-only. To make a
-change durable, rebuild `build/base.img`, provide a package payload, or use a
-future persistent storage profile when one exists.
+running guest do not persist because those paths are read-only. To change the
+image itself, rebuild `build/base.img` or provide a package payload; runtime
+state that must survive reboot belongs on `/data`.
 
 ## Choose A Base Image Workflow
 
@@ -124,6 +127,11 @@ packs it into `build/base.img` with `build/basepack`.
 | `SSHD_AUTHORIZED_KEYS_FILE` | `/etc/ssh/authorized_keys` | Optional deploy-specific replacement for the checked-in SSHD development authorized key |
 | `NET_IPV6_CONFIG_FILE` | `/etc/swos/net-ipv6` | Optional static IPv6 `/64` address plus link-local gateway for cloud images |
 | `SWOS_SERVICES_FILE` | `/etc/swos/services` | Optional replacement boot service manifest for custom images and service supervision tests |
+| `SWOS_PASSWD_FILE` | `/etc/swos/passwd` | Optional replacement identity store |
+| `BASE_PROFILE=prod` | `/etc/swos/services`, `/etc/swos/passwd`, `/etc/crontab`, `/etc/swos/acme-domain` | Production profile: supervised services from `fixtures/swos/services-prod`, locked passwords from `fixtures/prod/swos/passwd`, the production crontab and ACME domain, and `/bin/sh` as root's shell. The default is `dev` |
+| `build/sqlite-root/usr/bin/sqlite3`, `build/nginx-root/usr/sbin/nginx` | `/bin/sqlite3`, `/sbin/nginx` | Static ports built against the newlib sysroot; nginx also needs the OpenSSL port |
+| `NGINX_SITE_DIR` | `/usr/share/nginx/html` | Optional site content; defaults to the nginx build's `index.html` |
+| Site and image signing public keys | `/etc/swupdate/site-root.pub`, `/etc/swupdate/os-root.pub` | Trust roots for `swupdate site` and `swupdate os` bundles |
 | `BASE_EXEC_ELFS` in `Makefile` | `/bin` | Native Swift utilities, C diagnostic programs, services, update tools, package manager, and busybox |
 | `build/pkghello.swpkg` | `/packages/pkghello.swpkg` | Local install fixture |
 | `build/pkgrepo-root.pub` | `/etc/pkg/repo-root.pub` | Package repository trust root |
@@ -168,7 +176,8 @@ Entry layout:
 12  u32    flags          currently 0
 16  u64    data_offset    offset into the payload data section
 24  u64    data_size
-32  u32    mode           directories and /bin files are usually 0755; other files 0644
+32  u32    mode           directories and /bin files are usually 0755; other files 0644;
+                          /bin/sudo carries the setuid bit (04755)
 36  u32    owner          current base image owner principal is 1 (root)
 40  u8[32] content_hash   SHA-256 of file data; all zero for directories
 ```
@@ -263,7 +272,7 @@ Build a custom base image with default package repository settings:
 
 ```sh
 make BASE_IMG=build/base-hosted-url.img \
-  PKG_DEFAULT_REPO_URL=http://packages.swift-os.test:8080 \
+  PKG_DEFAULT_REPO_URL=http://packages.swift-os.test:8080/aarch64/current \
   PKG_DEFAULT_DNS_SERVER=10.0.2.3 \
   base-image
 ```

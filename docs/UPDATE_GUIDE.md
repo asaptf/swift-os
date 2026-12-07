@@ -5,11 +5,12 @@ written for operators, release testers, validation owners, and support engineers
 need a predictable way to move from one checked-in revision or artifact set to
 another.
 
-SwiftOS does not yet provide an on-target graphical installer, online updater,
-or live package upgrade command. The supported update model starts from
-host-built immutable artifacts, then either boots those artifacts directly or
-stages them through the checked A/B validation paths. Keep the previous artifacts
-available for rollback.
+SwiftOS has no graphical installer, update server, or package upgrade command.
+The supported update model starts from host-built, host-signed immutable
+artifacts, then either boots them directly or stages them through the A/B
+paths: on the box, `swupdate os <https-url>` fetches a signed kernel-plus-base
+bundle into the inactive slots, and `swupdate site <url>` replaces the hosted
+static site. Keep the previous artifacts available for rollback.
 
 Use this guide with:
 
@@ -42,8 +43,9 @@ SwiftOS is built around immutable boot and software artifacts.
 | Package store image | Rebuild with `make package-store-fixture` or `tools/pkgstore.swift` | Attach the previous store image |
 | Model bundle files | Rebuild with `make model` and `make base-image` | Boot a previous base image or ship an older verified generation |
 
-The running guest has only RAM-backed writable storage under `/tmp`. An update
-does not preserve `/tmp`, and a reboot clears it.
+The root filesystem is the read-only base image. `/tmp` is RAM-backed and a
+reboot clears it. Persistent state lives on the `/data` disk (`build/data.img`
+under `make run`), which base-image and kernel updates do not touch.
 
 ## Choose An Update Workflow
 
@@ -56,9 +58,10 @@ means.
 | Kernel, syscall, VFS, scheduler, or userland source | Direct kernel plus base-image rebuild | Fast product validation, syscall work, and most application-hosting changes | `make build base-image build/virt.dtb`, then `./tests/boot_test.sh` or the focused service test | Previous `kernel.elf`, `base.img`, `virt.dtb`, and serial log |
 | UEFI loader, GPT image, or firmware handoff | UEFI disk image rebuild | Validating the boot disk story rather than direct `-kernel` boot | `make disk base-image`, then `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` | Previous `swift-os.img`, matching `base.img`, and UEFI boot log |
 | Signed base-image slot behavior | SWOSBOOT A/B update store | Proving target-side staging, activation, confirmation, and rollback of base images | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh` | Store state, slot manifest, boot-attempt log, and `./tests/ab_rollback_test.sh` when rollback is in scope |
+| Whole OS (kernel plus base) on a running box | Signed `SWSYS` bundle via `swupdate os` | Reflash-free OS update of a UEFI box with an update store | `make os-update-test`, `./tests/uefi_os_install_test.sh` | Bundle version, `swupdate` output, and `./tests/os_confirm_test.sh` for the floor bump |
 | Signed kernel slot behavior | UEFI ESP kernel A/B slots | Proving loader-selected kernel slots, confirmation, and attempt rollback | `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kconfirm_test.sh` | ESP slot files, `kernel-state`, loader log, and `./tests/uefi_krollback_test.sh` when rollback is in scope |
 | Read-only application payload | Package payload image | Shipping a small staged binary without baking it into `/bin` | `make package-fixture`, then `make package-overlay-test` | Previous payload image and guest command output |
-| Package-store activation | Package store image | Validating signed package-store boot activation and dependency metadata | `make package-store-fixture`, then `make package-store-test` | Previous package-store image and package activation log |
+| Package-store activation | Package store image | Validating package-store boot activation and dependency metadata | `make package-store-fixture`, then `make package-store-test` | Previous package-store image and package activation log |
 | AI model, tokenizer, or bundle manifest | Model bundle rebuild plus base-image repack | Updating local inference assets or signed generations | `make model`, `make base-image`, then `./tests/llm_run_test.sh` and `./tests/llm_serve_test.sh` | Previous `/models` generation, manifest, and `llmd` verification log |
 | Documentation only | Documentation gate | Updating guides, examples, or references without changing artifacts | `git diff --check`, then `make docs-test` | Commit hash and docs-test output |
 
@@ -80,23 +83,36 @@ curl -fsS -X POST --data "Once upon a time" http://127.0.0.1:8080/completion
 curl -fsS http://127.0.0.1:8080/metrics
 ```
 
-## What Is Not Implemented Yet
+## Current Limits
 
-The current tree has a narrow signed SWOSBASE A/B update-store path with
-`swos-update`, `swos-activate`, `swos-confirm`, boot-attempt rollback, and host
-tools for generating the store and kernel boot manifest. It is still a
-controlled validation path, not a production updater.
+What exists: signed base-image A/B in the SWOSBOOT update store, signed kernel
+A/B on the UEFI ESP, signed `SWSYS` bundles that move both together
+(`swupdate os`), boot-attempt rollback, health confirmation, and a monotonic
+anti-rollback floor.
 
 Current limitations:
 
 - No live in-place kernel or root filesystem replacement; updates stage an
   inactive slot and require reboot.
-- No persistent writable root filesystem.
+- The root filesystem is read-only; only `/data` persists writes.
 - No target-side package `upgrade` or rollback transaction.
-- No production image signing policy for the whole OS image.
-- Base-image rollback is implemented for the checked A/B update-store path.
-- Kernel-image staging, activation, health confirmation, boot-attempt counting,
-  and rollback are implemented for the checked UEFI ESP slot path.
+- No production image signing policy beyond the host signing seed
+  (`SWOS_IMG_SIGNING_SEED`); no key rotation or revocation.
+
+Remaining work on OS updates:
+
+- An aggregate end-to-end gate that boots a staged bundle on trial, confirms
+  it, and proves rollback in one test. `make os-update-test` stops after fetch,
+  verify, stage, and activate; reboot behavior is covered by the separate
+  `ab_*`, `uefi_k*`, and `os_coordinate*` tests.
+- A checked real-hardware gate. QEMU cannot catch firmware and driver
+  differences; the path has only been exercised by hand on the Hetzner box.
+- Init-driven confirmation. `swupdate confirm --auto` exists, but nothing runs it
+  after boot; an operator confirms by hand.
+- Streaming signature verification. `swupdate` holds the whole bundle in memory
+  to verify it, which limits bundle size on small-RAM machines.
+- Delta bundles. The `SWSYS` flags field reserves the bit; bundles are full
+  images today.
 
 The current verified model-bundle flow is a narrow working example of signed
 manifest verification and generation fallback for AI assets. It is not a whole
@@ -194,9 +210,51 @@ Minimum verification:
 ./tests/uefi_krollback_test.sh
 ```
 
-Kernel-image A/B has end-to-end staging, boot-state activation, health
-confirmation, and attempt-based rollback for the checked ESP layout. A real
-new-kernel payload source is future work.
+`swos-kstage` copies the running kernel. To install a new host-signed kernel,
+use `swos-kinstall <kernel-image> <entry-file>` (verified by
+`./tests/uefi_kinstall_test.sh`) or a `SWSYS` bundle.
+
+## Update The Whole OS From A Signed Bundle
+
+Use this path to move a running UEFI box with an update store to a new kernel
+and base image without reflashing. Build and sign the bundle on the host:
+
+```sh
+make syspack base-image build/kernel-slot.bin
+build/syspack create build/kernel-slot.bin build/base.img build/os.swsys \
+  --version N --seed <signing-seed> --slot-bytes 4194304
+```
+
+`N` must be higher than the version last confirmed on the box. Publish the
+bundle over HTTPS and apply it as `root`:
+
+```sh
+swupdate os https://downloads.example/os.swsys
+```
+
+`swupdate` verifies the bundle signature and the server certificate (against
+`/etc/ssl/cert.pem`; `--insecure` is for test servers only), installs the kernel
+into the inactive ESP slot, streams the base into the inactive store slot, and
+flips the selector. Reboot; the new system boots on trial and rolls back by
+itself after three unconfirmed boots. When it is healthy:
+
+```sh
+swupdate confirm
+```
+
+`swupdate os-apply-local <file>` applies a bundle already on the box. On small
+machines where datafs's 4 MiB per-file limit matters, split the bundle and use
+`swupdate os-apply-parts`; [Automatic TLS](AUTOMATIC_TLS.md) has that runbook.
+The format and slot details are in [Update Store](UPDATE_STORE.md).
+
+Minimum verification:
+
+```sh
+make syspack-test
+make os-update-test
+./tests/uefi_os_install_test.sh
+./tests/os_confirm_test.sh
+```
 
 ## Release Identity
 
@@ -342,6 +400,7 @@ when one exists. Examples:
 
 Do not edit `/etc`, `/bin`, `/www`, or `/models` from inside the guest and
 expect those edits to persist. Those paths come from the read-only base image.
+Only `/data` keeps writes across reboot.
 
 ## Update The Hosted Static Site (Reflash-Free)
 
@@ -358,10 +417,11 @@ and applied with an atomic directory swap; the previous generation is kept in
 `/data/www/prev` for rollback.
 
 Security model: the **trigger** is gated by the operator SSH key (the bounded-exec
-sshd allowlist permits `/bin/*`); the **content** is gated by an Ed25519 signature
-on the bundle, verified against the public key baked at `/etc/swupdate/site-root.pub`.
-There is no scp and no writable root. TLS supplies confidentiality only (the server
-certificate is not yet verified) — the signature is the authenticity anchor, so a
+sshd allowlist permits `/bin/*` and `/usr/bin/*`); the **content** is gated by an
+Ed25519 signature on the bundle, verified against the public key baked at
+`/etc/swupdate/site-root.pub`. The root filesystem is not writable. TLS checks the
+server certificate against `/etc/ssl/cert.pem` (`--insecure` turns that off for
+test servers), but the bundle signature remains the authenticity anchor, so a
 man-in-the-middle serving a different bundle fails verification.
 
 Build and sign a bundle on the host (see
@@ -384,8 +444,9 @@ no nginx reload needed). A tampered or unsigned bundle is refused and the live
 docroot is left untouched. Offline, a bundle already on the box can be applied with
 `swupdate apply-local <path>`.
 
-Bundles are capped at 64 entries (files + dirs): datafs holds 256 inodes total and
-`current`+`next`+`prev` is ~3× the site.
+Bundles are capped at 64 entries (files + dirs): `current`+`next`+`prev` is ~3× the
+site, and datafs has a fixed inode table (1024 inodes on a new volume of at least
+128 blocks, 256 on a smaller one).
 
 Validation:
 
@@ -445,9 +506,10 @@ Run the package-store acceptance test:
 make package-store-test
 ```
 
-Rollback is host-driven today: attach the previous package-store image on the
-next boot. Target-side active-generation updates, garbage collection, and
-rollback commands are roadmap work.
+On the box, `pkg install` and `pkg remove` append a new activation generation to
+the store; a removal takes effect on the next boot. Rollback is host-driven
+today: attach the previous package-store image on the next boot. `pkg rollback`,
+history, and garbage collection are roadmap work.
 
 ## Update AI Model Bundles
 
@@ -489,7 +551,8 @@ For the full AI runbook, see [AI Hosting Guide](AI_HOSTING_GUIDE.md).
 
 ## Roll Back Quickly
 
-There are two practical rollback paths today.
+Besides the automatic A/B rollback above, there are two host-side rollback
+paths.
 
 ### Roll Back To Previous Artifacts
 
@@ -552,6 +615,7 @@ touches shared code.
 | Package payload | `make package-overlay-test` | Package store test |
 | Package store | `make package-store-test` | Overlay test plus boot smoke |
 | Base-image A/B update store | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh` | `./tests/ab_rollback_test.sh`, `./tests/ab_flush_test.sh` |
+| Whole-OS SWSYS bundle | `make os-update-test`, `./tests/uefi_os_install_test.sh` | `./tests/os_confirm_test.sh`, `make os-coordinate-test`, `make os-coordinate-activate-test` |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kconfirm_test.sh` | `./tests/uefi_kattempt_test.sh`, `./tests/uefi_krollback_test.sh`, `UEFI_BOOT=disk ./tests/uefi_boot_test.sh`, `make test` |
 | AI model bundle | `./tests/llm_run_test.sh` | `./tests/llm_serve_test.sh` |
 | Documentation only | `make docs-test`, `git diff --check` | `make build`, `./tests/boot_test.sh` |
@@ -597,15 +661,11 @@ Before handing a candidate to another operator:
 
 For deeper diagnosis, see [Troubleshooting](TROUBLESHOOTING.md).
 
-## Future Direction
+## Promotion Discipline
 
-The intended production direction is signed immutable image updates with A/B
-slots and automatic rollback after failed health checks. That model fits the
-current two-tier filesystem and deterministic boot design, but it is not the
-current implementation.
-
-Until that work lands, treat every SwiftOS update as an explicit artifact
-promotion:
+Signed A/B updates with automatic rollback exist (see the sections above), but
+they do not replace release discipline. Treat every SwiftOS update as an
+explicit artifact promotion:
 
 1. Build immutable artifacts on the host.
 2. Boot the candidate.

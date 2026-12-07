@@ -80,8 +80,12 @@ swupdate confirm
 ```
 
 The local-file equivalent is `swupdate os-apply-local PATH`. A full bundle can
-exceed datafs's current per-file size limit; use HTTPS or a packed read-only
-payload for larger bundles. The client verifies the bundle before staging and
+exceed datafs's 4 MiB per-file limit; for those, fetch over HTTPS or copy the
+bundle in parts and run `swupdate os-apply-parts PART...` (up to 32 parts of at
+most 4 MiB each, 96 MiB in total), which reassembles the parts in memory and
+verifies the whole bundle before staging. See
+[AUTOMATIC_TLS.md](AUTOMATIC_TLS.md#shipping-an-os-update) for the SSH transport
+details. The client verifies the bundle before staging and
 the kernel independently verifies slot content/signatures. Both halves are
 staged before the single ESP selector changes. Three unconfirmed boot attempts
 cause the loader to select the fallback kernel; the base follows that slot.
