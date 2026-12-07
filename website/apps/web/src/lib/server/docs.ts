@@ -103,7 +103,7 @@ async function index() {
 	}
 	const files = (await readdir(DOCS_DIR)).filter((f) => f.endsWith('.md'));
 	// Skip meta/working docs that aren't reader content.
-	const SKIP = new Set(['DOCUMENTATION', 'SMP_STATE_AUDIT', 'PACKAGE_MANAGER_IMPLEMENTATION_PLAN', 'PACKAGE_BUILD_AUTOMATION', 'UPDATE_STORE', 'SERVER_SOFTWARE_CATALOG']);
+	const SKIP = new Set(['DOCUMENTATION', 'SMP_STATE_AUDIT', 'PACKAGE_BUILD_AUTOMATION', 'UPDATE_STORE', 'SERVER_SOFTWARE_CATALOG']);
 
 	const grouped = new Map<string, { meta: DocMeta; slug: string }[]>();
 	for (const f of files) {

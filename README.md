@@ -303,8 +303,6 @@ networking, AI hosting, and on-disk formats</summary>
   workflow for maintainers.
 - [Package Ecosystem Goal](docs/PACKAGE_ECOSYSTEM_GOAL.md): end-state package
   ecosystem goals and current package roadmap.
-- [Package Manager Implementation Plan](docs/PACKAGE_MANAGER_IMPLEMENTATION_PLAN.md):
-  historical package-manager implementation plan.
 - [SWPKG Format](docs/SWPKG_FORMAT.md): `.swpkg` container layout, manifest,
   payload, and verification rules.
 - [Package Store Format](docs/PKGSTORE_FORMAT.md): package-store image,
@@ -322,8 +320,6 @@ networking, AI hosting, and on-disk formats</summary>
   mutable-state inventory.
 - [Namespace Design](docs/NAMESPACE_DESIGN.md): recorded per-process namespace
   generalization (record-only design note).
-- [OS Update Audit](docs/OS_UPDATE_AUDIT.md): Phase 0 design audit of the OS
-  self-update (kernel + base image) surface.
 - [Hetzner Deployment](docs/HETZNER_DEPLOYMENT.md): bare-metal bring-up handoff
   for a Hetzner Cloud ARM (CAX) VM running SwiftOS as the actual OS.
 

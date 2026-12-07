@@ -94,7 +94,7 @@ repository metadata each have a different proof path.
 | Why does a `.swpkg` fail verification? | [SWPKG Format](SWPKG_FORMAT.md) | [Host Tool Reference](HOST_TOOL_REFERENCE.md) for `build/swpkg` commands | `make swpkg package-fixture` and `tests/swpkg_tool_test.swift` |
 | Why did package content not mount under `/usr`? | [Package Store Format](PKGSTORE_FORMAT.md) | [Troubleshooting](TROUBLESHOOTING.md) for boot and fixture symptoms | `make package-store-test` or `make package-local-install-test` |
 | Why did `pkg update` or hosted install fail? | [Static Package Repository](PKGREPO_FORMAT.md) | [Host Tool Reference](HOST_TOOL_REFERENCE.md) for `build/pkgrepo` and hosted URL verifier syntax | `make package-repo-install-test`, `make ports-hosted-url-verify-test`, or DNS static-host test |
-| What is planned but not implemented yet? | [Package Management](PACKAGE_MANAGEMENT.md) | [Package Ecosystem Goal](PACKAGE_ECOSYSTEM_GOAL.md) and package roadmap prompts | Roadmap milestone acceptance criteria, not current user commands |
+| What is planned but not implemented yet? | [Package Management](PACKAGE_MANAGEMENT.md) | [Package Ecosystem Goal](PACKAGE_ECOSYSTEM_GOAL.md) | Roadmap milestone acceptance criteria, not current user commands |
 
 ## Maintainer Planning And Audit Artifacts
 
@@ -105,10 +105,8 @@ discoverable.
 | Need | Document |
 | --- | --- |
 | Track the package ecosystem end state and current package roadmap | [Package Ecosystem Goal](PACKAGE_ECOSYSTEM_GOAL.md) |
-| Read the historical package-manager implementation plan | [Package Manager Implementation Plan](PACKAGE_MANAGER_IMPLEMENTATION_PLAN.md) |
 | Review the current seed ports catalog and recipe validation rules | [Ports Seed Catalog](../ports/README.md) |
 | Review the machine-checked SMP mutable-state inventory | [SMP Mutable State Audit](SMP_STATE_AUDIT.md) |
-| Review the OS self-update (kernel + base image) Phase 0 design audit | [OS Update Audit](OS_UPDATE_AUDIT.md) |
 | Reproduce the bare-metal Hetzner Cloud ARM VM bring-up | [Hetzner Deployment](HETZNER_DEPLOYMENT.md) |
 
 ## Documentation Contract
@@ -150,19 +148,21 @@ that proves the same path.
 ## Product State
 
 SwiftOS is past bring-up and can boot under QEMU, authenticate users, run a
-native Swift userland, serve files from a read-only base image, allocate tmpfs
-scratch space, run a small TCP/IP stack, and execute user programs through its
-own POSIX-like syscall surface. Package fixtures cover local `.swpkg`
-installation, signed static repository installation, Lua, zlib, bzip2, zstd,
-ca-certificates, pcre2, tzdata, nginx, and sqlite port repository fixtures, and a
-static-hostable seed repository layout that can be served to QEMU through a
+native Swift userland, serve files from a read-only base image, keep scratch
+state in tmpfs and durable state on the persistent `/data` disk, run a small
+TCP/IP stack with SSH, HTTP, and TLS services, and execute user programs through
+its own POSIX-like syscall surface. Package fixtures cover local `.swpkg`
+installation, signed static repository installation, port repository fixtures
+for Lua, zlib, bzip2, zstd, xz, libarchive, ca-certificates, OpenSSL, pcre2,
+curl, rsync, tzdata, nginx, and sqlite, and a static-hostable seed repository
+layout that can be served to QEMU through a
 direct or DNS-resolved hosted-style repository URL.
 
 Current product-shaping work is tracked in
 [RISK_REMEDIATION_ROADMAP.md](RISK_REMEDIATION_ROADMAP.md). The most important
 theme is turning the proven bring-up system into a stronger application-hosting
-platform: tighter handle authority, SMP hardening, userland service boundaries,
-and restartable services.
+platform: tighter handle authority, userland service boundaries, and
+restartable services.
 
 ## Terminology
 
@@ -172,7 +172,10 @@ and restartable services.
 - **EL1**: Kernel mode on AArch64.
 - **Base image**: The immutable read-only filesystem image packed from `base/`
   plus staged `/bin` programs.
-- **tmpfs**: Writable RAM scratch storage. Data is intentionally lost on reboot.
+- **tmpfs**: Writable RAM scratch storage under `/tmp`. Data is intentionally
+  lost on reboot.
+- **datafs**: The persistent writable filesystem under `/data`. Data survives
+  reboot; there is no journaling, so durability comes from `fsync`.
 - **Handle**: A small per-process descriptor naming a kernel object and carrying
   rights.
 - **Capability**: Coarse process authority such as filesystem read, tmpfs write,

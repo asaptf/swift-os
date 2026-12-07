@@ -9412,7 +9412,7 @@ move kernel + base together under the coordinated selector from OS-1a/1b.
   kernel half (`ENODEV`). Gate: `make uefi-os-install-test`.
 
 **OS-1c complete.** Next OS work: OS-5 (health / unified confirm), OS-6
-(aggregate test + real-HW Console gate). See `docs/OS_UPDATE_AUDIT.md`.
+(aggregate test + real-HW Console gate). See the OS update audit (removed 2026-12 once its plan shipped; open items are in `docs/UPDATE_GUIDE.md`).
 
 ## OS-5: unified confirm + anti-rollback floor (DONE, f79e1c2)
 
@@ -9435,7 +9435,7 @@ Closes the health-confirm half of OS self-update and the anti-rollback loop:
 
 **OS-5 complete.** Remaining OS work is **OS-6** (aggregate trial-boot e2e +
 real-HW Console gate). Optional polish: init-driven `confirm --auto` after
-services come up. See `docs/OS_UPDATE_AUDIT.md`.
+services come up. See the OS update audit (removed 2026-12 once its plan shipped; open items are in `docs/UPDATE_GUIDE.md`).
 
 ### Single-disk hosting image and runtime update path (2026-10-31)
 
