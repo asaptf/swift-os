@@ -72,8 +72,9 @@ func pmmInit() {
     let metaEnd = refsStart + refsBytes
 
     // Creating the allocator zeroes [regionStart, metaEnd). Nothing still needed
-    // may sit there: not the base image the loader staged, and not the UEFI
-    // memory map, which is read below once the allocator exists.
+    // may sit there: not the base image the loader staged, not the UEFI memory
+    // map, which is read below once the allocator exists, and nothing the
+    // firmware kept for itself.
     pmmCheckMetadataPlacement(regionStart, metaEnd)
     var allocator = PageAllocator(base: regionStart, pageCount: pageCount, bitmap: bitmap, refs: refs)
 
@@ -165,8 +166,17 @@ private func pmmCheckMetadataPlacement(_ start: UInt, _ end: UInt) {
         while true {}
     }
     let m = platformEfiMemmap
-    if m.valid && start < m.map + m.size && m.map < end {
+    guard m.valid else { return }
+    if start < m.map + m.size && m.map < end {
         uartPuts("panic: pmm_init metadata would overwrite the UEFI memory map\n")
+        while true {}
+    }
+    var firmwareOverlap = false
+    efiMemmapForEachReserved(m, from: start, to: end, load: pmmFrameLoad64) { _, _ in
+        firmwareOverlap = true
+    }
+    if firmwareOverlap {
+        uartPuts("panic: pmm_init metadata would overwrite memory the firmware kept\n")
         while true {}
     }
 }

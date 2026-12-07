@@ -9685,8 +9685,10 @@ MMU-off (`kernel/mm/efi_memmap.swift`):
   after `ExitBootServices` (runtime services, ACPI tables, reserved holes).
   Boot-services and loader memory are reused.
 - If the PMM's metadata (a few MiB past the kernel image at 4 GiB) would land
-  on the base image or the map, the kernel stops with a panic instead of
-  corrupting them. The loader places both high, so this is a guard, not a path.
+  on the base image, the map or anything the firmware kept, the kernel stops
+  with a panic instead of corrupting it. All of them sit high, so this is a
+  guard, not a path. RAM only grows when the map can be kept: without it the
+  firmware's ranges could not be reserved.
 
 On the Hetzner model (`make h5-acpi-test`, 4 GiB) the PMM now manages
 1,029,652 free frames (about 3.9 GiB) instead of what was left of 256 MiB:

@@ -20,7 +20,7 @@
 let efiMemmapHandoffMagic: UInt64 = 0x5041_4D4D_534F_5753
 
 /// The loader's map buffer is 16 KiB; anything larger is not ours.
-let efiMemmapMaxBytes: UInt = 64 * 1024
+let efiMemmapMaxBytes: UInt = 16 * 1024
 
 // EFI_MEMORY_TYPE values used here (UEFI spec, boot/efi/efi.h).
 let efiMemLoaderCode: UInt32 = 1

@@ -178,18 +178,21 @@ private func platformApplyEfiMemmap(_ handoff: UInt) {
     }
     // Only the QEMU-virt / Hetzner layout (RAM at 0x4000_0000) has the high-RAM
     // window that makes RAM past 1 GiB usable; other boards keep their size.
+    var ramSize = platform.ramSize
     if platformDiscoveredFromAcpi && platform.ramBase == 0x4000_0000 {
-        var size = runEnd - platform.ramBase
-        if size > platformMaxRamBytes { size = platformMaxRamBytes }
-        platform.ramSize = size
+        ramSize = runEnd - platform.ramBase
+        if ramSize > platformMaxRamBytes { ramSize = platformMaxRamBytes }
     }
     // pmmInit re-reads the map with the MMU on, through the identity map or the
     // high-RAM window, which together cover exactly [ramBase, ramBase + ramSize).
-    let ramEnd = platform.ramBase + platform.ramSize
+    // The map is what keeps the firmware's ranges out of the allocator, so RAM
+    // only grows when the map can be kept.
+    let ramEnd = platform.ramBase + ramSize
     guard m.map >= platform.ramBase, m.map + m.size <= ramEnd else {
         uartPuts("M9 platform: UEFI memory map lies outside RAM, ignored\n")
         return
     }
+    platform.ramSize = ramSize
     platformEfiMemmap = m
     uartPuts("M9 platform: UEFI memory map ")
     uartPutUInt(UInt64(m.count))
