@@ -9625,3 +9625,41 @@ Known, not fixed here:
 
 HVF cannot run the kernel (early exclusive access with the MMU off faults), so
 the reproductions use TCG.
+
+### One kernel spinlock that panics instead of freezing (2026-12-07)
+
+Nine subsystem locks (vfs, net, pmm, futex, package store, shm ring, process
+slots, per-CPU run queues, thread telemetry) each carried a copy of the same
+compare-and-swap loop. (The kernel heap's C spinlock and the virtio-gpu
+flush try-lock stay as they are.) They now share `SpinLock` in `kernel/smp/spinlock.swift`;
+each subsystem keeps its `xxxLock()` / `xxxUnlock(daif)` wrappers, so call sites
+did not change.
+
+The lock word now stores the owner's CPU id + 1 instead of 1. That costs nothing
+and turns misuse that used to freeze the machine silently (the failure mode of
+the swiftos.tech hangs) into a named panic with the usual auto-reboot:
+
+- taking a lock the CPU already holds (IRQs are masked, so the spin never ends);
+- releasing a lock the CPU does not hold.
+
+A CPU that waits over a second prints one warning with the lock and the holder
+CPU and keeps waiting; a slow holder alone is not proof of a bug, so it does not
+panic. The 15 `...Locked` functions in vfs, net, process and the package store
+now check on entry that their lock is held. The two tiny `@inline(__always)`
+socket helpers called in loops (`socketValidLocked`, `localPortInUseLocked`) do
+not, to keep the check off the hot path; their callers are checked.
+
+`make spinlock-misuse-test` builds a test-only kernel (`-D SPINLOCK_MISUSE_INJECT`)
+and boots it three times, picking the misuse via `/chosen/bootargs`: take one lock
+twice, release a lock nobody holds, and a held-lock check with no lock. Each must
+print the panic naming the lock and start the reboot countdown. It runs in
+`make test`; the production kernel carries no injector. Owner tags for CPUs other
+than 0 are exercised by every SMP gate, where secondary CPUs take and release the
+run-queue, VFS and network locks.
+
+Updated with the change: `tests/smp_release_guard_test.sh` now checks the shared
+lock mechanics once in `spinlock.swift` instead of a copy per subsystem, and the
+`docs/SMP_STATE_AUDIT.md` manifest lists the new lock globals.
+
+Not covered yet: lock ordering, and blocking with a lock held when no other
+thread on that CPU contends for it.

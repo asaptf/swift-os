@@ -37,7 +37,8 @@ the syscall model, VFS, scheduler, process model, and driver strategy are still 
   helpers.
 - `mm/` — bitmap physical page allocator, translation tables and VMAs.
 - `sched/` — preemptive round-robin scheduler and futexes.
-- `smp/` — per-CPU state, secondary-CPU bring-up via PSCI, CPU topology, atomics.
+- `smp/` — per-CPU state, secondary-CPU bring-up via PSCI, CPU topology, atomics, and `SpinLock`, the one
+  kernel spinlock.
 - `user/` — processes and threads, ELF loading, `exec`, user stacks, safe user-memory access, EL0 fault
   backtraces.
 - `syscall/` — the syscall dispatch table.
@@ -52,6 +53,25 @@ the syscall model, VFS, scheduler, process model, and driver strategy are still 
 - `crypto/` — SHA-2, Ed25519, P-256/P-384, X25519, ChaCha20-Poly1305, the system RNG.
 - `tty/`, `signal/`, `timer/`, `log/`, `pkg/`, `power/` — TTY and PTYs, signal delivery, the generic timer,
   the kernel log ring, the package store, reboot/power-off.
+
+## Kernel locks
+
+Every Swift subsystem lock is a `SpinLock` (`kernel/smp/spinlock.swift`); subsystems keep thin
+`xxxLock()` / `xxxUnlock(daif)` wrappers around their own instance. Two locks are outside it: the
+kernel heap's C spinlock in `runtime/` and the virtio-gpu flush try-lock. Holding a `SpinLock`
+masks IRQs on that CPU until it is released. What the type checks at runtime:
+
+- taking a lock the same CPU already holds panics and names the lock (it used to spin forever
+  with IRQs masked: a silent freeze); this also catches a thread that blocked while holding a
+  lock, once the next thread on that CPU reaches for it;
+- releasing a lock the CPU does not hold panics;
+- a CPU waiting more than a second prints one warning naming the lock and its holder;
+- a function named `...Locked` expects its caller to hold the subsystem lock, and checks it,
+  except two tiny inlined socket helpers called in loops (`socketValidLocked`, `localPortInUseLocked`).
+
+Not checked yet: the order locks are taken in, and blocking while a lock is held when no other
+thread contends for it. `make spinlock-misuse-test` boots a test kernel three times (double
+acquire, unheld release, unheld `...Locked` check) and expects each panic.
 
 ## Swift protocol use
 
