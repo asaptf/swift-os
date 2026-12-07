@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// sshd.swift — SSH server session preflight for swift-os.
+// sshd.swift — SSH server for swift-os.
 //
-// This is still not a complete SSH login daemon. It proves the modern transport
-// and pre-login path that Hetzner-style remote access needs next: TCP/22, SSH
-// identification, curve25519-sha256, ssh-ed25519 host authentication,
-// chacha20-poly1305, Ed25519 publickey user auth, and one direct session/exec
-// command. Runtime entropy is used when the VM exposes SYS_RANDOM; PTY, shells,
-// scp/sftp, and a full service manager are separate milestones.
+// Modern transport only: TCP/22, SSH identification, curve25519-sha256,
+// ssh-ed25519 host authentication, chacha20-poly1305, and Ed25519 publickey user
+// auth. A session channel runs one bounded exec command, an interactive /bin/sh
+// on a PTY (pty-req + shell, HC35), or the SFTP v3 subsystem (read HC32, write
+// HC33). Runtime entropy is used when the VM exposes SYS_RANDOM. Restarts are
+// swos-init's job (the sshd-supervised token).
 
 private let defaultPort: UInt16 = 22
 private let pollIn: Int16 = 0x001
@@ -1403,16 +1403,15 @@ private func sendExecResult(_ fd: Int32,
     }
 }
 
-// ---- HC32: SFTP v3 subsystem (read-only browse) ----------------------------
+// ---- HC32/HC33: SFTP v3 subsystem -------------------------------------------
 //
 // A minimal SFTP server spoken over an SSH session channel after the client
-// requests `subsystem sftp`. This first stage covers the read-only browse path
-// needed by `sftp`/`scp -O`: protocol handshake, path canonicalization, stat,
-// directory enumeration, and file download. The write path (upload, mkdir,
-// remove, rename) is a separate milestone and currently answers
-// SSH_FX_OP_UNSUPPORTED. Transfers are framed in bounded chunks, matching the
-// exec path's bounded-output philosophy; very large downloads that would
-// outrun the client's channel window are out of scope here.
+// requests `subsystem sftp`. HC32 covers the browse path: protocol handshake,
+// path canonicalization, stat, directory enumeration, and file download. HC33
+// adds the write path (upload, mkdir, rmdir, remove, rename, setstat); writes
+// to the read-only base are refused. Transfers are framed in bounded chunks,
+// matching the exec path's bounded-output philosophy; very large downloads that
+// would outrun the client's channel window are out of scope here.
 
 private let sftpVersion: UInt32 = 3
 private let maxSftpHandles = 8

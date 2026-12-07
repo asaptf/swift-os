@@ -125,8 +125,9 @@ SSHD_KEX_SEED_FILE ?=
 SSHD_AUTHORIZED_KEYS_FILE ?=
 NET_IPV6_CONFIG_FILE ?=
 SWOS_SERVICES_FILE ?=
-# P1/P2: image profile — dev (factory passwords, no boot services) or prod
-# (locked passwords, supervised nginx/sshd/llmd/inputd via fixtures/swos/services-prod).
+# P1/P2: image profile — dev (factory passwords, base/etc/swos/services: inputd, sshd,
+# crond) or prod (locked passwords, supervised nginx/sshd/llmd/crond plus inputd via
+# fixtures/swos/services-prod).
 BASE_PROFILE ?= dev
 SWOS_PASSWD_FILE ?=
 ifeq ($(BASE_PROFILE),prod)
@@ -491,9 +492,10 @@ MC_BASE_ELF :=
 MC_PACK_CMD := echo "  (mc.elf NOT packed — build with INCLUDE_MC=1)"
 endif
 
-# root's login shell in the staged base. SH3 ships /bin/zsh in base/etc/swos/passwd;
-# when zsh is NOT baked (default), rewrite it to /bin/sh (busybox ash, always
-# present) so login still reaches a shell. Overridable on the command line.
+# root's login shell in the staged base. base/etc/swos/passwd already says /bin/sh
+# (busybox ash, always present); without INCLUDE_ZSH the field is rewritten to
+# /bin/sh anyway, so a passwd that names /bin/zsh still reaches a shell.
+# Overridable on the command line.
 ROOT_LOGIN_SHELL ?= $(if $(filter 1,$(INCLUDE_ZSH)),,/bin/sh)
 
 # SU-B: a signed test SWSITE bundle (+ a tampered copy) for site-bundle-test.
@@ -3835,7 +3837,7 @@ uefi-run: uefi base-image
 # QEMU+AAVMF and attachable to VirtualBox / other hypervisors.
 DISK_IMG := $(BUILD)/swift-os.img
 # Hetzner production deploy: SWOSBOOT A/B store (both slots = prod base.img, active A).
-# Attached as a virtio-blk-pci volume on the live box; see docs/OS_UPDATE_AUDIT.md.
+# Attached as a virtio-blk-pci volume on the live box; see docs/UPDATE_STORE.md.
 HETZNER_UPDATE_STORE_IMG := $(BUILD)/hetzner-update-store.img
 disk: uefi
 	./scripts/make-disk.sh $(DISK_IMG)
