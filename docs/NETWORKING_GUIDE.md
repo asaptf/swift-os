@@ -91,7 +91,7 @@ need a login context with `capNet`, so the examples below assume `root`.
 | Exercise SSHD deploy candidate | SSHD deploy profile | Temporary image with static IPv6, deploy SSHD seeds, deploy `authorized_keys`, `sshd6`, and virtio-rng | Host OpenSSH over `::1` when QEMU IPv6 hostfwd is available; serial `/bin/netinfo` always runs | `make sshd-deploy-preflight-test` |
 | Exercise Hetzner deploy handoff bundle | SSHD deploy profile | Same temporary static-IPv6 SSHD image with evidence capture enabled | Verify manifest, hashes, serial log, public key material, and omitted private seeds | `make hetzner-deploy-bundle-test` |
 | Exercise SSHD restart proof | SSHD supervised profile | Custom `/etc/swos/services` containing `sshd-once` | Two host OpenSSH commands before and after restart | `make sshd-supervision-test` |
-| Exercise SSHD IPv6 restart proof | SSHD IPv6 supervised profile | Custom `/etc/swos/services` containing `sshd6-once` | Two host OpenSSH commands when IPv6 hostfwd is available; serial restart proof otherwise | `make sshd-ipv6-supervision-test` |
+| Exercise SSHD IPv6 restart proof | SSHD IPv6 supervised profile | Custom `/etc/swos/services` containing `sshd6-once` | Two host OpenSSH commands before and after restart, through `::1`, or `127.0.0.1` when QEMU has no IPv6 hostfwd | `make sshd-ipv6-supervision-test` |
 | Exercise IPv6 link-local/NDP | IPv6 smoke profile | Test harness driven | None beyond QEMU profile | `./tests/ipv6_smoke_test.sh` |
 
 Operator flow:

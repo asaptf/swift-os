@@ -3,8 +3,10 @@
 #
 # Builds a temporary base image whose service manifest uses the opt-in
 # `sshd6-once` token. The daemon starts as /bin/sshd -6, exits after one
-# session, and swos-init must restart it. On QEMU builds with working IPv6
-# hostfwd, the test also drives two host OpenSSH commands through ::1.
+# session, and swos-init must restart it. Host OpenSSH drives one command before
+# the restart and one after it, through ::1. QEMU builds without IPv6 hostfwd use
+# 127.0.0.1 instead: TCP listeners match on the port, so IPv4 clients reach the
+# IPv6 listener too.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,17 +40,12 @@ if [[ ! -f "$DTB" ]]; then
 fi
 
 # Explicit HOSTFWD_MODE wins; only "auto" consults the IPv6 hostfwd capability probe.
-drive_openssh=1
-if [[ "$HOSTFWD_MODE" == "0" || "$HOSTFWD_MODE" == "off" || "$HOSTFWD_MODE" == "false" ]]; then
-  drive_openssh=0
-elif [[ "$HOSTFWD_MODE" == "auto" ]]; then
-  if ! qemu_ipv6_hostfwd_available >/dev/null; then
-    drive_openssh=0
-  fi
+ssh_family=-6; ssh_host="::1"; fwd_host="[::1]"
+if [[ "$HOSTFWD_MODE" == "0" || "$HOSTFWD_MODE" == "off" || "$HOSTFWD_MODE" == "false" ]] \
+    || { [[ "$HOSTFWD_MODE" == "auto" ]] && ! qemu_ipv6_hostfwd_available >/dev/null; }; then
+  ssh_family=-4; ssh_host="127.0.0.1"; fwd_host="127.0.0.1"
 fi
-if [[ "$drive_openssh" -eq 1 ]]; then
-  command -v "$SSH" >/dev/null 2>&1 || { echo "FAIL: ssh client not found" >&2; exit 2; }
-fi
+command -v "$SSH" >/dev/null 2>&1 || { echo "FAIL: ssh client not found" >&2; exit 2; }
 
 WORK="$(mktemp -d -t swiftos-sshd6-supervision.XXXXXX)"
 LOG="$WORK/serial.log"
@@ -67,11 +64,9 @@ mkfifo "$INFIFO"
 cp "$KEY_SRC" "$KEY"
 chmod 600 "$KEY"
 printf 'sshd6-once\n' >"$SERVICES"
-if [[ "$drive_openssh" -eq 1 ]]; then
-  "$SSHKEY" known-host --host "[::1]:$HOST_PORT" \
-    --seed-file "$HOST_SEED_SRC" >"$KNOWN_HOSTS" \
-    || { echo "FAIL: could not derive SwiftOS SSHD IPv6 known_hosts entry" >&2; exit 2; }
-fi
+"$SSHKEY" known-host --host "[$ssh_host]:$HOST_PORT" \
+  --seed-file "$HOST_SEED_SRC" >"$KNOWN_HOSTS" \
+  || { echo "FAIL: could not derive SwiftOS SSHD IPv6 known_hosts entry" >&2; exit 2; }
 
 if ! ( cd "$ROOT" && make BASE_IMG="$IMG" BASE_ROOT="$BASE_ROOT" SWOS_SERVICES_FILE="$SERVICES" base-image ) >"$WORK/base-image.log" 2>&1; then
   echo "FAIL: could not build supervised SSHD IPv6 base image" >&2
@@ -102,7 +97,7 @@ qemu_args+=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 qemu_args+=(
   -drive "file=$IMG,format=raw,if=none,id=swosbase,readonly=on"
   -device virtio-blk-device,drive=swosbase
-  -netdev "user,id=n0,ipv6=on$([[ "$drive_openssh" -eq 1 ]] && printf ',hostfwd=tcp:[::1]:%s-:22' "$HOST_PORT")"
+  -netdev "user,id=n0,ipv4=on,ipv6=on,hostfwd=tcp:$fwd_host:$HOST_PORT-:22"
   -device virtio-net-device,netdev=n0
   -kernel "$KERNEL"
 )
@@ -144,26 +139,23 @@ drive_fail() {
   exit 1
 }
 
-if [[ "$drive_openssh" -eq 1 ]]; then
-  ssh_common=(
-    -F /dev/null -6 -vvv -p "$HOST_PORT"
-    -o BatchMode=yes
-    -o ConnectTimeout=8
-    -o StrictHostKeyChecking=yes
-    -o UserKnownHostsFile="$KNOWN_HOSTS"
-    -o GlobalKnownHostsFile=/dev/null
-    -o IdentitiesOnly=yes
-    -o PreferredAuthentications=publickey
-    -o PasswordAuthentication=no
-    -o PubkeyAuthentication=yes
-    -o NumberOfPasswordPrompts=0
-    -o KexAlgorithms=curve25519-sha256
-    -o HostKeyAlgorithms=ssh-ed25519
-    -o Ciphers=chacha20-poly1305@openssh.com
-    -o MACs=hmac-sha2-256
-  )
-fi
-
+ssh_common=(
+  -F /dev/null "$ssh_family" -vvv -p "$HOST_PORT"
+  -o BatchMode=yes
+  -o ConnectTimeout=8
+  -o StrictHostKeyChecking=yes
+  -o UserKnownHostsFile="$KNOWN_HOSTS"
+  -o GlobalKnownHostsFile=/dev/null
+  -o IdentitiesOnly=yes
+  -o PreferredAuthentications=publickey
+  -o PasswordAuthentication=no
+  -o PubkeyAuthentication=yes
+  -o NumberOfPasswordPrompts=0
+  -o KexAlgorithms=curve25519-sha256
+  -o HostKeyAlgorithms=ssh-ed25519
+  -o Ciphers=chacha20-poly1305@openssh.com
+  -o MACs=hmac-sha2-256
+)
 
 "${qemu_args[@]}" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!
@@ -179,28 +171,19 @@ await "swos-init: started sshd6-once pid" 90 || drive_fail "supervisor did not s
 await "sshd: listening on 22 (IPv6 session exec preflight)" 120 || drive_fail "supervised sshd6 did not listen"
 await "sshd: once mode enabled" 30 || drive_fail "supervised sshd6 did not enter once mode"
 
-if [[ "$drive_openssh" -eq 1 ]]; then
-  "$SSH" "${ssh_common[@]}" -i "$KEY" \
-    root@::1 /bin/id >"$IDOUT" 2>"$IDERR" </dev/null
-  id_rc=$?
-  await "sshd: once mode complete; exiting" 30 || drive_fail "sshd6-once did not exit after first session"
-else
-  id_rc=0
-  await "sshd: accept failed" 35 || drive_fail "sshd6-once did not leave accept loop for restart proof"
-fi
+"$SSH" "${ssh_common[@]}" -i "$KEY" \
+  "root@$ssh_host" /bin/id >"$IDOUT" 2>"$IDERR" </dev/null
+id_rc=$?
+await "sshd: once mode complete; exiting" 30 || drive_fail "sshd6-once did not exit after first session"
 await "swos-init: service sshd6-once pid" 30 || drive_fail "supervisor did not observe sshd6-once exit"
 await_count "swos-init: started sshd6-once pid" 2 40 || drive_fail "supervisor did not restart sshd6-once"
 await_count "sshd: listening on 22 (IPv6 session exec preflight)" 2 40 || drive_fail "restarted sshd6 did not listen"
 await_count "sshd: once mode enabled" 2 40 || drive_fail "restarted sshd6 did not enter once mode"
 
-if [[ "$drive_openssh" -eq 1 ]]; then
-  "$SSH" "${ssh_common[@]}" -i "$KEY" \
-    root@::1 /bin/echo HC29-V6-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
-  echo_rc=$?
-  await_count "sshd: once mode complete; exiting" 2 30 || true
-else
-  echo_rc=0
-fi
+"$SSH" "${ssh_common[@]}" -i "$KEY" \
+  "root@$ssh_host" /bin/echo HC29-V6-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
+echo_rc=$?
+await_count "sshd: once mode complete; exiting" 2 30 || true
 exec 3>&-
 stop_qemu
 QP=""
@@ -217,32 +200,23 @@ grep -qF "swos-init: service sshd6-once pid" <<<"$clean" \
   || { echo "FAIL: serial log does not show two sshd6 listen cycles" >&2; ok=0; }
 [[ "$(grep -cF "sshd: once mode enabled" <<<"$clean")" -ge 2 ]] \
   || { echo "FAIL: serial log does not show two sshd6 once-mode cycles" >&2; ok=0; }
-if [[ "$drive_openssh" -eq 1 ]]; then
-  grep -qF "principal=1(root)" "$IDOUT" \
-    || { echo "FAIL: first supervised ssh /bin/id did not run as root" >&2; ok=0; }
-  [[ "$id_rc" -eq 0 ]] \
-    || { echo "FAIL: first supervised ssh exited with $id_rc, expected 0" >&2; ok=0; }
-  grep -qFx "HC29-V6-RESTART" "$ECHOOUT" \
-    || { echo "FAIL: restarted sshd6 did not run /bin/echo" >&2; ok=0; }
-  [[ "$echo_rc" -eq 0 ]] \
-    || { echo "FAIL: second supervised ssh exited with $echo_rc, expected 0" >&2; ok=0; }
-  grep -qF "Host '[::1]:$HOST_PORT' is known and matches the ED25519 host key." "$IDERR" "$ECHOERR" \
-    || { echo "FAIL: host OpenSSH did not pin the supervised SwiftOS IPv6 host key" >&2; ok=0; }
-  grep -qF "Authenticated to ::1" "$IDERR" \
-    || { echo "FAIL: first supervised ssh did not authenticate over IPv6" >&2; ok=0; }
-  grep -qF "Authenticated to ::1" "$ECHOERR" \
-    || { echo "FAIL: restarted supervised ssh did not authenticate over IPv6" >&2; ok=0; }
-else
-  grep -qF "sshd: accept failed" <<<"$clean" \
-    || { echo "FAIL: serial-only IPv6 supervision proof did not exercise accept exit" >&2; ok=0; }
-fi
+grep -qF "principal=1(root)" "$IDOUT" \
+  || { echo "FAIL: first supervised ssh /bin/id did not run as root" >&2; ok=0; }
+[[ "$id_rc" -eq 0 ]] \
+  || { echo "FAIL: first supervised ssh exited with $id_rc, expected 0" >&2; ok=0; }
+grep -qFx "HC29-V6-RESTART" "$ECHOOUT" \
+  || { echo "FAIL: restarted sshd6 did not run /bin/echo" >&2; ok=0; }
+[[ "$echo_rc" -eq 0 ]] \
+  || { echo "FAIL: second supervised ssh exited with $echo_rc, expected 0" >&2; ok=0; }
+grep -qF "Host '[$ssh_host]:$HOST_PORT' is known and matches the ED25519 host key." "$IDERR" "$ECHOERR" \
+  || { echo "FAIL: host OpenSSH did not pin the supervised SwiftOS IPv6 host key" >&2; ok=0; }
+grep -qF "Authenticated to $ssh_host" "$IDERR" \
+  || { echo "FAIL: first supervised ssh did not authenticate through $ssh_host" >&2; ok=0; }
+grep -qF "Authenticated to $ssh_host" "$ECHOERR" \
+  || { echo "FAIL: restarted supervised ssh did not authenticate through $ssh_host" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  if [[ "$drive_openssh" -eq 1 ]]; then
-    echo "PASS: swos-init restarted sshd6-once and OpenSSH completed commands before and after IPv6-listener restart"
-  else
-    echo "PASS: swos-init restarted sshd6-once as an AF_INET6 listener under serial supervision proof"
-  fi
+  echo "PASS: swos-init restarted sshd6-once and OpenSSH completed commands before and after IPv6-listener restart (via $ssh_host)"
   exit 0
 fi
 

@@ -163,7 +163,7 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make sshd-authorized-keys-test` | Build a temporary base image with a generated SSHD authorized key and prove OpenSSH accepts it while rejecting the default fixture key. |
 | `make sshd-supervision-test` | Build a temporary base image with `sshd-once` and prove `swos-init` restarts SSHD between two host OpenSSH commands. |
 | `make sshd-ipv6-listener-test` | Build a temporary base image with `sshd6` and prove `/bin/sshd -6` autostarts as an AF_INET6 listener under `ipv6=on`. |
-| `make sshd-ipv6-supervision-test` | Build a temporary base image with `sshd6-once` and prove `swos-init` restarts the AF_INET6 SSHD listener; on hosts with IPv6 hostfwd, also prove two host OpenSSH commands before and after restart. |
+| `make sshd-ipv6-supervision-test` | Build a temporary base image with `sshd6-once` and prove `swos-init` restarts the AF_INET6 SSHD listener, with one host OpenSSH command before and one after the restart (through `::1`, or `127.0.0.1` when QEMU has no IPv6 hostfwd). |
 | `make sshd-runtime-entropy-test` | Attach QEMU virtio-rng and prove SSHD marks KEX as runtime-seeded while completing OpenSSH remote exec. |
 | `make sshd-deploy-preflight-test` | Build a temporary Hetzner-style deploy image with static IPv6, deploy SSHD seeds, deploy `authorized_keys`, `sshd6`, and virtio-rng, then prove `/bin/netinfo` reports that state in the guest. |
 | `make hetzner-deploy-bundle-test` | Run the SSHD/static-IPv6 deploy preflight with `SSHD_DEPLOY_EVIDENCE_DIR` enabled, then verify the generated handoff bundle contains public deploy evidence and no private seeds. |
