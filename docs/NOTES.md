@@ -3,6 +3,61 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Wake-ups that waited for the timer tick (2026-12-23)
+
+`/bin/llm` made 1 tok/s at `-smp 4`. Its matmul pool wakes three workers and is woken
+by them for every matrix, and each wake-up took up to 10 ms, one timer tick. There were
+two causes. `/bin/threadsdemo wake` measures them: 200 futex round trips, 400 wake-ups,
+between the main thread on CPU0 and a helper.
+
+| Kernel | `-smp 1` | `-smp 4`, helper on another CPU |
+|---|---|---|
+| before | 4000 ms | 3600 to 4000 ms |
+| waiting syscalls block | 10 ms | 2000 ms |
+| and reschedule interrupt | 0 to 10 ms | 0 to 10 ms |
+
+- **A waiting syscall kept its CPU.** `accept`, `recv`, `connect`, `poll` and a console
+  read waited in `wfi` inside the kernel and stayed the running process. `sshd` always
+  waits in `accept` on CPU0. So whenever another process there went to sleep, `sshd`
+  got the CPU and held it until the next tick. This cost one CPU as much as four. Such
+  a wait now blocks (`processWaitForTick`) until the next tick, which is how often
+  these waits looked at the network before. The UART interrupt ends it early, so a
+  console reader sees its input at once.
+- **An idle CPU did not notice new work.** The waker executed `sev`, but the idle loop
+  sleeps in `wfi`, which `sev` does not end. The waker now sends SGI 2
+  (`smpRescheduleInterruptId`).
+
+**Rules that keep this correct.**
+
+- A CPU marks itself idle (`processCpuIdle`) under its run queue lock, in the same
+  step in which it finds the queue empty. A waker queues the process and reads the mark
+  under the same lock. So either the CPU sees the work or the waker sees the mark.
+- The waker clears the mark, so an idle period costs one interrupt. A busy CPU has no
+  mark and gets no interrupt.
+- The idle loop executes `wfi` with interrupts masked and unmasks them afterwards. A
+  pending interrupt ends `wfi` even when masked. The old order, unmask and then `wfi`,
+  could take the interrupt just before the `wfi` and sleep on.
+- Blocked to ready is one step under the run queue lock. Two wakers can meet, for
+  example a futex wake and the tick's signal scan. The woken process may now run at
+  once, and the slower waker must not queue it a second time.
+
+**`llm`.** After both fixes `-smp 4` made 320 tok/s and `-smp 1` about 510 (346 tokens).
+Most matrices of stories260K have 4096 to 11008 elements, and handing one out costs
+more than it saves. The pool now runs jobs under 16384 multiply-adds on the calling
+thread. With that, `-smp 4` and `-smp 1` are equal, 520 to 560 tok/s. The output layer
+(32768) still uses all workers, so `make llm-smp-test` still tests them. All numbers
+are QEMU TCG on a developer Mac and vary by a third between runs.
+
+**Gate.** `tests/threads_test.sh` fails on one CPU and on four when 200 round trips take
+400 ms or more.
+
+Other programs on CPU0 gain too: writing and syncing the files of
+`/bin/systemdiskprobe` over ssh went from 7.5 s to 3.9 s. `virtio_scsi_recovery_test.sh`
+relied on the old speed, so it now stalls the disk as soon as the probe is loaded.
+
+**Still open.** Pipe, pty and eventfd reads do not block either. They yield in a loop
+(`processYieldForIO`), so an idle reader keeps its CPU busy.
+
 ## Memory syscalls of threads on several CPUs (2026-12-23)
 
 The threads of a process may run on any CPU, but mmap, munmap, mprotect, `sbrk`,
@@ -120,9 +175,6 @@ resident count and the free pages. `make llm-smp-test` is the full workload.
 
 - The update and ESP disk paths run on a live system too, but do not take the
   `virtio-blk` lock. An update that runs next to other disk reads can disturb them.
-- `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely
-  cause is that a wake-up on another CPU waits for its next 10 ms tick: the
-  scheduler idles in `wfi`, which `sev` does not end.
 
 ## Autoconf cross-compile: never run guest binaries on the host (2026-07-29)
 
