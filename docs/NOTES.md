@@ -3,6 +3,50 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Threads faulting on one file mapping at `-smp 4` (2026-12-23)
+
+`/bin/llm` never finished on four CPUs: its matmul workers all touch the mmap'd
+model for the first time together, and one of them died with an EL0 translation
+fault (ESR 0x92000007) or the process hung. Four separate bugs were behind it, and a
+fifth turned the fault into a hang.
+
+- **A fault on a page a sibling had just mapped was fatal.** It is now retried.
+  Check, frame, page table entry and `pResPages` change under one lock
+  (`file-fault`), so two fills of one page cannot leak a frame or count it twice.
+  Only translation faults reach the fill. A write to a read-only page is a
+  permission fault and still kills the process.
+- **Every fill asked all CPUs for a TLB shootdown.** Shootdowns from two CPUs
+  overwrite each other's request, and the one that lost was reported as a failed
+  fault although the page was mapped. This was the fault seen most often. A fill
+  turns an invalid entry into a valid one, and CPUs do not cache invalid entries,
+  so it needs a barrier and no shootdown.
+- **Two CPUs used the virtio-blk queue at once.** They share one request slot and
+  one DMA buffer, and both then waited for a completion that never came. A lock
+  (`virtio-blk`) now covers each request, including the device selection before it.
+  Boot code and the update and ESP paths do not take it.
+- **The matmul pool in `/bin/llm` lost a wake-up.** Its flag went 1, 0, 1, and a
+  worker that slept through the 0 waited forever. Jobs are now numbered.
+- **A fault in one thread killed only that thread.** The others kept waiting for it.
+  It now ends the whole process: the thread leaves its signal to the leader, which
+  stops the other threads and dies of that signal, so the parent sees 139.
+
+Lock order: `file-fault`, then `virtio-blk`, then the PMM lock.
+
+**Gates.** `make mmap-test` runs `/bin/mmapdemo` on one CPU and on four: four
+threads read the same fresh file pages, then the test checks the bytes, the
+resident count and the free pages. `make llm-smp-test` is the full workload.
+`tests/threads_test.sh` runs `/bin/threadsdemo crash` on one CPU and on four.
+
+**Still open.**
+
+- A normal exit of the main thread does not stop the other threads. `/bin/llm` leaves
+  its parked workers behind this way.
+- Concurrent shootdowns can still fail for mmap, munmap, mprotect and COW, and
+  munmap and mprotect do not count the CPUs that only a sibling thread ran on.
+- `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely
+  cause is that a wake-up on another CPU waits for its next 10 ms tick: the
+  scheduler idles in `wfi`, which `sev` does not end.
+
 ## Autoconf cross-compile: never run guest binaries on the host (2026-07-29)
 
 Class of bug that is invisible on macOS and fatal on same-arch Linux CI
