@@ -288,6 +288,11 @@ private func releaseUserFrame(_ pa: UInt) {
     pmm_frame_release(pa)
 }
 
+/// Make the page writable if it may be written to: a copy-on-write page gets its own
+/// frame first. True if it is writable now, also if it was so before, which is normal
+/// when two threads write to one COW page and this one comes second.
+///
+/// The caller holds the address-space lock.
 private func resolveCow(_ ttbr0: UInt, _ faultVA: UInt, activeCpuMask: UInt64) -> Bool {
     let va = faultVA & ~(PAGE_SIZE - 1)
     let l3 = walkToL3(ttbr0, va, allocate: false)
@@ -295,27 +300,27 @@ private func resolveCow(_ ttbr0: UInt, _ faultVA: UInt, activeCpuMask: UInt64) -
 
     let leafIdx = Int((va >> 12) & 0x1ff)
     let desc = tableLoad(l3, leafIdx)
-    if (desc & DESC_VALID) == 0 || (desc & DESC_COW) == 0 {
-        return false
-    }
+    if (desc & DESC_VALID) == 0 { return false }
+    if (desc & DESC_COW) == 0 { return (desc & DESC_AP_MASK) == DESC_AP_EL0_RW }
 
     let oldPA = UInt(desc & PAGE_4K_MASK)
-    let writableDesc = (desc & ~DESC_AP_MASK & ~DESC_COW) | DESC_AP_EL0_RW
-
-    if pmm_frame_refcount(oldPA) <= 1 {
-        // The other sharer already went away. No copy is needed; just restore
-        // write permission and clear the software COW marker.
-        tableStore(l3, leafIdx, writableDesc)
+    var newPA = oldPA
+    // With no other sharer left, the frame can be kept.
+    let mustCopy = pmm_frame_refcount(oldPA) > 1
+    if mustCopy {
+        newPA = copyFrame(oldPA)
+        if newPA == 0 { return false }
+        // Move every CPU to the new frame while the page is still read-only. If it were
+        // writable at once, a sibling could write to the new frame while another CPU
+        // still reads the old one. The page stays valid all along, because kernel code
+        // on another CPU may be reading it and cannot take a fault.
+        tableStore(l3, leafIdx, (desc & ~PAGE_4K_MASK) | UInt64(newPA))
         addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
-        return true
     }
-
-    let newPA = copyFrame(oldPA)
-    if newPA == 0 { return false }
-    let newDesc = (writableDesc & ~PAGE_4K_MASK) | (UInt64(newPA) & PAGE_4K_MASK)
-    tableStore(l3, leafIdx, newDesc)
-    releaseUserFrame(oldPA)
+    let writable = (desc & ~PAGE_4K_MASK & ~DESC_AP_MASK & ~DESC_COW) | DESC_AP_EL0_RW
+    tableStore(l3, leafIdx, writable | UInt64(newPA))
     addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
+    if mustCopy { releaseUserFrame(oldPA) }
     return true
 }
 
@@ -323,32 +328,17 @@ func addressSpaceHandleCowFault(_ ttbr0: UInt, _ faultVA: UInt) -> Bool {
     return addressSpaceHandleCowFaultForActiveCpuMask(ttbr0, faultVA, addressSpaceCurrentCpuTlbMask())
 }
 
+/// Service a write that hit a read-only page. True means: retry it.
 func addressSpaceHandleCowFaultForActiveCpuMask(_ ttbr0: UInt, _ faultVA: UInt, _ activeCpuMask: UInt64) -> Bool {
     return resolveCow(ttbr0, faultVA, activeCpuMask: activeCpuMask)
 }
 
 func addressSpacePrepareWrite(_ ttbr0: UInt, _ va: UInt) -> Bool {
-    let pageVA = va & ~(PAGE_SIZE - 1)
-    let l3 = walkToL3(ttbr0, pageVA, allocate: false)
-    if l3 == 0 { return false }
-    let desc = tableLoad(l3, Int((pageVA >> 12) & 0x1ff))
-    if (desc & DESC_VALID) == 0 { return false }
-    if (desc & DESC_COW) != 0 {
-        return resolveCow(ttbr0, pageVA, activeCpuMask: addressSpaceCurrentCpuTlbMask())
-    }
-    return (desc & DESC_AP_MASK) == DESC_AP_EL0_RW
+    return resolveCow(ttbr0, va, activeCpuMask: addressSpaceCurrentCpuTlbMask())
 }
 
 func addressSpacePrepareWriteForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ activeCpuMask: UInt64) -> Bool {
-    let pageVA = va & ~(PAGE_SIZE - 1)
-    let l3 = walkToL3(ttbr0, pageVA, allocate: false)
-    if l3 == 0 { return false }
-    let desc = tableLoad(l3, Int((pageVA >> 12) & 0x1ff))
-    if (desc & DESC_VALID) == 0 { return false }
-    if (desc & DESC_COW) != 0 {
-        return resolveCow(ttbr0, pageVA, activeCpuMask: activeCpuMask)
-    }
-    return (desc & DESC_AP_MASK) == DESC_AP_EL0_RW
+    return resolveCow(ttbr0, va, activeCpuMask: activeCpuMask)
 }
 
 /// Zero a mapped, writable user page in place, taking a private copy first when

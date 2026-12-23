@@ -24,6 +24,10 @@ space. `/bin/vmraceprobe` shows each gap below on the old kernel.
 - **Flushes missed the CPUs of the threads.** They went to the CPUs that the leader ran
   on. The leader now also records the CPU of each thread (`pThreadCpuMask`), under
   the lock and before the thread can run. munmap frees the frames only after the flush.
+- **The second of two threads that wrote to one COW page was killed.** Its fault found
+  the page already writable and counted as fatal. It is now retried. A copy is first
+  mapped read-only on every CPU and then made writable, so no CPU reads the old frame
+  while another writes to the new one. The old frame is released last.
 
 Lock order: `vfs`, `address-space`, then package store, `virtio-blk`, process slots,
 heap, PMM. The vfs lock is first because vfs code checks user buffers while it holds
@@ -40,6 +44,10 @@ address-space lock is taken.
 - `exec` in a process with threads frees the address space while they still run.
 - `allocSlot` returns a free slot without claiming it, so two CPUs that create threads
   at the same moment can get the same one.
+- A COW copy replaces the frame of a valid entry without break-before-make. As far as
+  we know, Arm allows that when the old and the new mapping are both read-only and the
+  two frames hold the same bytes, which is the case here. That still has to be checked
+  against the Arm ARM. QEMU cannot show a violation.
 
 ## Futex wake-ups that went to another process (2026-12-23)
 
