@@ -727,6 +727,7 @@ Run the narrowest proof for the path you changed:
 | SSHD interactive PTY shell | `./tests/sshd_interactive_test.sh` |
 | SSHD SFTP read and write | `./tests/sshd_sftp_test.sh`, `./tests/sshd_sftp_write_test.sh` |
 | Listener restart and rebind | `./tests/tcp_relisten_test.sh` |
+| Closing with unacknowledged data (loss, small windows, silent peers) | `make tcp-close-loss-test` |
 | Guest-to-host TCP by DNS name | `./tests/tcpget_by_name_test.sh` |
 | SSH over virtio-net-pci (Hetzner profile) | `./tests/h4_ssh_pci_test.sh` |
 | IPv6 link-local/NDP | `./tests/ipv6_smoke_test.sh` |
@@ -794,6 +795,12 @@ Current limits that matter when exposing a SwiftOS network service:
 - Service state that must survive reboot belongs on the persistent `/data` tier
   (for example the nginx docroot under `/data/www/current` and TLS keys under
   `/data/tls`); `/tmp` is RAM-backed scratch.
+- `close()` on a TCP socket returns at once and the kernel finishes delivering
+  what was written, for up to 60 seconds (7 without progress).
+  At most 64 closed connections are kept; beyond that, or when the 256-slot
+  socket table is full, the oldest is dropped, finished ones first. Timers only
+  run while some process is waiting in a socket call, which any resident server
+  is.
 - The primary virtio-net driver and TCP/IP stack are currently in the kernel.
   `/bin/netsvc` proves a restartable userland service owning a secondary NIC
   (NS3); moving the primary path out is roadmap work.

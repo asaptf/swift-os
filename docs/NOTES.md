@@ -9977,3 +9977,53 @@ inode is still freed at once, because nothing uses it afterwards.
 
 `make datafs-unlink-open-test` runs these cases, with a killed QEMU as the power loss; `datafs-write-error-test` covers the two error cases. The previous kernel fails
 9 of the probe's steps.
+
+### Closing a TCP socket no longer drops unacknowledged data (2026-12-23)
+
+`socketClose` sent what it could plus a FIN, then freed the slot at once, and with
+it the send buffer, the queued FIN and the retransmit timer. One lost segment near
+the end of a response truncated it, a peer with a window smaller than the buffered
+data never got the rest, and everything the peer sent afterwards, its FIN included,
+matched no socket and went unanswered.
+
+QEMU's user networking never loses a packet, so `make tcp-close-loss-test` wires the
+NIC to a scripted peer instead (`-netdev socket`, `tests/lib/tcp_loss_peer.py`). On
+the previous kernel every loss, small-window and restart scenario fails.
+
+The rule now: **a closed connection keeps its slot, without an fd, until the peer has
+acknowledged everything or a bound is hit.** `TCPConnection.detach` switches the engine
+to that mode and `sockOrphan` marks the slot, which no syscall can reach any more. The
+bounds, since 256 slots are shared by all services:
+
+- 7 s without progress, a shut window included (the retry limit every connection
+  has), 60 s in total however slowly the peer trickles ACKs, and 10 s in FIN_WAIT_2, i.e. when
+  only the peer's FIN is missing. A connection whose fd is open has no FIN_WAIT_2
+  limit.
+- 64 such connections. One more, or a full table when a new socket is needed, evicts
+  the oldest whose peer already has everything; only if there is none, the oldest one
+  still owed data.
+- Giving up on undelivered data sends a RST, so the peer sees an error, not a silent
+  stop. A peer that has everything is dropped quietly: some systems throw away unread
+  data when a RST arrives.
+- Input arriving after the close is acknowledged and dropped, and the peer is reset at
+  the deadline if it still has not closed. An immediate RST, which RFC 1122 suggests,
+  can destroy a response the client has not read yet (nginx's `lingering_close` exists
+  for that reason).
+- A new SYN on the same four numbers replaces the old connection.
+
+The engine itself had to change too. It sent data only from `appSend`, so what did not
+fit the window at that moment waited for the retransmit timer, one segment a second,
+open sockets included. ACKs and window updates now send the next piece, the FIN follows
+the last byte, and a retransmission stays inside the peer's window (one byte probes a
+closed one; when the window reopens, what was refused is sent again at once). An ACK
+for bytes that were never sent is ignored; it used to discard them.
+
+A kept slot stays bound to its port, so UDP delivery now matches UDP sockets only.
+Otherwise a closed TCP connection could take the datagrams of a UDP server on the same
+port number, together with their receive buffers.
+
+Limits: timers run only while some process waits in a socket call, because the NIC must
+not be pumped from the timer interrupt (see `timerHandleTick`). A one-shot client that
+closes and exits on a machine with no resident server therefore gets no retransmission
+until the next socket call. IPv6 connections are still freed at close: the socket layer
+does not build TCP frames for them yet.

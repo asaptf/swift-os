@@ -274,6 +274,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/net/socket.swift:sockInUse`
 - `kernel/net/socket.swift:sockIsListener`
 - `kernel/net/socket.swift:sockListenerOf`
+- `kernel/net/socket.swift:sockOrphan`
+- `kernel/net/socket.swift:sockOrphanSince`
 - `kernel/net/socket.swift:sockOwner`
 - `kernel/net/socket.swift:sockPort`
 - `kernel/net/socket.swift:sockProto`

@@ -2769,6 +2769,8 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/qw4_badge_test.sh
 	$(RUNTEST) ./tests/tcp_echo_test.sh
 	$(RUNTEST) ./tests/tcp_relisten_test.sh
+	$(RUNTEST) ./tests/tcp_close_loss_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/tcp_close_loss_test.sh
 	$(RUNTEST) ./tests/tcp_connect_test.sh
 	$(RUNTEST) ./tests/tcpget_by_name_test.sh
 	$(RUNTEST) ./tests/tls_test.sh
@@ -3174,6 +3176,13 @@ datafs-unlink-open-test: build $(QEMU_DTB)
 # Needs the base image (which bakes in /bin/sqlite3).
 datafs-sqlite-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/datafs_sqlite_test.sh
+
+# A closed TCP socket still delivers what it owes, against a scripted peer that
+# loses segments, shuts its window, never ACKs or never closes.
+.PHONY: tcp-close-loss-test
+tcp-close-loss-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/tcp_close_loss_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/tcp_close_loss_test.sh
 
 # Serial receive: a byte that lands during early boot or while the interrupt
 # handler is finishing must not leave the console deaf.

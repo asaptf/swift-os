@@ -110,10 +110,20 @@ private var sockFamily = [Int](repeating: AF_INET, count: maxSockets)
 private var sockRemoteIPv6 = [IPv6](repeating: .zero, count: maxSockets)
 private var sockRemoteMacv6 = [MAC](repeating: .zero, count: maxSockets)
 
+// A connection its application has closed but whose data or FIN the peer has not
+// acknowledged: no fd refers to the slot any more, it belongs to the TCP engine
+// until that reaches CLOSED (`TCPConnection.detach`). They are bounded in time by
+// the engine and in number by `maxOrphanConns`, and they never keep a slot from a
+// new socket, so peers that never ACK or never close cannot use up the table.
+private var sockOrphan = [Bool](repeating: false, count: maxSockets)
+private var sockOrphanSince = [UInt64](repeating: 0, count: maxSockets)
+private let maxOrphanConns = 64
+
 private var tcpConns = [TCPConnection](repeating: TCPConnection(), count: maxSockets)
 
+/// `s` is a socket an application still owns (an orphan is not).
 @inline(__always) private func socketValidLocked(_ s: Int) -> Bool {
-    s >= 0 && s < maxSockets && sockInUse[s]
+    s >= 0 && s < maxSockets && sockInUse[s] && !sockOrphan[s]
 }
 
 func socketFamilyOf(_ s: Int) -> Int {
@@ -580,13 +590,16 @@ func netProbePollEcho() -> Bool {
     return netPumpLocked().echoReply
 }
 
-/// Free a listener-spawned connection slot once its TCP engine has fully torn
-/// down (CLOSED — TIME_WAIT decays to CLOSED via `tick`) and no application fd
-/// can still reference it. A connection the app accepted is owned by that fd and
-/// is only freed by `socketClose`; only orphans (never accepted, or accepted-then
-/// -reaped is impossible since accept latches `sockAccepted`) are reclaimed here,
-/// so a refused/reset backlog entry or a TIME_WAIT remnant cannot leak the table.
+/// Free a connection slot once its TCP engine has fully torn down (CLOSED —
+/// TIME_WAIT decays to CLOSED via `tick`) and no application fd can reference it:
+/// the application closed it (an orphan) or never accepted it. A connection the
+/// app holds is only released by `socketClose`, so a refused/reset backlog entry
+/// or a TIME_WAIT remnant cannot leak the table.
 @inline(__always) private func reapConnIfDead(_ c: Int) {
+    if sockOrphan[c] {
+        if tcpConns[c].state == .closed { freeSocketSlotLocked(c) }
+        return
+    }
     guard sockListenerOf[c] >= 0 && !sockAccepted[c] else { return }
     if tcpConns[c].state == .closed {
         sockInUse[c] = false; sockBound[c] = false; sockPort[c] = 0
@@ -706,7 +719,11 @@ private func socketAlloc(owner: UInt32, proto: UInt8, family: Int = AF_INET) -> 
 private func socketAllocLocked(owner: UInt32, proto: UInt8, family: Int = AF_INET) -> Int {
     netAssertLocked()
     if !netReady { return Errno.netDown.code }
-    for s in 0..<maxSockets where !sockInUse[s] {
+    var free = -1
+    for s in 0..<maxSockets where !sockInUse[s] { free = s; break }
+    if free < 0 { free = evictOrphanLocked() }      // the living go first
+    if free >= 0 {
+        let s = free
         sockInUse[s] = true; sockBound[s] = false; sockPort[s] = 0
         sockOwner[s] = owner; sockHead[s] = 0; sockCount[s] = 0
         sockProto[s] = proto; sockIsListener[s] = false; sockListenerOf[s] = -1
@@ -754,7 +771,47 @@ private func freeSocketSlotLocked(_ s: Int) {
     sockFamily[s] = AF_INET
     sockRemoteIP[s] = 0; sockRemotePort[s] = 0; sockRemoteMac[s] = .zero
     sockRemoteIPv6[s] = .zero; sockRemoteMacv6[s] = .zero
+    sockOrphan[s] = false; sockOrphanSince[s] = 0
     tcpConns[s].reset()
+}
+
+/// Hand slot `s`, whose application just closed it, over to the TCP engine.
+private func orphanConnLocked(_ s: Int, now: UInt64) {
+    netAssertLocked()
+    var n = 0
+    for o in 0..<maxSockets where sockOrphan[o] { n += 1 }
+    if n >= maxOrphanConns { _ = evictOrphanLocked() }
+    sockOrphan[s] = true
+    sockOrphanSince[s] = now
+    sockListenerOf[s] = -1; sockAccepted[s] = false; sockConnReady[s] = false
+}
+
+/// Give up on one orphan and return its free slot, or -1 if there is none. The
+/// oldest one whose peer already has everything goes first: that loses nothing.
+/// Otherwise the oldest one goes, and its peer is told with a RST.
+private func evictOrphanLocked() -> Int {
+    netAssertLocked()
+    var victim = -1
+    var victimDone = false
+    for o in 0..<maxSockets where sockOrphan[o] {
+        let done = tcpConns[o].fullyDelivered()
+        if victim < 0 || (done && !victimDone)
+            || (done == victimDone && sockOrphanSince[o] < sockOrphanSince[victim]) {
+            victim = o
+            victimDone = done
+        }
+    }
+    if victim >= 0 { dropOrphanLocked(victim) }
+    return victim
+}
+
+private func dropOrphanLocked(_ o: Int) {
+    netAssertLocked()
+    if !tcpConns[o].fullyDelivered() {
+        tcpConns[o].abort()
+        tcpDrain(o, systemTicks)
+    }
+    freeSocketSlotLocked(o)
 }
 
 /// A listener is going away: connections it never handed to accept() have no
@@ -1035,6 +1092,11 @@ func socketDeliverTCP(srcIP: IPv4, srcMac: MAC, srcPort: UInt16, dstPort: UInt16
     // 1. an existing connection
     for s in 0..<maxSockets where sockInUse[s] && sockProto[s] == sockProtoTCP && !sockIsListener[s]
             && sockPort[s] == dstPort && sockRemoteIP[s] == srcIP && sockRemotePort[s] == srcPort {
+        if sockOrphan[s] && (flags & tcpFlagSYN) != 0 && (flags & tcpFlagACK) == 0
+            && tcpConns[s].supersededBy(synSeq: seq) {
+            freeSocketSlotLocked(s)     // the peer has started over on this port
+            break
+        }
         driveTCP(s, flags: flags, seq: seq, ack: ack, window: window,
                  payload: payload, payloadLen: payloadLen, now: now)
         return
@@ -1179,6 +1241,12 @@ func socketConnect(_ s: Int, dstIP: IPv4, dstPort: UInt16, timeoutMs: Int) -> In
     }
 
     let localPort = sockBound[s] ? sockPort[s] : allocEphemeralPortLocked(for: s)
+    // An orphan on the very same 4-tuple (only possible after an explicit bind)
+    // would swallow the replies to the new connection.
+    for o in 0..<maxSockets where sockOrphan[o] && sockPort[o] == localPort
+            && sockRemoteIP[o] == dstIP && sockRemotePort[o] == dstPort {
+        dropOrphanLocked(o)
+    }
     sockPort[s] = localPort; sockBound[s] = true
     sockRemoteIP[s] = dstIP; sockRemotePort[s] = dstPort; sockRemoteMac[s] = dmac
     sockConnReady[s] = false
@@ -1290,12 +1358,16 @@ func socketClose(_ s: Int) {
     if sockProto[s] == sockProtoUDP {
         releaseQueuedDatagrams(s)
     }
-    // A live TCP connection sends a FIN (and flushes it) before the slot frees.
+    // A live TCP connection sends its FIN and keeps the slot, without an fd, until
+    // the peer has acknowledged everything. IPv6 connections are freed at once:
+    // `tcpDrain` cannot build their frames, so there is nothing to retransmit.
     if sockProto[s] == sockProtoTCP && !sockIsListener[s] {
-        let st = tcpConns[s].state
-        if st != .closed && st != .listen {
-            tcpConns[s].appClose(now: systemTicks)
-            tcpDrain(s, systemTicks)
+        let now = systemTicks
+        let unfinished = tcpConns[s].detach(now: now)
+        tcpDrain(s, now)
+        if unfinished && sockFamily[s] == AF_INET {
+            orphanConnLocked(s, now: now)
+            return
         }
     }
     if sockProto[s] == sockProtoTCP && sockIsListener[s] {
@@ -1307,6 +1379,7 @@ func socketClose(_ s: Int) {
 private func netS4eInvariantsLocked() -> Bool {
     netAssertLocked()
     if netReady && !virtioNetAvailable() { return false }
+    var orphans = 0
     var s = 0
     while s < maxSockets {
         if sockHead[s] < 0 || sockHead[s] >= sockRingDepth { return false }
@@ -1315,10 +1388,17 @@ private func netS4eInvariantsLocked() -> Bool {
         if sockFamily[s] != AF_INET && sockFamily[s] != AF_INET6 { return false }
         if !sockInUse[s] {
             if sockBound[s] || sockCount[s] != 0 || sockIsListener[s] ||
-                sockAccepted[s] || sockConnReady[s] || sockListenerOf[s] != -1 {
+                sockAccepted[s] || sockConnReady[s] || sockListenerOf[s] != -1 || sockOrphan[s] {
                 return false
             }
         } else {
+            if sockOrphan[s] {
+                orphans += 1
+                if sockProto[s] != sockProtoTCP || sockIsListener[s] || sockListenerOf[s] != -1 ||
+                    !isConnectedTCPLocked(s) || !tcpConns[s].detached {
+                    return false
+                }
+            }
             if sockProto[s] == sockProtoUDP && sockIsListener[s] { return false }
             if sockListenerOf[s] >= maxSockets { return false }
             if sockListenerOf[s] >= 0 {
@@ -1337,7 +1417,7 @@ private func netS4eInvariantsLocked() -> Bool {
         }
         s += 1
     }
-    return true
+    return orphans <= maxOrphanConns
 }
 
 func netS4eLockAcquireCount() -> UInt64 {

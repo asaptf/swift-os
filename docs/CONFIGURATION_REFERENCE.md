@@ -209,6 +209,7 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make phase1-roadmap-test` | Check Phase 1 roadmap, notes, Makefile target, docs, and executable-marker alignment. |
 | `make qemu-virt-hardware-map-test` | Validate QEMU `virt` PL011, GIC, timer, PSCI, CPU topology, and virtio-mmio DTB facts for the supported SMP profiles. |
 | `make uart-rx-test` | Boot QEMU, send a serial byte before the kernel enables receive and then a 61 KB burst, and require every byte to arrive. |
+| `make tcp-close-loss-test` | Boot QEMU (one and four CPUs) against a scripted TCP peer that loses segments, shuts its window, never ACKs or never closes, and require closed connections to finish delivery and stay bounded. |
 | `make s4-resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
 | `make smp-cpu-utilization-test` | Run the per-CPU utilization `top` gate under `-smp 4`. |
 | `make s5-scheduler-placement-test` | Run the S5b bounded EL0 scheduler placement gate under `-smp 4`. |
