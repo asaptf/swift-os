@@ -9754,3 +9754,20 @@ It stalls writes in the middle of a write+fsync probe and requires the probe to
 succeed and the site, program loading and /data to work without a reboot; then it
 stalls all I/O for good and requires the named panic, the reboot, a working site and
 the data from the first part. The previous driver fails the first part.
+
+### One-CPU boot under ACPI (2026-12-23)
+
+Under UEFI/ACPI with `-smp 1` the kernel stopped at `panic: S0g PSCI discovery
+self-test failed`, before any driver ran. With one CPU the self-test required an
+empty PSCI mask. That is how QEMU's device tree looks (it omits `enable-method`
+when there is no secondary to release), but ACPI has no per-CPU enable method:
+the FADT declares PSCI for the whole platform, so `parseMadt` marks every enabled
+CPU and the mask is 1. Every ACPI gate ran with two or more CPUs, so nothing
+caught it.
+
+`smpPsciDiscoverySelfTest` now expects the exact mask for the source it came
+from: 0 from a device tree, the boot CPU's bit from ACPI. The device-tree and
+multi-CPU checks are unchanged, and nothing else reads the mask with one CPU.
+`tests/h5_acpi_test.sh` takes `SMP_CPUS` and checks the CPU count, PSCI mask and
+online count; `make h5-acpi-test` and `make test` run it with two CPUs and with
+one. The one-CPU run fails on the previous kernel.

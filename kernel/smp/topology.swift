@@ -23,11 +23,14 @@ func smpPsciDiscoverySelfTest() -> Bool {
     }
     if platform.psciCpuOn == 0 { return false }
 
-    // QEMU virt only emits per-CPU enable-method properties when there are
-    // secondary CPUs to release. S0 records the mask but still keeps release
-    // disabled in boot.S.
+    // With one CPU the mask depends on where it came from. QEMU virt's device
+    // tree only emits per-CPU enable-method properties when there are secondary
+    // CPUs to release, so it is empty. ACPI declares PSCI once for the whole
+    // platform (FADT), so the MADT walk marks every enabled CPU, the boot CPU
+    // included.
     if platform.cpuCount <= 1 {
-        return platform.cpuPsciEnableMask == 0
+        let expected: UInt32 = platformDiscoveredFromAcpi ? UInt32(1) << platformCpuAff0(0) : 0
+        return platform.cpuPsciEnableMask == expected
     }
 
     var i: UInt32 = 0

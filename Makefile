@@ -2767,6 +2767,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/h3_ramdisk_test.sh
 	$(RUNTEST) ./tests/h4_ssh_pci_test.sh
 	$(RUNTEST) ./tests/h5_acpi_test.sh
+	SMP_CPUS=1 $(RUNTEST) ./tests/h5_acpi_test.sh
 	rm -f $(BASE_IMG) $(DISK_IMG); $(MAKE) disk BASE_PROFILE=prod
 	$(RUNTEST) ./tests/hetzner_data_pci_test.sh
 	$(RUNTEST) ./tests/data_persist_test.sh
@@ -2960,8 +2961,10 @@ h4-ssh-pci-test: build base-image $(SSHKEY)
 # no device tree. Boots the GPT disk under UEFI on the Hetzner device model (ACPI
 # firmware, GICv3, virtio-PCI); the loader forwards the RSDP and the kernel walks
 # RSDP->XSDT->MADT/MCFG/SPCR/FADT, then the whole stack comes up on those values.
+# Runs with two CPUs (the VM's topology) and with one.
 h5-acpi-test: disk
 	$(RUNTEST) ./tests/h5_acpi_test.sh
+	SMP_CPUS=1 $(RUNTEST) ./tests/h5_acpi_test.sh
 
 # H7: /data (datafs) on virtio-blk-pci survives reboot on the Hetzner device
 # model. Boots the GPT disk under UEFI with virtio-scsi boot, GICv3, -smp 2,

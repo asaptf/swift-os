@@ -1025,8 +1025,9 @@ base (`0x4000_0000`) match.
   `platformInit` prefers ACPI over the FDT. Acceptance: `make h5-acpi-test` boots
   the Hetzner device model and the kernel derives gic/redist/uart/ecam + CPU
   topology + PSCI from ACPI (no DTB), then the whole stack comes up on those
-  values (GICv3, secondary CPU via PSCI, virtio-pci, DHCP). See `docs/NOTES.md`
-  H5. H0–H5 boot the Hetzner model end-to-end, SSH-reachable, with no FDT.
+  values (GICv3, secondary CPU via PSCI, virtio-pci, DHCP), with two CPUs and
+  with one. See `docs/NOTES.md` H5. H0–H5 boot the Hetzner model end-to-end,
+  SSH-reachable, with no FDT.
 - **H6** (DONE): real-server bring-up — build the GPT disk, `dd` onto the VM
   boot disk via rescue, observe over serial/VNC, iterate until SSH reaches
   SwiftOS. The real VM now runs SwiftOS (see

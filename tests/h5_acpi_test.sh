@@ -11,6 +11,10 @@
 # interrupts, the secondary CPU online via PSCI, a virtio-pci device (ECAM), and
 # a DHCP lease over virtio-net-pci. RAM is sized from the loader's UEFI memory
 # map: all 4 GiB, with the firmware's reserved parts kept out of the PMM.
+#
+# SMP_CPUS picks the CPU count (default 2, as on the Hetzner VM). One CPU is its
+# own case: ACPI declares PSCI for the whole platform, so the boot CPU is in the
+# PSCI mask even with no secondary to release, unlike in QEMU's device tree.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +22,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/host-tools.sh"
 DISK_IMG="$ROOT/build/swift-os.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
+CPUS="${SMP_CPUS:-2}"
+[[ "$CPUS" =~ ^[1-8]$ ]] || { echo "FAIL: SMP_CPUS must be 1..8, got '$CPUS'" >&2; exit 2; }
 AAVMF_CODE="$(host_aavmf_code)" || true
 
 [[ -f "$AAVMF_CODE" ]] || { echo "FAIL: AAVMF firmware missing at $AAVMF_CODE" >&2; exit 2; }
@@ -37,7 +43,7 @@ trap 'stop_qemu; rm -f "$LOG" "$PIDFILE"' EXIT
 
 # ACPI firmware (no acpi=off), GICv3, boot disk on virtio-scsi-pci, NIC + RNG on
 # PCIe — exactly the Hetzner device model. No DTB is injected.
-"$QEMU" -M virt,gic-version=3 -cpu max -m 4G -smp 2 -nographic -no-reboot \
+"$QEMU" -M virt,gic-version=3 -cpu max -m 4G -smp "$CPUS" -nographic -no-reboot \
   -pidfile "$PIDFILE" \
   -bios "$AAVMF_CODE" \
   -drive "file=$DISK_IMG,format=raw,if=none,id=hdd" \
@@ -59,6 +65,8 @@ stop_qemu; QP=""
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
 chk() { grep -qF "$1" <<<"$clean" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
+# Anchored at the end of the line, so detail=1 does not match detail=15.
+chk_end() { grep -qE "$1\$" <<<"$clean" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 # Platform config came from ACPI, not a device tree.
 chk "M9 OK: hardware discovered from ACPI"
 grep -qF "M9 OK: hardware discovered from device tree" <<<"$clean" \
@@ -67,7 +75,10 @@ grep -qF "M9 OK: hardware discovered from device tree" <<<"$clean" \
 chk "M9 platform: ACPI gic 0x0000000008000000 redist 0x00000000080A0000 uart 0x0000000009000000 ecam 0x0000004010000000"
 # The whole stack came up on the ACPI-derived config:
 chk "M2 GIC: GICv3"                        # GIC from MADT → interrupts live
-chk "S1 OK: secondary CPUs online"         # CPU topology (MADT) + PSCI (FADT)
+# CPU topology (MADT) + PSCI (FADT): every CPU found, in the PSCI mask, online.
+chk_end "S0f OK: CPU topology ready detail=$CPUS"
+chk_end "S0g OK: PSCI discovery ready detail=$(((1 << CPUS) - 1))"
+chk_end "S1 OK: secondary CPUs online detail=$CPUS"
 chk "H2 OK: virtio-pci"                    # ECAM (MCFG) → PCI enumeration
 chk "net-dhcp OK: lease"                   # NIC over PCI → DHCP
 # RAM came from the loader's UEFI memory map, not the 256 MiB default: the VM
@@ -83,10 +94,10 @@ if [[ -z "$free_frames" || "$free_frames" -lt 1000000 ]]; then
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: kernel derived GIC/ECAM/UART/CPU/PSCI from ACPI and booted the stack (no FDT)"
+  echo "PASS: $CPUS CPU(s), kernel derived GIC/ECAM/UART/CPU/PSCI from ACPI and booted the stack (no FDT)"
   grep -aF "M9 platform: ACPI" <<<"$clean" | head -1
   grep -aE "UEFI memory map|M4\.5 pmm|pmm: kept" <<<"$clean" | head -3
   exit 0
 fi
-echo "--- serial ---" >&2; grep -aiE 'M9|ACPI|M2 GIC|S1 |H2 OK|net-dhcp|LM4|pmm|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
+echo "--- serial ---" >&2; grep -aiE 'M9|ACPI|M2 GIC|S0[fg] |S1 |H2 OK|net-dhcp|LM4|pmm|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
 exit 1

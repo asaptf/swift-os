@@ -125,7 +125,8 @@ var datafsRootUuidLo: UInt64 = 0
 var datafsRootUuidHi: UInt64 = 0
 
 // H5: true once platformInit derived the hardware map from ACPI (the real
-// Hetzner firmware path), false on the device-tree path. Drives the boot log.
+// Hetzner firmware path), false on the device-tree path. Drives the boot log
+// and the PSCI mask smpPsciDiscoverySelfTest expects with one CPU.
 private(set) var platformDiscoveredFromAcpi = false
 
 private let qemuDirectBootDtbAddr: UInt = 0x4FF0_0000
