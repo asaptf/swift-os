@@ -741,6 +741,12 @@ W int eventfd_write(int fd, eventfd_t value) {
 #define COMPAT_FUTEX_WAIT 0
 #define COMPAT_FUTEX_WAKE 1
 #define COMPAT_MUTEX_STATIC ((unsigned int)0xFFFFFFFFu)
+/* An error-check mutex keeps its owner in its own word: this flag (set while the
+ * mutex exists, so no plain or static mutex word has it), a waiters bit, and the
+ * owner's kernel id, 0 when unlocked. */
+#define COMPAT_MUTEX_ERRORCHECK 0x40000000u
+#define COMPAT_MUTEX_EC_WAITERS 0x20000000u
+#define COMPAT_MUTEX_EC_OWNER_MASK 0x1FFFFFFFu
 #define COMPAT_COND_STATIC ((unsigned int)0xFFFFFFFFu)
 #define COMPAT_RWLOCK_STATIC ((unsigned int)0xFFFFFFFFu)
 #define COMPAT_RWLOCK_WRITER ((unsigned int)0x80000000u)
@@ -893,10 +899,9 @@ struct compat_pthread_atfork_handler {
     void (*child)(void);
 };
 
-struct compat_pthread_mutex_record {
+struct compat_pthread_mutex_record {   // recursive mutexes only
     unsigned int used;
     pthread_mutex_t *mutex;
-    int type;
     unsigned int owner;
     unsigned int recursion;
 };
@@ -1006,15 +1011,34 @@ static int pthread_mutex_type_is_valid(int type) {
            type == PTHREAD_MUTEX_RECURSIVE;
 }
 
-static int pthread_mutex_type_needs_record(int type) {
-    // Only RECURSIVE mutexes truly need a side-table record (to count the
-    // recursion depth). ERRORCHECK only adds owner/deadlock *diagnostics* on top
-    // of a plain lock, so it can run record-free (behaving like NORMAL) — node's
-    // libuv builds its mutexes as ERRORCHECK when NDEBUG is unset, and there are
-    // far more of those than the fixed table holds. pthread_mutex_t is only 4
-    // bytes here, so owner state can't live inline; dropping ERRORCHECK from the
-    // table avoids exhausting it (which aborted node at MutexBase init).
-    return type == PTHREAD_MUTEX_RECURSIVE;
+/* Error-check mutexes have no side-table record: libuv makes every mutex of this
+ * type when NDEBUG is unset, and Node has far more of them than the table holds. */
+static int mutex_word_is_errorcheck(unsigned int state) {
+    return (state & ~(COMPAT_MUTEX_EC_WAITERS | COMPAT_MUTEX_EC_OWNER_MASK)) ==
+           COMPAT_MUTEX_ERRORCHECK;
+}
+
+static int errorcheck_mutex_lock(unsigned int *word, unsigned int self) {
+    unsigned int waiters = 0;
+    for (;;) {
+        unsigned int state = atomic_cas_u32(word, COMPAT_MUTEX_ERRORCHECK,
+                                            COMPAT_MUTEX_ERRORCHECK | waiters | self);
+        if (state == COMPAT_MUTEX_ERRORCHECK) { return 0; }
+        if ((state & COMPAT_MUTEX_EC_OWNER_MASK) == self) { return EDEADLK; }
+        unsigned int contended = state | COMPAT_MUTEX_EC_WAITERS;
+        if (state != contended && atomic_cas_u32(word, state, contended) != state) { continue; }
+        (void)futex_raw(word, COMPAT_FUTEX_WAIT, contended);
+        // An unlock clears the bit and wakes one thread; others may still wait.
+        waiters = COMPAT_MUTEX_EC_WAITERS;
+    }
+}
+
+static int errorcheck_mutex_unlock(unsigned int *word, unsigned int self) {
+    if ((atomic_load_u32(word) & COMPAT_MUTEX_EC_OWNER_MASK) != self) { return EPERM; }
+    if (atomic_swap_u32(word, COMPAT_MUTEX_ERRORCHECK) & COMPAT_MUTEX_EC_WAITERS) {
+        (void)futex_raw(word, COMPAT_FUTEX_WAKE, 1);
+    }
+    return 0;
 }
 
 static int compat_abstime_expired_clock(const struct timespec *abstime, clockid_t clock_id) {
@@ -1452,7 +1476,7 @@ W int pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr
 
     futex_lock_word(&pthread_global_lock);
     pthread_mutex_record_clear_locked(mutex);
-    if (pthread_mutex_type_needs_record(type)) {
+    if (type == PTHREAD_MUTEX_RECURSIVE) {
         struct compat_pthread_mutex_record *rec = 0;
         for (int i = 0; i < COMPAT_PTHREAD_MAX_MUTEXES; i++) {
             if (!pthread_mutex_records[i].used) {
@@ -1467,14 +1491,16 @@ W int pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr
         memset(rec, 0, sizeof(*rec));
         rec->used = 1;
         rec->mutex = mutex;
-        rec->type = type;
     }
-    atomic_store_u32((unsigned int *)mutex, 0);
+    atomic_store_u32((unsigned int *)mutex,
+                     type == PTHREAD_MUTEX_ERRORCHECK ? COMPAT_MUTEX_ERRORCHECK : 0);
     futex_unlock_word(&pthread_global_lock);
     return 0;
 }
 W int pthread_mutex_destroy(pthread_mutex_t *mutex) {
     if (!mutex) { return EINVAL; }
+    unsigned int state = atomic_load_u32((unsigned int *)mutex);
+    if (mutex_word_is_errorcheck(state) && state != COMPAT_MUTEX_ERRORCHECK) { return EBUSY; }
     futex_lock_word(&pthread_global_lock);
     struct compat_pthread_mutex_record *rec = pthread_mutex_find_locked(mutex);
     if (rec && rec->owner != 0) {
@@ -1490,21 +1516,20 @@ W int pthread_mutex_lock(pthread_mutex_t *mutex) {
     if (!mutex) { return EINVAL; }
     mutex_lazy_init(mutex);
     pthread_t self = pthread_current_tid();
+    if (mutex_word_is_errorcheck(atomic_load_u32((unsigned int *)mutex))) {
+        return errorcheck_mutex_lock((unsigned int *)mutex, (unsigned int)self);
+    }
     futex_lock_word(&pthread_global_lock);
     struct compat_pthread_mutex_record *rec = pthread_mutex_find_locked(mutex);
     if (rec) {
         if (rec->owner == (unsigned int)self && rec->recursion > 0) {
-            if (rec->type == PTHREAD_MUTEX_RECURSIVE) {
-                if (rec->recursion == UINT_MAX) {
-                    futex_unlock_word(&pthread_global_lock);
-                    return EAGAIN;
-                }
-                rec->recursion++;
+            if (rec->recursion == UINT_MAX) {
                 futex_unlock_word(&pthread_global_lock);
-                return 0;
+                return EAGAIN;
             }
+            rec->recursion++;
             futex_unlock_word(&pthread_global_lock);
-            return EDEADLK;
+            return 0;
         }
         futex_unlock_word(&pthread_global_lock);
         futex_lock_word((unsigned int *)mutex);
@@ -1525,20 +1550,21 @@ W int pthread_mutex_trylock(pthread_mutex_t *mutex) {
     if (!mutex) { return EINVAL; }
     mutex_lazy_init(mutex);
     pthread_t self = pthread_current_tid();
+    if (mutex_word_is_errorcheck(atomic_load_u32((unsigned int *)mutex))) {
+        unsigned int locked = COMPAT_MUTEX_ERRORCHECK | (unsigned int)self;
+        return atomic_cas_u32((unsigned int *)mutex, COMPAT_MUTEX_ERRORCHECK, locked) ==
+               COMPAT_MUTEX_ERRORCHECK ? 0 : EBUSY;
+    }
     futex_lock_word(&pthread_global_lock);
     struct compat_pthread_mutex_record *rec = pthread_mutex_find_locked(mutex);
     if (rec && rec->owner == (unsigned int)self && rec->recursion > 0) {
-        if (rec->type == PTHREAD_MUTEX_RECURSIVE) {
-            if (rec->recursion == UINT_MAX) {
-                futex_unlock_word(&pthread_global_lock);
-                return EAGAIN;
-            }
-            rec->recursion++;
+        if (rec->recursion == UINT_MAX) {
             futex_unlock_word(&pthread_global_lock);
-            return 0;
+            return EAGAIN;
         }
+        rec->recursion++;
         futex_unlock_word(&pthread_global_lock);
-        return EBUSY;
+        return 0;
     }
     futex_unlock_word(&pthread_global_lock);
 
@@ -1557,6 +1583,9 @@ W int pthread_mutex_unlock(pthread_mutex_t *mutex) {
     if (!mutex) { return EINVAL; }
     mutex_lazy_init(mutex);
     pthread_t self = pthread_current_tid();
+    if (mutex_word_is_errorcheck(atomic_load_u32((unsigned int *)mutex))) {
+        return errorcheck_mutex_unlock((unsigned int *)mutex, (unsigned int)self);
+    }
     futex_lock_word(&pthread_global_lock);
     struct compat_pthread_mutex_record *rec = pthread_mutex_find_locked(mutex);
     if (rec) {
@@ -1564,7 +1593,7 @@ W int pthread_mutex_unlock(pthread_mutex_t *mutex) {
             futex_unlock_word(&pthread_global_lock);
             return EPERM;
         }
-        if (rec->type == PTHREAD_MUTEX_RECURSIVE && rec->recursion > 1) {
+        if (rec->recursion > 1) {
             rec->recursion--;
             futex_unlock_word(&pthread_global_lock);
             return 0;

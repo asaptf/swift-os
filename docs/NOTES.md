@@ -10442,3 +10442,24 @@ CPU while the others went on with the same corrupt state. Now the machine restar
 
 `kernel-style-test` holds the rules of [KERNEL_STYLE.md](KERNEL_STYLE.md) that a program can
 check. Where the kernel does not follow a rule yet, the test has a budget that may only go down.
+
+### An error-check mutex deadlocked instead of reporting EDEADLK (2026-12-23)
+
+`/bin/uvmutexprobe` hung in every run since 2026-06-17. Commit `bfb2959c0` (NPM40)
+stopped recording the owner of `PTHREAD_MUTEX_ERRORCHECK` mutexes, because Node makes
+more of them than the 32-entry side table holds. They became plain locks, so the
+probe's second lock from the same thread waited for itself. An unlock from another
+thread also succeeded instead of returning `EPERM`. Nobody saw it: `uvmutex-test`
+was in no aggregate target, so neither `make test` nor CI ran it.
+
+The mutex is only 4 bytes, but that is enough. An error-check mutex now keeps a type
+flag, a waiters bit and the owner's kernel id in its own word, so there is no limit on
+their number and no table lookup or global lock. Only recursive mutexes still use the
+table. Destroying a locked error-check mutex returns `EBUSY` again. After `fork` the
+child has another id, so it cannot unlock one that its parent held; it has to
+initialise it again.
+
+`uvmutexprobe` now also holds 200 error-check mutexes at once, which the table could
+not, and lets four threads compete for one. `uvmutex_test.sh` accepts `SMP_CPUS` and
+runs in `make test` on one and on four CPUs. Every program linked with
+`userland/compat/stubs.c` has to be rebuilt to get the fix, busybox and Node included.
