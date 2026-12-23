@@ -340,9 +340,6 @@ private func sharedFileFaults() -> Bool {
             say(" pages, expected "); printUInt(pages); say("\n")
             ok = false
         }
-        // Let the workers go to sleep: munmap does not flush the TLB of a CPU that
-        // only a sibling thread runs on, and the next round reuses these addresses.
-        swiftos_nanosleep(0, 30_000_000)
         _ = swiftos_munmap(faultBase, size)
         if round == 0 { freeAfterFirst = freePages() } // page tables exist from now on
     }

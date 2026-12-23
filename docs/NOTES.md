@@ -21,6 +21,9 @@ space. `/bin/vmraceprobe` shows each gap below on the old kernel.
   syscalls, both kinds of page fault, the COW preparation of user buffers, and `fork`.
   It replaces `file-fault`. A thread that forks or maps a ring or a device now uses the
   state of its leader and not its own stale copy.
+- **Flushes missed the CPUs of the threads.** They went to the CPUs that the leader ran
+  on. The leader now also records the CPU of each thread (`pThreadCpuMask`), under
+  the lock and before the thread can run. munmap frees the frames only after the flush.
 
 Lock order: `vfs`, `address-space`, then package store, `virtio-blk`, process slots,
 heap, PMM. The vfs lock is first because vfs code checks user buffers while it holds
@@ -28,6 +31,7 @@ it. So the cell's page cap and the extent of a mapped file are looked up before 
 address-space lock is taken.
 
 **Gates.** `make vm-race-test` runs the probe on one CPU and on four.
+`/bin/mmapdemo` no longer sleeps before it unmaps pages that its threads just read.
 
 **Still open.**
 
@@ -104,7 +108,6 @@ resident count and the free pages. `make llm-smp-test` is the full workload.
   keep running on an address space that its parent frees.
 - The update and ESP disk paths run on a live system too, but do not take the
   `virtio-blk` lock. An update that runs next to other disk reads can disturb them.
-- munmap and mprotect do not count the CPUs that only a sibling thread ran on.
 - `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely
   cause is that a wake-up on another CPU waits for its next 10 ms tick: the
   scheduler idles in `wfi`, which `sev` does not end.
@@ -9247,7 +9250,7 @@ temporary run masks, boot enables multi-CPU EL0 for ordinary userland:
   works; secondaries stay online afterward.
 - Anonymous `mmap` under S5g includes all scheduler CPUs in the TLB shootdown
   mask so stacks/data mapped on CPU0 are visible to threads that first run on a
-  secondary.
+  secondary. (Since 2026-12-23 every flush covers the CPUs that the threads run on.)
 - Interactive/graphical boots that skip demos still call enable before `runInit`.
 - Acceptance: `make s5-ungate-test` (via `tests/smp_boot_test.sh` under `-smp 4`)
   requires `S5g OK: default multi-CPU EL0 placement enabled` + covered/fallback.
@@ -9889,10 +9892,9 @@ reboot, even after the process exited. A grow now takes the pages that are
 already there, zeroed, and maps only the missing ones. An increment that
 overflows the address returns `(void *)-1`; it used to trap in the kernel.
 
-Unmapping on shrink would give memory back sooner, but it is not safe today.
-`addressSpaceMunmap` frees the frames before the TLB shootdown, the CPU mask
-covers the leader and not its threads, and nothing serializes two threads of one
-process on different CPUs. `munmap` has these problems already; they are open.
+Unmapping on shrink would give memory back sooner. It was not safe at the time,
+because `munmap` could leave stale TLB entries on the CPUs of other threads. That is
+fixed, but each trim would still cost a flush on every CPU of the process.
 
 - Slow clients, 80 requests at a time: on the old kernel nginx went 6812K -> 7920K
   in 240 requests and kept growing; on the new one it stood at 7084K from the

@@ -464,13 +464,13 @@ func addressSpaceMmapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount: UI
         let cur = va + i * PAGE_SIZE
         let frame = pmm_alloc_page()
         if frame == 0 {
-            unmapRange(ttbr0, va, i) // roll back the frames mapped so far
+            unmapRange(ttbr0, va, i, activeCpuMask) // roll back the frames mapped so far
             return Errno.noMem.rawValue // ENOMEM
         }
         zeroFrame(frame)
         if !linkPage(ttbr0, cur, protPageDesc(frame, prot)) {
             pmm_free_page(frame)
-            unmapRange(ttbr0, va, i)
+            unmapRange(ttbr0, va, i, activeCpuMask)
             return Errno.noMem.rawValue
         }
         i += 1
@@ -496,7 +496,7 @@ func addressSpaceMapDeviceForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pa: UInt
         let cur = va + i * PAGE_SIZE
         let phys = pa + i * PAGE_SIZE
         if !linkPage(ttbr0, cur, deviceMmioPageDesc(phys)) {
-            unmapRange(ttbr0, va, i) // roll back the device leaves linked so far
+            unmapRange(ttbr0, va, i, activeCpuMask) // roll back the device leaves linked so far
             return Errno.noMem.rawValue
         }
         i += 1
@@ -547,8 +547,8 @@ func addressSpaceFillFilePage(_ ttbr0: UInt, _ pageVA: UInt, _ diskImage: Int,
     return .filled
 }
 
-// munmap: clear the leaf descriptors over [va, va+n*4K), free each backing
-// frame, and flush. Pages with no live mapping are skipped (munmap of a hole is
+// munmap: clear the leaf descriptors over [va, va+n*4K), flush, and free each
+// backing frame. Pages with no live mapping are skipped (munmap of a hole is
 // not an error). The page tables themselves are kept (cheap, and the region is
 // typically re-mmap'd); address_space_destroy reclaims them at process exit.
 @_cdecl("address_space_munmap")
@@ -559,8 +559,7 @@ func addressSpaceMunmap(_ ttbr0: UInt, _ va: UInt, _ pageCount: UInt) -> Int32 {
 func addressSpaceMunmapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount: UInt,
                                         _ activeCpuMask: UInt64) -> Int32 {
     if (va & (PAGE_SIZE - 1)) != 0 { return Errno.invalid.rawValue }
-    unmapRange(ttbr0, va, pageCount)
-    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
+    unmapRange(ttbr0, va, pageCount, activeCpuMask)
     return 0
 }
 
@@ -614,21 +613,32 @@ func addressSpaceMprotectForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount
 }
 
 // Clear and free up to `pageCount` live leaf frames starting at `va`. Shared by
-// munmap and by mmap's rollback path. No barrier — the caller flushes.
-private func unmapRange(_ ttbr0: UInt, _ va: UInt, _ pageCount: UInt) {
-    var i: UInt = 0
-    while i < pageCount {
-        let cur = va + i * PAGE_SIZE
+// munmap and by mmap's rollback path. The frames are given back only after the flush:
+// until then a sibling thread on another CPU can still read and write them through its
+// TLB, and they may already belong to somebody else. In between, a leaf is invalid but
+// keeps its frame address.
+private func unmapRange(_ ttbr0: UInt, _ va: UInt, _ pageCount: UInt, _ activeCpuMask: UInt64) {
+    let end = va + pageCount * PAGE_SIZE
+    var live = false
+    for cur in stride(from: va, to: end, by: Int(PAGE_SIZE)) {
         let l3 = walkToL3(ttbr0, cur, allocate: false)
-        if l3 != 0 {
-            let leafIdx = Int((cur >> 12) & 0x1ff)
-            let desc = tableLoad(l3, leafIdx)
-            if (desc & DESC_VALID) != 0 {
-                tableStore(l3, leafIdx, 0)
-                releaseUserFrame(UInt(desc & PAGE_4K_MASK))
-            }
-        }
-        i += 1
+        if l3 == 0 { continue }
+        let leafIdx = Int((cur >> 12) & 0x1ff)
+        let desc = tableLoad(l3, leafIdx)
+        if (desc & DESC_VALID) == 0 { continue }
+        tableStore(l3, leafIdx, desc & ~DESC_VALID)
+        live = true
+    }
+    if !live { return }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
+    for cur in stride(from: va, to: end, by: Int(PAGE_SIZE)) {
+        let l3 = walkToL3(ttbr0, cur, allocate: false)
+        if l3 == 0 { continue }
+        let leafIdx = Int((cur >> 12) & 0x1ff)
+        let desc = tableLoad(l3, leafIdx)
+        if desc == 0 { continue }
+        tableStore(l3, leafIdx, 0)
+        releaseUserFrame(UInt(desc & PAGE_4K_MASK))
     }
 }
 

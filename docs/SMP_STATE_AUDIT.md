@@ -473,6 +473,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:pSignalSuspendMask`
 - `kernel/user/process.swift:pStartTick`
 - `kernel/user/process.swift:pState`
+- `kernel/user/process.swift:pThreadCpuMask`
 - `kernel/user/process.swift:pThreadFatalSignal`
 - `kernel/user/process.swift:pThreadLeader`
 - `kernel/user/process.swift:pTtbr0`
@@ -518,6 +519,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffSignalSuspendMask`
 - `kernel/user/process.swift:processOffStartTick`
 - `kernel/user/process.swift:processOffState`
+- `kernel/user/process.swift:processOffThreadCpuMask`
 - `kernel/user/process.swift:processOffThreadFatalSignal`
 - `kernel/user/process.swift:processOffThreadLeader`
 - `kernel/user/process.swift:processOffTtbr0`
@@ -601,7 +603,7 @@ manifest entries left behind after globals move or disappear.
   scope. The last of these is supported since 2026-12-23, see the next item.
 - The mapping state of a process is protected by its `address-space` lock, which lives
   in the slot of the leader (`processOffAddressSpaceLock`): the user page tables, the
-  break, the mmap cursor, both VMA tables and the resident count. The
+  break, the mmap cursor, both VMA tables, the resident count and `pThreadCpuMask`. The
   memory syscalls, file and COW faults, the write check of user buffers and `fork` take
   it. `exec` does not, and frees the address space even if other threads still run in
   it. `fileDemandFaults` is counted atomically.

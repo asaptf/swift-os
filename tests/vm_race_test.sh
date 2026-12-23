@@ -5,7 +5,10 @@
 # Boots the kernel (-kernel) with the packed base image attached, satisfies the
 # M7 tty demo (a line + Ctrl-C), logs in as root, then runs modes of
 # /bin/vmraceprobe (see userland/vmraceprobe.swift):
-#   shootdown — TLB flushes that start on two CPUs at once both succeed.
+#   shootdown — TLB flushes that start on two CPUs at once both succeed;
+#   stale     — munmap and mprotect reach the CPUs that only a sibling thread ran on;
+#   arena     — mmap, mprotect, munmap, file faults and sbrk of four threads;
+#   fork      — a fork next to writing threads shows the child nothing newer.
 # SMP_CPUS selects the CPU count (default 1); only 4 is a real test.
 # VM_RACE_MODES limits the modes.
 
@@ -18,7 +21,7 @@ SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="$ROOT/build/kernel.elf"
-MODES="${VM_RACE_MODES:-shootdown}"
+MODES="${VM_RACE_MODES:-shootdown stale arena fork}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
   DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"

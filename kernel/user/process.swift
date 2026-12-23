@@ -104,6 +104,7 @@ private var processOffLastDispatchCpu = 0
 private var processOffDispatchCount = 0
 private var processOffDispatchCpuMask = 0
 private var processOffAddressSpaceCpuMask = 0
+private var processOffThreadCpuMask = 0
 private var processOffSchedulerQuiesced = 0
 private var processOffReparentedOrphan = 0
 private var processOffS5fRunAnySlots = 0
@@ -484,6 +485,9 @@ private var pLastDispatchCpu = ProcessSlotField<UInt32>()
 private var pDispatchCount = ProcessSlotField<UInt64>()
 private var pDispatchCpuMask = ProcessSlotField<UInt64>()
 private var pAddressSpaceCpuMask = ProcessSlotField<UInt64>()
+// In the slot of a leader: the CPUs its other threads run on. A TLB flush has to reach
+// them too. Guarded by the address-space lock.
+private var pThreadCpuMask = ProcessSlotField<UInt64>()
 private var pSchedulerQuiesced = ProcessSlotField<Bool>()
 // QW3: true once a slot has been reparented to the kernel (-1) at RUNTIME because
 // its real parent was reaped while it was still live. Distinguishes a runtime
@@ -694,6 +698,7 @@ private func processEnsureSlotLayout() {
     processOffDispatchCount = place(UInt64.self, count: n)
     processOffDispatchCpuMask = place(UInt64.self, count: n)
     processOffAddressSpaceCpuMask = place(UInt64.self, count: n)
+    processOffThreadCpuMask = place(UInt64.self, count: n)
     processOffSchedulerQuiesced = place(Bool.self, count: n)
     processOffReparentedOrphan = place(Bool.self, count: n)
     processOffS5fRunAnySlots = place(Int.self, count: n)
@@ -744,6 +749,7 @@ private func processBindFieldFacades() {
     pDispatchCount.fieldOffset = processOffDispatchCount
     pDispatchCpuMask.fieldOffset = processOffDispatchCpuMask
     pAddressSpaceCpuMask.fieldOffset = processOffAddressSpaceCpuMask
+    pThreadCpuMask.fieldOffset = processOffThreadCpuMask
     pSchedulerQuiesced.fieldOffset = processOffSchedulerQuiesced
     pReparentedOrphan.fieldOffset = processOffReparentedOrphan
     s5fRunAnySlots.fieldOffset = processOffS5fRunAnySlots
@@ -799,6 +805,7 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pDispatchCount[slot] = 0
         pDispatchCpuMask[slot] = 0
         pAddressSpaceCpuMask[slot] = 0
+        pThreadCpuMask[slot] = 0
         pSchedulerQuiesced[slot] = true
         pReparentedOrphan[slot] = false
         s5fRunAnySlots[slot] = -1
@@ -1005,6 +1012,7 @@ func processInit() {
         pDispatchCount[i] = 0
         pDispatchCpuMask[i] = 0
         pAddressSpaceCpuMask[i] = 0
+        pThreadCpuMask[i] = 0
         pSchedulerQuiesced[i] = true
         pReparentedOrphan[i] = false
         pSignalFrameActive[i] = false
@@ -1564,6 +1572,7 @@ private func clearProcessSchedulerSlot(_ slot: Int) {
     pDispatchCount[slot] = 0
     pDispatchCpuMask[slot] = 0
     pAddressSpaceCpuMask[slot] = 0
+    pThreadCpuMask[slot] = 0
 }
 
 private func removeProcessFromRunQueue(_ slot: Int) {
@@ -1631,12 +1640,15 @@ private func recordProcessAddressSpaceActivation(_ slot: Int, on cpu: UInt32) {
     processAddressSpaceActivationCount[Int(cpu)] &+= 1
 }
 
+/// Every CPU whose TLB may hold entries of the address space that `slot` uses: those
+/// its process ran on, and those its threads run on.
 private func processAddressSpaceActiveCpuMaskForSlot(_ slot: Int) -> UInt64 {
     let currentMask = addressSpaceCurrentCpuTlbMask()
     if !processSlotValid(slot) { return currentMask }
 
-    var mask = pAddressSpaceCpuMask[slot]
-    if slot == currentProcessSlot() {
+    let leader = processMemLeader(slot)
+    var mask = pAddressSpaceCpuMask[leader] | pThreadCpuMask[leader]
+    if leader == processMemLeader(currentProcessSlot()) {
         mask |= currentMask
     }
     return mask == 0 ? currentMask : mask
@@ -2803,7 +2815,7 @@ func processAddressSpaceTlbFlushPostRunSelfTest() -> Bool {
     let daif = processSlotStorageLock()
     for slot in processSlotRange() {
         if pState[slot] == pUnused { continue }
-        if (processAddressSpaceActiveCpuMaskForSlot(slot) & ~pDispatchCpuMask[slot]) != 0 {
+        if (pAddressSpaceCpuMask[slot] & ~processAddressSpaceActiveCpuMaskForSlot(slot)) != 0 {
             processSlotStorageUnlock(daif)
             return false
         }
@@ -3076,13 +3088,7 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     pWakeTick[slot] = 0
     pSchedulerQuiesced[slot] = false
     pReparentedOrphan[slot] = false
-    pHomeCpu[slot] = unassignedCpu
-    pRunNext[slot] = noProcessSlot
-    pRunQueued[slot] = false
-    pLastDispatchCpu[slot] = unassignedCpu
-    pDispatchCount[slot] = 0
-    pDispatchCpuMask[slot] = 0
-    pAddressSpaceCpuMask[slot] = 0
+    clearProcessSchedulerSlot(slot)
     setProcessName(slot: slot, packed: packed, argc: argc)
     setProcessSecurity(slot: slot, parent: parent)
     if !vfsProcessInit(slot: slot, parent: parent, inherit: inherit,
@@ -4337,6 +4343,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     pDispatchCount[slot] = 0
     pDispatchCpuMask[slot] = 0
     pAddressSpaceCpuMask[slot] = 0
+    pThreadCpuMask[slot] = 0
     copyProcessName(from: creator, to: slot)
     copyProcessSecurity(from: creator, to: slot)
     // rt-a: a thread SHARES the creator's fd table, cwd, and confinement (POSIX
@@ -4346,18 +4353,26 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     // A private snapshot diverged: a wakeup written by one thread never reached
     // the fd another polled, deadlocking multithreaded runtimes (node -e).
     vfsThreadAttach(slot: slot, leader: creator)
+    let home: UInt32
     if s5eThreadPlacementActive {
-        let home = processNextS5eThreadHomeCpu()
+        home = processNextS5eThreadHomeCpu()
         recordS5eThreadCreate(creator: creator, slot: slot, homeCpu: home)
-        markProcessReady(slot, cpu: home)
     } else if processDefaultMultiCpuEl0 {
         // S5g: fan worker threads across permanently-online secondaries so
         // multi-thread pools (LM2 matmul) can use every core. Explicit S5e
         // placement above still wins for the boot demo.
-        markProcessReady(slot, cpu: processNextS5fRunAnyHomeCpu())
+        home = processNextS5fRunAnyHomeCpu()
     } else {
-        markProcessReadyOnHomeCpu(slot)
+        home = processHomeCpuForNewReadySlot(slot)
     }
+    // Before the thread can run: from here on, every page-table change flushes that CPU.
+    // The lock lets a change that did not see the bit finish first. The thread then finds
+    // the new entries, because the switch to it empties the TLB of its CPU.
+    let leader = pThreadLeader[slot]
+    let memDaif = processAddressSpaceLock(leader)
+    pThreadCpuMask[leader] |= UInt64(1) << UInt64(home)
+    processAddressSpaceUnlock(leader, memDaif)
+    markProcessReady(slot, cpu: home)
     return slot + 1 // thread id (a pid in the shared table)
 }
 
@@ -5301,20 +5316,11 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
         return err(-12) // ENOMEM
     }
 
-    // When multi-CPU EL0 is permanently online (S5g), threads may run this
-    // address space on any scheduler CPU even if they have not activated it
-    // yet. Include every online scheduler CPU in the mmap TLB mask so a
-    // secondary that later takes a new thread does not keep a stale TLB entry
-    // for the freshly mapped stack/data pages (LM2 matmul pool stacks).
-    var tlbMask = processAddressSpaceActiveCpuMaskForSlot(me)
-    if processDefaultMultiCpuEl0 {
-        tlbMask |= processCpuBit(0) | processSecondaryRunMask()
-    }
     let rc = addressSpaceMmapForActiveCpuMask(pTtbr0[me],
                                               base,
                                               pages,
                                               prot,
-                                              tlbMask)
+                                              processAddressSpaceActiveCpuMaskForSlot(me))
     if rc != 0 {
         anonVmasDeactivateOverlap(me, base, pages)
         return err(Int(rc))
