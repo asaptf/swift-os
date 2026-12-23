@@ -727,7 +727,7 @@ Run the narrowest proof for the path you changed:
 | SSHD interactive PTY shell | `./tests/sshd_interactive_test.sh` |
 | SSHD SFTP read and write | `./tests/sshd_sftp_test.sh`, `./tests/sshd_sftp_write_test.sh` |
 | Listener restart and rebind | `./tests/tcp_relisten_test.sh` |
-| Closing with unacknowledged data (loss, small windows, silent peers) | `make tcp-close-loss-test` |
+| Closing with unacknowledged data (loss, small windows, silent peers), connecting when the handshake loses segments | `make tcp-close-loss-test` |
 | Guest-to-host TCP by DNS name | `./tests/tcpget_by_name_test.sh` |
 | SSH over virtio-net-pci (Hetzner profile) | `./tests/h4_ssh_pci_test.sh` |
 | IPv6 link-local/NDP | `./tests/ipv6_smoke_test.sh` |

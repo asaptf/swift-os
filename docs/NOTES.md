@@ -10027,3 +10027,26 @@ not be pumped from the timer interrupt (see `timerHandleTick`). A one-shot clien
 closes and exits on a machine with no resident server therefore gets no retransmission
 until the next socket call. IPv6 connections are still freed at close: the socket layer
 does not build TCP frames for them yet.
+
+### Outgoing TCP connections survive a lossy handshake (2026-12-23)
+
+The retransmit timer ran in SYN_SENT but sent nothing: one lost SYN made `connect`
+fail after 7 s although the server was fine. `tick` now repeats the SYN with the same
+sequence number, once a second and six times at most, like everything else it
+retransmits.
+
+Two neighbouring gaps, both confirmed in `tests/net_test.swift` first:
+
+- When the last ACK of the handshake was lost, the peer's repeated SYN-ACK got no
+  answer. Our next data segment would have carried the ACK, but a client that waits
+  for the server to speak first (SSH, SMTP) sends none, so both sides waited until
+  the server gave up. A SYN on a synchronized connection is now answered with an ACK
+  and otherwise ignored, as RFC 9293 (3.10.7.4) recommends. A peer that restarted and
+  connects again from the same port gets that ACK too, which makes it reset the stale
+  connection.
+- The window in the SYN-ACK was ignored, so the first write could send up to 16 KiB
+  into a smaller window.
+
+The `connect-*` scenarios of `make tcp-close-loss-test` run `/bin/tcpget` against the
+scripted peer for all three. A plain RST still ends an attempt in SYN_SENT without
+checking that it acknowledges our SYN.

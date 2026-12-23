@@ -8,7 +8,9 @@ acknowledged. This program is the other end of `-netdev socket,udp=...`: every
 UDP datagram is one Ethernet frame. It answers ARP and ping as 10.0.2.2 and runs
 TCP clients that ignore chosen segments, advertise tiny windows, never ACK or
 never close. The guest is 10.0.2.15, running /bin/httpd on port 8080 and, for
-`held`, /bin/tcpecho and then /bin/udpecho on port 5555.
+`held`, /bin/tcpecho and then /bin/udpecho on port 5555. The `connect-*` scenarios
+are servers instead: each prints `LISTEN name` and waits for the guest's
+/bin/tcpget on its own port (CONNECT_PORTS).
 
 usage: tcp_loss_peer.py PEER_PORT GUEST_PORT SCENARIO [SCENARIO...]
 
@@ -34,6 +36,7 @@ HTTP_PORT = 8080
 ECHO_PORT = 5555
 SSH_PORT = 22
 OCCUPY_PORT = 19999
+CONNECT_PORTS = {"connect-lost-syn": 5601, "connect-lost-ack": 5602, "connect-window": 5603}
 FIN, SYN, RST, PSH, ACK = 0x01, 0x02, 0x04, 0x08, 0x10
 MASK = 0xFFFFFFFF
 
@@ -57,7 +60,8 @@ class Failure(Exception):
 
 
 class Segment:
-    def __init__(self, seq, ack, flags, window, data):
+    def __init__(self, port, seq, ack, flags, window, data):
+        self.port = port        # the guest's
         self.seq, self.ack, self.flags = seq, ack, flags
         self.window, self.data = window, data
 
@@ -126,7 +130,7 @@ class Wire:
                     client = self.clients.get(struct.unpack("!H", body[2:4])[0])
                     if client is not None and checksum(pseudo + body) == 0:
                         seq, ack = struct.unpack("!II", body[4:12])
-                        client.inbox.put(Segment(seq, ack, body[13],
+                        client.inbox.put(Segment(struct.unpack("!H", body[:2])[0], seq, ack, body[13],
                                                  struct.unpack("!H", body[14:16])[0],
                                                  body[(body[12] >> 4) * 4:]))
 
@@ -457,7 +461,88 @@ def held(wire):
     settle(c, message[60:])
 
 
+class Server(Client):
+    """The other end of a connection the guest opens with /bin/tcpget."""
+
+    REQUEST = b"GET swos\n"
+
+    def __init__(self, wire, name, window=8192):
+        super().__init__(wire, window=window, port=CONNECT_PORTS[name])
+        print("LISTEN " + name, flush=True)
+
+    def expect(self, what, wanted, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            seg = self.next(deadline - time.time())
+            if seg is not None and seg.flags & RST:
+                raise Failure(f"reset while waiting for {what}")
+            if seg is not None and wanted(seg):
+                return seg
+        raise Failure(f"the guest never sent {what}")
+
+    def expect_syn(self, what="a SYN", timeout=60):
+        return self.expect(what, lambda s: s.flags == SYN, timeout)
+
+    def answer(self, syn):
+        self.server = syn.port
+        self.start = self.ack = (syn.seq + 1) & MASK
+        self.first = self.seq
+        self.send(SYN | ACK)
+
+    def serve(self):
+        """Take the whole request, answer it and close; the guest closes too."""
+        deadline = time.time() + 20
+        while self.body != self.REQUEST:
+            seg = self.next(deadline - time.time())
+            if seg is None:
+                raise Failure(f"incomplete request: {self.body!r}")
+            self.take(seg)
+        self.send(PSH | FIN | ACK, b"srv-reply\n")
+        fin = self.expect("its FIN", lambda s: s.flags & FIN, 10)
+        self.ack = (fin.seq + 1) & MASK
+        self.send(ACK)
+
+
+def connect_lost_syn(wire):
+    """The guest's first two SYNs are lost."""
+    s = Server(wire, "connect-lost-syn")
+    first = s.expect_syn()
+    for _ in range(2):
+        again = s.expect_syn("its SYN again", timeout=5)
+        if (again.port, again.seq) != (first.port, first.seq):
+            raise Failure("the repeated SYN is not the same one")
+    s.answer(again)
+    s.serve()
+
+
+def connect_lost_ack(wire):
+    """The ACK that ends the handshake is lost, and so is the first data."""
+    s = Server(wire, "connect-lost-ack")
+    s.answer(s.expect_syn())
+    s.expect("its request", lambda seg: seg.data, 10)
+    s.seq = s.first
+    s.send(SYN | ACK)
+    # A retransmission of the request carries an ACK too, but also data.
+    s.expect("an ACK for the repeated SYN-ACK",
+             lambda seg: seg.flags == ACK and not seg.data and seg.ack == s.seq, 5)
+    s.serve()
+
+
+def connect_window(wire):
+    """The SYN-ACK offers a window smaller than the request."""
+    s = Server(wire, "connect-window", window=4)
+    s.answer(s.expect_syn())
+    seg = s.expect("its request", lambda seg: seg.data, 10)
+    if len(seg.data) > s.window:
+        raise Failure(f"{len(seg.data)} bytes sent into a window of {s.window}")
+    s.take(seg)
+    s.serve()
+
+
 SCENARIOS = {
+    "connect-lost-syn": connect_lost_syn,
+    "connect-lost-ack": connect_lost_ack,
+    "connect-window": connect_window,
     "fetch": fetch,
     "client-fin": client_fin,
     "lost-data": lost_data,

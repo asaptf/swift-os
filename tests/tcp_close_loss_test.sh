@@ -16,6 +16,8 @@
 #   restart   a server process exits and a new one listens on the same port while
 #             the old one's last answer is still being delivered (/bin/tcpecho),
 #             and so does a UDP server (/bin/udpecho)
+#   connect   the other direction, /bin/tcpget: the SYN is lost, the last ACK of
+#             the handshake is lost, the SYN-ACK offers a tiny window
 #
 # SMP_CPUS / SMP_DTB select the CPU count, as in the other SMP harnesses.
 
@@ -44,9 +46,10 @@ mkfifo "$WORK/in" "$WORK/held-in"
 QP=""
 IDLE=""
 HELD=""
+CONNECT=""
 cleanup() {
   local pid
-  for pid in $HELD $IDLE $QP; do kill "$pid" 2>/dev/null || true; done
+  for pid in $CONNECT $HELD $IDLE $QP; do kill "$pid" 2>/dev/null || true; done
   [[ -n "$QP" ]] && { sleep 0.2; kill -9 "$QP" 2>/dev/null || true; wait "$QP" 2>/dev/null || true; }
   exec 3>&- 4>&-
   rm -rf "$WORK"
@@ -126,6 +129,24 @@ else
 fi
 HELD=""
 
+python3 "$PEER" "$PEER_PORT" "$GUEST_PORT" connect-lost-syn connect-lost-ack connect-window \
+  >"$WORK/peer.connect" 2>&1 &
+CONNECT=$!
+for _ in $(seq 1 250); do (( $(grep -c LISTEN "$WORK/peer.connect") == 3 )) && break; sleep 0.1; done
+n=0
+for port in 5601 5602 5603; do
+  n=$((n + 1))
+  send_line "/bin/tcpget 10.0.2.2 $port"
+  for _ in $(seq 1 400); do   # its last line, whatever the outcome
+    (( $(grep -caE 'tcpget: (got|no reply|connect failed)' "$LOG") >= n )) && break
+    sleep 0.1
+  done
+done
+(( $(grep -caF "tcpget: got 10 bytes: srv-reply" "$LOG") == 3 )) || { echo "FAIL connect: not every /bin/tcpget got its reply" >&2; ok=0; }
+wait "$CONNECT" || ok=0
+grep -v LISTEN "$WORK/peer.connect"
+CONNECT=""
+
 send_line '/bin/httpd'
 await "httpd: listening on 8080" 60 || fail "httpd never reported listening"
 
@@ -140,5 +161,5 @@ scenarios never-close-flood
 scenarios never-ack-flood
 
 grep -qa "panic:" "$LOG" && fail "the kernel panicked"
-[[ "$ok" -eq 1 ]] || fail "closing a socket lost data, or closed connections were not bounded"
-echo "PASS: closed TCP connections finish delivery, stay bounded and survive a restart (smp=$SMP_CPUS)"
+[[ "$ok" -eq 1 ]] || fail "a closed connection lost data or was not bounded, or a lossy handshake failed"
+echo "PASS: closed TCP connections finish delivery, stay bounded and survive a restart; lossy handshakes complete (smp=$SMP_CPUS)"

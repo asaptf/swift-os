@@ -3178,7 +3178,8 @@ datafs-sqlite-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/datafs_sqlite_test.sh
 
 # A closed TCP socket still delivers what it owes, against a scripted peer that
-# loses segments, shuts its window, never ACKs or never closes.
+# loses segments, shuts its window, never ACKs or never closes. The same peer
+# loses parts of the handshake when the guest connects.
 .PHONY: tcp-close-loss-test
 tcp-close-loss-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/tcp_close_loss_test.sh
