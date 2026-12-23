@@ -337,6 +337,19 @@ static inline void tlbi_va(uintptr_t va) {
     dsb_sy();
     isb();
 }
+// The same for every CPU at once (Inner Shareable). The hardware delivers it, also to a
+// CPU that runs with interrupts masked, and the dsb returns once all of them are done.
+static inline void tlbi_all_cpus(void) {
+    __asm__ volatile("tlbi vmalle1is" ::: "memory");
+    dsb_sy();
+    isb();
+}
+static inline void tlbi_va_all_cpus(uintptr_t va) {
+    uintptr_t operand = va >> 12;
+    __asm__ volatile("tlbi vae1is, %0" :: "r"(operand) : "memory");
+    dsb_sy();
+    isb();
+}
 static inline void write_ttbr0_el1(uint64_t value) {
     __asm__ volatile("msr ttbr0_el1, %0" :: "r"(value) : "memory");
 }

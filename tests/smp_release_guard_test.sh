@@ -252,7 +252,8 @@ for needle in \
   'addressSpaceCurrentCpuTlbMask' \
   'addressSpaceFlushTlbForActiveCpuMask' \
   'addressSpaceTlbFlushFacadeSelfTest' \
-  'smpRequestTlbShootdownForCpuMask(remoteMask)' \
+  'tlbi_all_cpus()' \
+  'tlbi_va_all_cpus(pageVA)' \
   'addressSpaceMapForActiveCpuMask' \
   'addressSpaceMmapForActiveCpuMask' \
   'addressSpaceFillFilePage' \
@@ -266,6 +267,11 @@ for needle in \
     exit 1
   fi
 done
+
+if grep -q 'smpRequestTlbShootdownForCpuMask' "$VM_SWIFT"; then
+  echo "FAIL: page-table changes must not wait for an IPI: the caller may hold a spinlock that the other CPU spins for." >&2
+  exit 1
+fi
 
 if grep -q 'address_space_mmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
    grep -q 'address_space_munmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||

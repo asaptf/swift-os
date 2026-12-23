@@ -167,11 +167,10 @@ func smpPmmStressSelfTest() -> Bool {
     return pmmFreeCount() == before
 }
 
-/// Production TLB shootdown: ask every remote CPU in `requestedMask` to flush
-/// and wait for ack. Must succeed both under the restricted S2h secondary gate
-/// and after S5g permanently enables multi-CPU EL0 — so this path must NOT
-/// require secondaries to remain scheduler-idle (that is only a pre-S5g
-/// self-test assertion; see `smpTlbShootdownSelfTest`).
+/// Ask every remote CPU in `requestedMask` to flush its TLB by IPI and wait for the
+/// answers. For the boot self-test of the IPI path only: there is one request slot, so
+/// two CPUs must not do this at once, and it waits for CPUs to take an interrupt. Page
+/// table changes use addressSpaceFlushTlbForActiveCpuMask.
 func smpRequestTlbShootdownForCpuMask(_ requestedMask: UInt64) -> Bool {
     let primary = currentCpuId()
     if primary >= smpMaxCpuCount() { return false }

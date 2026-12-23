@@ -3,6 +3,29 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Memory syscalls of threads on several CPUs (2026-12-23)
+
+The threads of a process may run on any CPU, but mmap, munmap, mprotect, `sbrk`,
+copy-on-write and `kill` still assumed that one CPU at a time works on an address
+space. `/bin/vmraceprobe` shows each gap below on the old kernel.
+
+- **Two TLB shootdowns at once.** The IPI protocol has one global request, so the
+  second initiator overwrote the first, whose mmap then failed with a timeout. It is
+  replaced by the broadcast invalidates of the hardware (`tlbi vmalle1is`, `vae1is`,
+  then `dsb`). They need no request, no answers and no timeout. An IPI could not work
+  under a spinlock anyway: a CPU that waits for the same lock has its interrupts
+  masked and never answers. The IPI path is left only as the S3c boot self-test.
+
+**Gates.** `make vm-race-test` runs the probe on one CPU and on four.
+
+**Still open.**
+
+- The kernel reads and writes user memory directly. If another thread unmaps or
+  write-protects the buffer after it was checked, the kernel takes the fault and panics.
+- `exec` in a process with threads frees the address space while they still run.
+- `allocSlot` returns a free slot without claiming it, so two CPUs that create threads
+  at the same moment can get the same one.
+
 ## Futex wake-ups that went to another process (2026-12-23)
 
 The kernel found the waiters of a futex by user address alone. After a `fork`, parent
@@ -69,8 +92,7 @@ resident count and the free pages. `make llm-smp-test` is the full workload.
   keep running on an address space that its parent frees.
 - The update and ESP disk paths run on a live system too, but do not take the
   `virtio-blk` lock. An update that runs next to other disk reads can disturb them.
-- Concurrent shootdowns can still fail for mmap, munmap, mprotect and COW, and
-  munmap and mprotect do not count the CPUs that only a sibling thread ran on.
+- munmap and mprotect do not count the CPUs that only a sibling thread ran on.
 - `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely
   cause is that a wake-up on another CPU waits for its next 10 ms tick: the
   scheduler idles in `wfi`, which `sev` does not end.

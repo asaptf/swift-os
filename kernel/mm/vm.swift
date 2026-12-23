@@ -88,50 +88,31 @@ func addressSpaceCurrentCpuTlbMask() -> UInt64 {
     return UInt64(1) << UInt64(cpu)
 }
 
-private func addressSpaceSupportedCpuMask() -> UInt64 {
-    var mask: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < smpMaxCpuCount() {
-        mask |= UInt64(1) << UInt64(cpu)
-        cpu += 1
-    }
-    return mask
-}
-
-@discardableResult
+/// Drop the TLB entries for one page, or all of them, on every CPU in `activeCpuMask`,
+/// after a change to the page tables. Returns once no CPU can use the old entries.
+///
+/// If other CPUs are involved, the invalidate is broadcast by the hardware. An IPI that
+/// waits for answers would not do: the caller may hold a spinlock, and a CPU that spins
+/// for the same lock has its interrupts masked and never answers.
 func addressSpaceFlushTlbForActiveCpuMask(_ activeCpuMask: UInt64,
                                           pageVA: UInt,
-                                          singlePage: Bool) -> Bool {
-    let currentMask = addressSpaceCurrentCpuTlbMask()
-    if currentMask == 0 { return false }
-
-    let targetMask = activeCpuMask == 0 ? currentMask : activeCpuMask
-    if (targetMask & ~addressSpaceSupportedCpuMask()) != 0 { return false }
-
+                                          singlePage: Bool) {
+    let otherCpus = activeCpuMask & ~addressSpaceCurrentCpuTlbMask()
     dsb_sy()
-    if (targetMask & currentMask) != 0 {
-        if singlePage {
-            tlbi_va(pageVA)
-        } else {
-            tlbi_all()
-        }
+    switch (otherCpus != 0, singlePage) {
+    case (false, true):  tlbi_va(pageVA)
+    case (false, false): tlbi_all()
+    case (true, true):   tlbi_va_all_cpus(pageVA)
+    case (true, false):  tlbi_all_cpus()
     }
-
-    let remoteMask = targetMask & ~currentMask
-    if remoteMask != 0 {
-        return smpRequestTlbShootdownForCpuMask(remoteMask)
-    }
-    return true
 }
 
 func addressSpaceTlbFlushFacadeSelfTest() -> Bool {
     let currentMask = addressSpaceCurrentCpuTlbMask()
     if currentMask == 0 { return false }
-    if !addressSpaceFlushTlbForActiveCpuMask(currentMask, pageVA: 0, singlePage: true) {
-        return false
-    }
-    if !addressSpaceFlushTlbForActiveCpuMask(currentMask, pageVA: 0, singlePage: false) {
-        return false
+    for mask in [currentMask, ~UInt64(0)] {
+        addressSpaceFlushTlbForActiveCpuMask(mask, pageVA: 0, singlePage: true)
+        addressSpaceFlushTlbForActiveCpuMask(mask, pageVA: 0, singlePage: false)
     }
     return true
 }
@@ -325,7 +306,8 @@ private func resolveCow(_ ttbr0: UInt, _ faultVA: UInt, activeCpuMask: UInt64) -
         // The other sharer already went away. No copy is needed; just restore
         // write permission and clear the software COW marker.
         tableStore(l3, leafIdx, writableDesc)
-        return addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
+        addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
+        return true
     }
 
     let newPA = copyFrame(oldPA)
@@ -333,7 +315,8 @@ private func resolveCow(_ ttbr0: UInt, _ faultVA: UInt, activeCpuMask: UInt64) -
     let newDesc = (writableDesc & ~PAGE_4K_MASK) | (UInt64(newPA) & PAGE_4K_MASK)
     tableStore(l3, leafIdx, newDesc)
     releaseUserFrame(oldPA)
-    return addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
+    return true
 }
 
 func addressSpaceHandleCowFault(_ ttbr0: UInt, _ faultVA: UInt) -> Bool {
@@ -452,9 +435,7 @@ func addressSpaceMapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pa: UInt,
     if !linkPage(ttbr0, va, permPageDesc(pa, perm)) {
         return -2
     }
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true) {
-        return -1
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: true)
     return 0
 }
 
@@ -494,9 +475,7 @@ func addressSpaceMmapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount: UI
         }
         i += 1
     }
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false) {
-        return Errno.invalid.rawValue
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
     return 0
 }
 
@@ -522,9 +501,7 @@ func addressSpaceMapDeviceForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pa: UInt
         }
         i += 1
     }
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false) {
-        return Errno.invalid.rawValue
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
     return 0
 }
 
@@ -584,9 +561,7 @@ func addressSpaceMunmapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount: 
                                         _ activeCpuMask: UInt64) -> Int32 {
     if (va & (PAGE_SIZE - 1)) != 0 { return Errno.invalid.rawValue }
     unmapRange(ttbr0, va, pageCount)
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false) {
-        return Errno.invalid.rawValue
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
     return 0
 }
 
@@ -635,9 +610,7 @@ func addressSpaceMprotectForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount
         tableStore(l3, leafIdx, newDesc)
         i += 1
     }
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false) {
-        return Errno.invalid.rawValue
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: va, singlePage: false)
     return 0
 }
 
@@ -676,9 +649,7 @@ func addressSpaceSwitch(_ ttbr0: UInt) {
     write_ttbr0_el1(UInt64(ttbr0))
     dsb_sy()
     isb()
-    _ = addressSpaceFlushTlbForActiveCpuMask(addressSpaceCurrentCpuTlbMask(),
-                                             pageVA: 0,
-                                             singlePage: false)
+    addressSpaceFlushTlbForActiveCpuMask(addressSpaceCurrentCpuTlbMask(), pageVA: 0, singlePage: false)
 }
 
 @_cdecl("address_space_translate")
@@ -826,9 +797,6 @@ func addressSpaceCloneForActiveCpuMask(_ parent: UInt, _ activeCpuMask: UInt64) 
             }
         }
     }
-    if !addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: 0, singlePage: false) {
-        addressSpaceDestroy(child)
-        return 0
-    }
+    addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: 0, singlePage: false)
     return child
 }

@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+// vmraceprobe.swift — regression probe for memory syscalls on several CPUs.
+//
+// Each mode provokes one way in which the threads of a process, or two processes,
+// used to disturb each other when they changed mappings on different CPUs:
+//
+//   shootdown  four processes map and unmap at the same time, each in one thread.
+//              Two TLB flushes that start together must both succeed.
+//   stale      a thread keeps using a page that the main thread write-protects or
+//              unmaps. The next access must fault, although the main thread never ran
+//              on the CPU of that thread.
+//   arena      four threads of one process use mmap, mprotect, munmap, file mappings
+//              and sbrk at once. No two may get the same memory, and the resident
+//              count must be exact at the end.
+//   cow        four threads write to the same page right after fork(). Every write
+//              must survive, and the child must not see any of them.
+//   fork       the main thread forks while the others write. The child must not see
+//              anything they write after that.
+//
+// Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
+// with 1. With one CPU the modes pass trivially; tests/vm_race_test.sh uses four.
+
+private let PROT_R = Int32(SWIFTOS_PROT_READ)
+private let PROT_W = Int32(SWIFTOS_PROT_WRITE)
+private let pageBytes: UInt = 4096
+private let stackBytes: UInt = 64 * 1024
+private let workers = 4
+private let segv: Int32 = 11
+
+private typealias Entry = @convention(c) (UInt) -> Void
+private typealias Word = UnsafeMutablePointer<UInt32>
+
+// Shared by the threads of one process.
+private var arrived: UInt32 = 0  // spin barrier
+private var done: UInt32 = 0     // futex: threads that finished
+private var bad: UInt32 = 0      // failures seen by the threads
+private var go: UInt32 = 0
+private var round: UInt32 = 0    // futex: goes up by one per round
+private var stop: UInt32 = 0
+private var area: UInt = 0
+
+private func say(_ s: StaticString) {
+    s.withUTF8Buffer { b in _ = swiftos_write(1, b.baseAddress, UInt(b.count)) }
+}
+
+private func printUInt(_ v: UInt) {
+    if v >= 10 { printUInt(v / 10) }
+    swiftos_putc(UInt8(0x30 + (v % 10)))
+}
+
+private func word(_ va: UInt) -> UnsafeMutablePointer<UInt> { UnsafeMutablePointer(bitPattern: va)! }
+
+private func startThread(_ entry: Entry, _ arg: UInt) -> Bool {
+    let stack = swiftos_mmap(stackBytes, PROT_R | PROT_W)
+    if stack == 0 { return false }
+    let pc = UInt(bitPattern: unsafeBitCast(entry, to: UnsafeRawPointer.self))
+    return swiftos_thread_create(pc, arg, stack + stackBytes) > 0
+}
+
+private func finishThread() {
+    _ = swiftos_atomic_add(&done, 1)
+    _ = swiftos_futex(&done, SWIFTOS_FUTEX_WAKE, 1)
+}
+
+private func waitDone(_ count: Int) {
+    while true {
+        let seen = swiftos_atomic_load(&done)
+        if seen >= UInt32(count) { return }
+        _ = swiftos_futex(&done, SWIFTOS_FUTEX_WAIT, seen)
+    }
+}
+
+private func openPipe(_ fds: inout (Int32, Int32)) -> Bool {
+    let rc = withUnsafeMutableBytes(of: &fds) {
+        swiftos_pipe($0.baseAddress!.assumingMemoryBound(to: Int32.self))
+    }
+    if rc != 0 { say("vmraceprobe: no pipe\n") }
+    return rc == 0
+}
+
+/// Spin until `count` threads in all have come here.
+private func meet(_ count: Int) {
+    _ = swiftos_atomic_add(&arrived, 1)
+    while swiftos_atomic_load(&arrived) < UInt32(count) {}
+}
+
+// ---- shootdown ---------------------------------------------------------------
+
+@_cdecl("vmraceprobe_map_worker")
+func mapWorker(_ arg: UInt) {
+    for i in 0..<UInt(300) {
+        let base = swiftos_mmap(4 * pageBytes, PROT_R | PROT_W)
+        if base == 0 { say("vmraceprobe: mmap failed\n"); bad = 1; break }
+        for p in 0..<UInt(4) { word(base + p * pageBytes).pointee = i }
+        if swiftos_munmap(base, 4 * pageBytes) != 0 { say("vmraceprobe: munmap failed\n"); bad = 1; break }
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func shootdown() -> Bool {
+    for _ in 0..<workers {
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 {
+            if !startThread(mapWorker, 0) { return false }
+            waitDone(1)
+            return bad == 0
+        }
+    }
+    var ok = true
+    for _ in 0..<workers {
+        var status: Int32 = 0
+        if swiftos_waitpid(-1, &status) < 0 || status != 0 { ok = false }
+    }
+    return ok
+}
+
+// ---- stale -------------------------------------------------------------------
+
+@_cdecl("vmraceprobe_stale_worker")
+func staleWorker(_ unmapped: UInt) {
+    let p = word(area)
+    var sum: UInt = 0
+    // Touch the page all the time, so that this CPU has it in its TLB.
+    while swiftos_atomic_load(&go) == 0 {
+        if unmapped != 0 { sum &+= swiftosRead(p) } else { swiftosWrite(p, sum) }
+        swiftos_atomic_store(&arrived, 1)
+    }
+    if unmapped != 0 { sum &+= swiftosRead(p) } else { swiftosWrite(p, sum) }
+    swiftos_atomic_store(&bad, 1) // must not get here
+    while true { swiftos_nanosleep(1, 0) }
+}
+
+// Accesses the compiler must not drop, move or merge.
+@inline(never) private func swiftosRead(_ p: UnsafeMutablePointer<UInt>) -> UInt {
+    UInt(swiftos_atomic_load(UnsafeMutableRawPointer(p).assumingMemoryBound(to: UInt32.self)))
+}
+@inline(never) private func swiftosWrite(_ p: UnsafeMutablePointer<UInt>, _ v: UInt) {
+    swiftos_atomic_store(UnsafeMutableRawPointer(p).assumingMemoryBound(to: UInt32.self),
+                         UInt32(truncatingIfNeeded: v))
+}
+
+/// Runs in a child, which has to die of SIGSEGV. Returns only if it does not.
+private func staleChild(_ unmapped: Bool) {
+    area = swiftos_mmap(pageBytes, PROT_R | PROT_W)
+    if area == 0 || !startThread(staleWorker, unmapped ? 1 : 0) { return }
+    while swiftos_atomic_load(&arrived) == 0 { swiftos_nanosleep(0, 1_000_000) }
+    let rc = unmapped ? swiftos_munmap(area, pageBytes) : swiftos_mprotect(area, pageBytes, PROT_R)
+    swiftos_atomic_store(&go, 1)
+    if rc != 0 { say("vmraceprobe: munmap or mprotect failed\n"); return }
+    for _ in 0..<100 {
+        swiftos_nanosleep(0, 10_000_000)
+        if swiftos_atomic_load(&bad) != 0 { return }
+    }
+}
+
+private func stale() -> Bool {
+    var breaches: UInt = 0
+    let rounds = 8 // the thread lands on each CPU twice
+    for i in 0..<rounds {
+        let unmapped = i >= rounds / 2
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 { staleChild(unmapped); return false }
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) < 0 || (status & 0x7f) != segv { breaches += 1 }
+    }
+    if breaches != 0 {
+        say("vmraceprobe: page still usable after munmap or mprotect, times: ")
+        printUInt(breaches); say("\n")
+    }
+    return breaches == 0
+}
+
+// ---- arena -------------------------------------------------------------------
+
+private let arenaRounds: UInt = 150
+private var motd: UInt = 0 // the first 8 bytes of /etc/motd
+
+private func mapMotd() -> UInt {
+    let path: StaticString = "/etc/motd"
+    let fd = swiftos_open(UnsafeRawPointer(path.utf8Start).assumingMemoryBound(to: CChar.self), 0)
+    if fd < 0 { return 0 }
+    let base = swiftos_mmap_file(fd, 8, PROT_R)
+    _ = swiftos_close(fd)
+    return base
+}
+
+private func arenaFail(_ s: StaticString) {
+    say(s)
+    _ = swiftos_atomic_add(&bad, 1)
+}
+
+private func arenaRound(_ me: UInt, _ i: UInt) -> Bool {
+    let pages = 1 + (i * 7 + me * 3) % 6
+    let tag = (me + 1) << 32 | i << 8
+    let base = swiftos_mmap(pages * pageBytes, PROT_R | PROT_W)
+    if base == 0 { arenaFail("vmraceprobe: mmap failed\n"); return false }
+    for p in 0..<pages {
+        if word(base + p * pageBytes).pointee != 0 { arenaFail("vmraceprobe: new page is not zero\n"); return false }
+        word(base + p * pageBytes).pointee = tag + p
+    }
+    let file = mapMotd()
+    if file == 0 { arenaFail("vmraceprobe: mmap_file failed\n"); return false }
+    if word(file).pointee != motd { arenaFail("vmraceprobe: wrong file content\n"); return false }
+    if swiftos_munmap(file, 8) != 0 { arenaFail("vmraceprobe: munmap of a file failed\n"); return false }
+    if swiftos_mprotect(base, pageBytes, PROT_R) != 0 || word(base).pointee != tag
+        || swiftos_mprotect(base, pageBytes, PROT_R | PROT_W) != 0 {
+        arenaFail("vmraceprobe: mprotect failed\n"); return false
+    }
+    for p in 0..<pages where word(base + p * pageBytes).pointee != tag + p {
+        arenaFail("vmraceprobe: another thread wrote to this mapping\n"); return false
+    }
+    if swiftos_munmap(base, pages * pageBytes) != 0 { arenaFail("vmraceprobe: munmap failed\n"); return false }
+    return true
+}
+
+@_cdecl("vmraceprobe_arena_worker")
+func arenaWorker(_ me: UInt) {
+    meet(workers)
+    // Heap pages of this thread, linked through their first word.
+    var last: UInt = 0
+    for i in 0..<arenaRounds {
+        let heap = swiftos_sbrk(Int(pageBytes))
+        if heap == UInt.max { arenaFail("vmraceprobe: sbrk failed\n"); break }
+        word(heap).pointee = last
+        word(heap + 8).pointee = me
+        last = heap
+        if !arenaRound(me, i) { break }
+    }
+    var links: UInt = 0
+    while last != 0 && links <= arenaRounds {
+        if word(last + 8).pointee != me { arenaFail("vmraceprobe: two threads got the same heap page\n"); break }
+        last = word(last).pointee
+        links += 1
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func residentPages() -> UInt {
+    let me = UInt32(truncatingIfNeeded: swiftos_getpid())
+    let n = swiftos_top_refresh()
+    var i: Int32 = 0
+    while i < n {
+        if swiftos_top_pid(i) == me { return swiftos_top_res_bytes(i) / pageBytes }
+        i += 1
+    }
+    return 0
+}
+
+private func arena() -> Bool {
+    let file = mapMotd()
+    if file == 0 { say("vmraceprobe: cannot map /etc/motd\n"); return false }
+    motd = word(file).pointee
+    _ = swiftos_munmap(file, 8)
+    _ = residentPages() // the first call allocates its table
+    let before = residentPages()
+    for t in 0..<workers where !startThread(arenaWorker, UInt(t)) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    waitDone(workers)
+    let expected = before + UInt(workers) * (arenaRounds + stackBytes / pageBytes)
+    let after = residentPages()
+    if bad == 0 && after != expected {
+        say("vmraceprobe: resident pages "); printUInt(after)
+        say(", expected "); printUInt(expected); say("\n")
+        return false
+    }
+    return bad == 0
+}
+
+// ---- cow ---------------------------------------------------------------------
+
+private let cowPages = 32
+private let cowRounds = 10
+private let pattern: UInt = 0x5157_4F53
+private var perPageMeet = true
+
+@_cdecl("vmraceprobe_cow_worker")
+func cowWorker(_ me: UInt) {
+    var last: UInt32 = 0
+    while true {
+        while swiftos_atomic_load(&round) == last { _ = swiftos_futex(&round, SWIFTOS_FUTEX_WAIT, last) }
+        last &+= 1
+        if swiftos_atomic_load(&stop) != 0 { swiftos_thread_exit() }
+        for p in 0..<cowPages {
+            if perPageMeet { meet((p + 1) * workers) }
+            word(area + UInt(p) * pageBytes + (me + 1) * 8).pointee = UInt(last) << 8 | me
+        }
+        finishThread()
+    }
+}
+
+private func nextRound() {
+    swiftos_atomic_store(&arrived, 0)
+    swiftos_atomic_store(&done, 0)
+    _ = swiftos_atomic_add(&round, 1)
+    _ = swiftos_futex(&round, SWIFTOS_FUTEX_WAKE, UInt32(workers))
+}
+
+private func freePages() -> UInt {
+    _ = swiftos_sysinfo_refresh()
+    return swiftos_sys_mem_free() / pageBytes
+}
+
+private func cow() -> Bool {
+    _ = swiftos_sysinfo_refresh()
+    perPageMeet = swiftos_sys_cpu_count() > 1 // on one CPU each meeting costs a few ticks
+    area = swiftos_mmap(UInt(cowPages) * pageBytes, PROT_R | PROT_W)
+    if area == 0 { say("vmraceprobe: no memory\n"); return false }
+    for t in 0..<workers where !startThread(cowWorker, UInt(t)) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    var ok = true
+    var freeAfterFirst: UInt = 0
+    for r in 1...cowRounds {
+        for p in 0..<cowPages {
+            for w in 0...workers { word(area + UInt(p) * pageBytes + UInt(w) * 8).pointee = pattern }
+        }
+        var fds: (Int32, Int32) = (-1, -1)
+        if !openPipe(&fds) { return false }
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 {
+            // Keeps the pages shared until the parent's threads have written.
+            var byte: UInt8 = 0
+            if swiftos_read(fds.0, &byte, 1) != 1 { return false }
+            for p in 0..<cowPages {
+                for w in 0...workers where word(area + UInt(p) * pageBytes + UInt(w) * 8).pointee != pattern {
+                    say("vmraceprobe: the child sees a write of its parent\n")
+                    return false
+                }
+            }
+            return true
+        }
+        nextRound()
+        waitDone(workers)
+        for p in 0..<cowPages {
+            let page = area + UInt(p) * pageBytes
+            var intact = word(page).pointee == pattern
+            for w in 0..<workers where word(page + UInt(w + 1) * 8).pointee != UInt(r) << 8 | UInt(w) { intact = false }
+            if !intact { say("vmraceprobe: a write was lost\n"); ok = false; break }
+        }
+        var byte: UInt8 = 1
+        if swiftos_write(fds.1, &byte, 1) != 1 { ok = false }
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) < 0 || status != 0 { ok = false }
+        _ = swiftos_close(fds.0)
+        _ = swiftos_close(fds.1)
+        if r == 1 { freeAfterFirst = freePages() }
+    }
+    // Other processes may take or return a few pages meanwhile.
+    let freeAtEnd = freePages()
+    if freeAtEnd + 8 < freeAfterFirst || freeAtEnd > freeAfterFirst + 8 {
+        say("vmraceprobe: free pages went from "); printUInt(freeAfterFirst)
+        say(" to "); printUInt(freeAtEnd); say("\n")
+        ok = false
+    }
+    swiftos_atomic_store(&stop, 1)
+    nextRound()
+    return ok
+}
+
+// ---- fork --------------------------------------------------------------------
+
+private func forkCell(_ t: UInt) -> Word {
+    UnsafeMutableRawPointer(bitPattern: area + t * pageBytes)!.assumingMemoryBound(to: UInt32.self)
+}
+
+@_cdecl("vmraceprobe_fork_worker")
+func forkWorker(_ me: UInt) {
+    let p = forkCell(me)
+    _ = swiftos_atomic_add(&arrived, 1)
+    var v: UInt32 = 0
+    while swiftos_atomic_load(&stop) == 0 {
+        v &+= 1
+        swiftos_atomic_store(p, v)
+        if swiftos_atomic_load(p) != v { swiftos_atomic_store(&bad, 1) }
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func forkSnapshot() -> Bool {
+    area = swiftos_mmap(UInt(workers) * pageBytes, PROT_R | PROT_W)
+    if area == 0 { say("vmraceprobe: no memory\n"); return false }
+    for t in 0..<workers where !startThread(forkWorker, UInt(t)) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    while swiftos_atomic_load(&arrived) < UInt32(workers) { swiftos_nanosleep(0, 1_000_000) }
+    var ok = true
+    for _ in 0..<20 {
+        var fds: (Int32, Int32) = (-1, -1)
+        if !openPipe(&fds) { return false }
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        // The threads only count up, so the child may see no number that is higher than
+        // what the parent sees once fork has returned.
+        var limit: (UInt32, UInt32, UInt32, UInt32) = (0, 0, 0, 0)
+        let sound = withUnsafeMutableBytes(of: &limit) { raw -> Bool in
+            let cells = raw.baseAddress!.assumingMemoryBound(to: UInt32.self)
+            if pid != 0 {
+                for t in 0..<workers { cells[t] = swiftos_atomic_load(forkCell(UInt(t))) }
+                return swiftos_write(fds.1, cells, UInt(raw.count)) == raw.count
+            }
+            if swiftos_read(fds.0, cells, UInt(raw.count)) != raw.count { return false }
+            for t in 0..<workers where swiftos_atomic_load(forkCell(UInt(t))) > cells[t] {
+                say("vmraceprobe: the child sees a write made after the fork\n")
+                return false
+            }
+            return true
+        }
+        if pid == 0 { return sound }
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) < 0 || status != 0 || !sound { ok = false }
+        _ = swiftos_close(fds.0)
+        _ = swiftos_close(fds.1)
+    }
+    swiftos_atomic_store(&stop, 1)
+    waitDone(workers)
+    if bad != 0 { say("vmraceprobe: a write was lost\n"); ok = false }
+    return ok
+}
+
+@_cdecl("main")
+func main(_ argc: Int32,
+          _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+          _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
+    _ = envp
+    let parent = swiftos_getpid()
+    var ok = false
+    var name: StaticString = "?"
+    switch argc == 2 ? argv?[1]?[0] ?? 0 : 0 {
+    case 0x61: name = "ARENA"; ok = arena()
+    case 0x63: name = "COW"; ok = cow()
+    case 0x66: name = "FORK"; ok = forkSnapshot()
+    default:
+        if argc == 2, let mode = argv?[1], mode[0] == 0x73 { // "shootdown" or "stale"
+            if mode[1] == 0x68 { name = "SHOOTDOWN"; ok = shootdown() } else { name = "STALE"; ok = stale() }
+        } else {
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork\n")
+            return 2
+        }
+    }
+    if swiftos_getpid() == parent { // the forked children end here too
+        say("vmraceprobe: "); say(name); say(ok ? "-OK\n" : "-FAIL\n")
+    }
+    return ok ? 0 : 1
+}

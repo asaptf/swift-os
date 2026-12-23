@@ -5134,14 +5134,13 @@ func processSbrk(_ incr: Int) -> UInt {
                 let pa = pmmAllocZeroedPage()
                 if pa != 0 {
                     ok = addressSpaceMapForActiveCpuMask(pTtbr0[me], va, pa, Int32(VM_PERM_USER_DATA), activeMask) == 0
-                    // A failed flush reports an error with the page already linked.
-                    if !ok && address_space_translate(pTtbr0[me], va) == 0 { pmmFreePage(pa) }
+                    if !ok { pmmFreePage(pa) }
                 }
             }
             if !ok {
-                if firstNew <= va {
+                if firstNew < va {
                     _ = addressSpaceMunmapForActiveCpuMask(pTtbr0[me], firstNew,
-                                                           (va - firstNew) / PageAllocator.pageSize + 1,
+                                                           (va - firstNew) / PageAllocator.pageSize,
                                                            activeMask)
                 }
                 return fail
