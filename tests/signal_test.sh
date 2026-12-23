@@ -10,7 +10,10 @@ SEND_SEND_DELAY="${SIGNAL_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="$ROOT/build/kernel.elf"
+SMP_CPUS="${SMP_CPUS:-1}"
 DTB="$ROOT/build/virt.dtb"
+(( SMP_CPUS > 1 )) && DTB="$ROOT/build/virt-smp$SMP_CPUS.dtb"
+DTB="${SMP_DTB:-$DTB}"
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
@@ -52,7 +55,7 @@ drive_fail() {
 }
 
 
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+"$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPUS" -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" \
   -global virtio-mmio.force-legacy=false \
   "${dtb_args[@]}" \
@@ -63,6 +66,9 @@ QP=$!
 exec 3<>"$INFIFO"
 
 await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
+if (( SMP_CPUS > 1 )); then
+  grep -qF "S1 OK: secondary CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
+fi
 send_line 'tty-line'
 await "M7 tty: running; press Ctrl-C" 40 || drive_fail "timed out waiting for tty Ctrl-C prompt"
 printf '\003' >&3

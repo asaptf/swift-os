@@ -12,7 +12,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
 KERNEL="$ROOT/build/kernel.elf"
+SMP_CPUS="${SMP_CPUS:-1}"
 DTB="$ROOT/build/virt.dtb"
+(( SMP_CPUS > 1 )) && DTB="$ROOT/build/virt-smp$SMP_CPUS.dtb"
+DTB="${SMP_DTB:-$DTB}"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
 if [[ ! -f "$KERNEL" ]]; then
@@ -82,13 +85,16 @@ drive_fail() {
 # (ESC[D) and backspace to delete the stray 'X', committing "ping" → (loop) →
 # Ctrl-C. Asserting read(0) returns "ping" exercises the cooked line editor's
 # movable cursor and mid-line delete, not just plain appending.
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+"$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPUS" -m 256M -nographic -no-reboot \
     -pidfile "$PIDFILE" "${dtb_args[@]}" "${blk_args[@]}" -kernel "$KERNEL" \
     <"$INFIFO" >"$LOG" 2>&1 &
 QEMU_PID=$!
 exec 3<>"$INFIFO"
 
 await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
+if (( SMP_CPUS > 1 )); then
+    grep -qF "S1 OK: secondary CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
+fi
 printf 'pinXg\033[D\177\n' >&3
 await "you typed: ping" 30 || drive_fail "typed line was not echoed back by read(0)"
 await "M7 tty: running; press Ctrl-C" 30 || drive_fail "timed out waiting for Ctrl-C prompt"
