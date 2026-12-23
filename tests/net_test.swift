@@ -722,6 +722,32 @@ struct NetTest {
             x.tick(now: 700)
             check(x.state == .closed, "then the attempt is given up")
         }
+        do {
+            // The final ACK of the handshake is lost: the peer repeats its
+            // SYN-ACK, and must get that ACK even if we have nothing to send.
+            var x = TCPConnection()
+            x.activeOpen(localPort: 50008, remoteIP: gwIP, remotePort: 80, now: 0)
+            let una = x.outSegment(0).seq &+ 1
+            x.clearOut()
+            _ = feed(&x, tcpFlagSYN | tcpFlagACK, 14000, una)
+            x.clearOut()
+            var e = feed(&x, tcpFlagSYN | tcpFlagACK, 14000, una, now: 100)
+            check(x.outCount == 1 && x.outSegment(0).flags == tcpFlagACK && x.outSegment(0).seq == una
+                      && x.outSegment(0).ack == 14001, "a repeated SYN-ACK is acknowledged again")
+            check(!e.established && x.state == .established, "a repeated SYN-ACK changes nothing else")
+            x.clearOut()
+            e = feed(&x, tcpFlagPSH | tcpFlagACK, 14001, una, [1, 2, 3], now: 110)
+            check(e.dataAvailable && x.availableBytes() == 3, "data still arrives in order afterwards")
+
+            // The same once our side has closed.
+            x.clearOut()
+            x.appClose(now: 120)
+            x.clearOut()
+            _ = feed(&x, tcpFlagSYN | tcpFlagACK, 14000, una, now: 130)
+            check(x.state == .finWait1 && x.outCount == 1 && x.outSegment(0).flags == tcpFlagACK
+                      && x.outSegment(0).seq == una &+ 1 && x.outSegment(0).ack == 14004,
+                  "a repeated SYN-ACK is acknowledged in FIN_WAIT_1 too")
+        }
 
         // --- 19f. ephemeral-port allocator: rotates + skips in-use --------
         do {

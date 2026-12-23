@@ -478,6 +478,16 @@ struct TCPConnection {
             ev.established = true
         }
 
+        // A SYN on a connection that is already synchronized: the peer never got
+        // the last ACK of the handshake and repeats its SYN-ACK. It stays stuck
+        // until we answer, which our own data would do, but a client waiting for
+        // the server to speak first has none. A peer that restarted and opens anew
+        // on the same ports learns from the same ACK that it has to reset us first.
+        if isSYN {
+            emit(flags: tcpFlagACK, seq: sndNxt)
+            return ev
+        }
+
         // States with an established sequence space.
         let wasDelivered = fullyDelivered()
         let wasUna = sndUna
