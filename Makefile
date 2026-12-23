@@ -353,6 +353,7 @@ UEFI_QEMU_FLAGS := -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic -no-reboo
 # ---- Objects ---------------------------------------------------------------
 BOOT_OBJ   := $(BUILD)/boot.o
 EXC_OBJ    := $(BUILD)/exceptions.o
+USER_COPY_OBJ := $(BUILD)/user_copy.o
 SWITCH_OBJ := $(BUILD)/switch.o
 HEAP_OBJ   := $(BUILD)/heap.o
 STRING_OBJ := $(BUILD)/string.o
@@ -902,6 +903,9 @@ $(TRUST_ROOT_OBJ): kernel/security/trust_root.S $(BUILD)/image_trust_root.bin Ma
 
 # Compile all kernel Swift into a single object (whole-module).
 $(EXC_OBJ): $(ARCH_DIR)/exceptions.S Makefile | $(BUILD)/.dir
+	$(CLANG) $(ASM_FLAGS) $< -o $@
+
+$(USER_COPY_OBJ): $(ARCH_DIR)/user_copy.S Makefile | $(BUILD)/.dir
 	$(CLANG) $(ASM_FLAGS) $< -o $@
 
 $(SWITCH_OBJ): $(ARCH_DIR)/switch.S Makefile | $(BUILD)/.dir
@@ -1998,7 +2002,7 @@ $(KERNEL_OBJ): $(SWIFT_SRCS) $(BRIDGE) Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(SWIFT_FLAGS) -c $(SWIFT_SRCS) -o $@
 
 # Link the freestanding image.
-KERNEL_OBJS := $(BOOT_OBJ) $(EXC_OBJ) $(SWITCH_OBJ) $(USER_ENTRY_OBJ) $(HEAP_OBJ) $(STRING_OBJ) \
+KERNEL_OBJS := $(BOOT_OBJ) $(EXC_OBJ) $(USER_COPY_OBJ) $(SWITCH_OBJ) $(USER_ENTRY_OBJ) $(HEAP_OBJ) $(STRING_OBJ) \
 	$(VM_OBJ) $(EL0_OBJ) $(SMP_SECONDARY_OBJ) $(TRUST_ROOT_OBJ) $(KERNEL_OBJ)
 
 $(KERNEL_ELF): $(KERNEL_OBJS) $(LINKER)
@@ -2618,7 +2622,7 @@ elf-loader-test: | $(BUILD)/.dir
 	$(BUILD)/elf_loader_test
 
 user-access-test: | $(BUILD)/.dir
-	$(HOST_SWIFTC) tests/user_access_test.swift kernel/user/user_access.swift -o $(BUILD)/user_access_test
+	$(HOST_SWIFTC) tests/user_access_test.swift kernel/user/user_access.swift kernel/errno.swift -o $(BUILD)/user_access_test
 	$(BUILD)/user_access_test
 
 # QW7: host unit test for the VirtioTransportOps abstraction. Compiles only the
@@ -2717,7 +2721,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(MAKE) swiftcube-test
 	$(HOST_SWIFTC) tests/elf_loader_test.swift kernel/user/elf.swift -o $(BUILD)/elf_loader_test
 	$(BUILD)/elf_loader_test
-	$(HOST_SWIFTC) tests/user_access_test.swift kernel/user/user_access.swift -o $(BUILD)/user_access_test
+	$(HOST_SWIFTC) tests/user_access_test.swift kernel/user/user_access.swift kernel/errno.swift -o $(BUILD)/user_access_test
 	$(BUILD)/user_access_test
 	$(HOST_SWIFTC) tests/errno_test.swift kernel/errno.swift -o $(BUILD)/errno_test
 	$(BUILD)/errno_test

@@ -98,6 +98,11 @@ uintptr_t thread_trampoline_addr(void);
 void thread_exit(void); // provided by kernel/sched/scheduler.swift
 uintptr_t fork_child_return_addr(void); // exceptions.S — first run of a forked child
 
+// Copies that stop at a user page they cannot access (user_copy.S). They return the
+// number of bytes left. Only kernel/user/user_access.swift should call them.
+uintptr_t user_copy_in(void *dst, uintptr_t user_src, uintptr_t count);
+uintptr_t user_copy_out(uintptr_t user_dst, const void *src, uintptr_t count);
+
 // EL0 entry trampoline (user_entry.S). The ELF64 loader and the initial-stack
 // builder are now Swift (kernel/user/elf.swift, ustack.swift), called only from
 // Swift, so they need no bridging declaration here.

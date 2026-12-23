@@ -139,7 +139,7 @@ el1_vector_table:
     ventry exception_entry
 
     // Current EL, SPx.
-    ventry exception_entry
+    ventry el1_sync_entry
     ventry irq_entry
     ventry exception_entry
     ventry exception_entry
@@ -156,7 +156,41 @@ el1_vector_table:
     ventry exception_entry
     ventry exception_entry
 
-// Current-EL faults are kernel bugs: report and halt (handler reads sysregs).
+// Synchronous exception in the kernel. One kind is expected: user memory that went
+// away while user_copy.S worked on it. Such a copy ends early and reports how much is
+// left. Everything else is a kernel bug, also a fault of the same copy on its kernel
+// side. x16 and x17 are free to use, because the copy routines leave them alone and
+// nothing else is resumed. ELR and SPSR may be lost: a syscall keeps those of EL0 in
+// its trap frame.
+el1_sync_entry:
+    mrs     x16, elr_el1
+    adrp    x17, user_copy_start
+    add     x17, x17, :lo12:user_copy_start
+    cmp     x16, x17
+    b.lo    exception_entry
+    adrp    x17, user_copy_end
+    add     x17, x17, :lo12:user_copy_end
+    cmp     x16, x17
+    b.hs    exception_entry
+    mrs     x16, esr_el1
+    ubfx    x17, x16, #26, #6
+    cmp     x17, #0x25              // data abort taken from the same EL
+    b.ne    exception_entry
+    and     x16, x16, #0x3f
+    sub     x16, x16, #4
+    cmp     x16, #12                // 4...15: translation, access flag, permission
+    b.hs    exception_entry
+    mrs     x16, far_el1            // user window: 2 GiB ..< 16 GiB (user_access.swift)
+    lsr     x16, x16, #31
+    sub     x16, x16, #1
+    cmp     x16, #7
+    b.hs    exception_entry
+    adrp    x16, user_copy_fault
+    add     x16, x16, :lo12:user_copy_fault
+    msr     elr_el1, x16
+    eret
+
+// Other current-EL exceptions are kernel bugs: report and halt (handler reads sysregs).
 .global exception_entry
 exception_entry:
     bl      exception_handler

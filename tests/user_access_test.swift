@@ -10,10 +10,11 @@
 // (and the few accept cases) so a regression that widens the window or drops an
 // overflow check is caught on the host in milliseconds.
 //
-// NOTE: the helpers return a pointer at the user VA but never dereference it; this
-// test only inspects nil-ness, so no fake VA is ever read.
+// The helpers that return a pointer at the user VA never dereference it; the test only
+// inspects nil-ness there. UserBuffer copies through fakes of the routines in
+// user_copy.S, which stop at a page that is not accessible, as the real ones do.
 //
-//   compiled as:  swiftc tests/user_access_test.swift kernel/user/user_access.swift
+//   compiled as:  swiftc tests/user_access_test.swift kernel/user/user_access.swift kernel/errno.swift
 
 import Foundation
 
@@ -27,14 +28,38 @@ var uaTtbr: UInt = 0x1000
 
 func processCurrentAddressSpace() -> UInt { uaTtbr }
 func processCurrentAddressSpaceActiveCpuMask() -> UInt64 { 1 }
-func processWithCurrentAddressSpaceLocked<T>(_ body: () -> T) -> T { body() }
+func processWithCurrentAddressSpaceLocked<T>(_ body: () -> T) -> T {
+    uaLockCount += 1
+    return body()
+}
 func address_space_translate(_ ttbr0: UInt, _ va: UInt) -> UInt {
     let pb = va & ~(PageAllocator.pageSize - 1)
     return uaMapped.contains(pb) ? (pb | 0x1) : 0     // any nonzero "PA"
 }
 func addressSpacePrepareWriteForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ mask: UInt64) -> Bool {
     let pb = va & ~(PageAllocator.pageSize - 1)
+    if uaWritable.contains(pb) { uaCow.remove(pb) }
     return uaWritable.contains(pb)
+}
+
+var uaLockCount = 0               // times the address-space lock was taken
+var uaCow: Set<UInt> = []         // writable pages that need prepare-write first
+var uaMemory: [UInt: UInt8] = [:] // user memory by VA
+
+func user_copy_in(_ dst: UnsafeMutableRawPointer!, _ src: UInt, _ count: UInt) -> UInt {
+    for i in 0..<count {
+        if !uaMapped.contains((src + i) & ~(PageAllocator.pageSize - 1)) { return count - i }
+        dst.storeBytes(of: uaMemory[src + i] ?? 0, toByteOffset: Int(i), as: UInt8.self)
+    }
+    return 0
+}
+func user_copy_out(_ dst: UInt, _ src: UnsafeRawPointer!, _ count: UInt) -> UInt {
+    for i in 0..<count {
+        let page = (dst + i) & ~(PageAllocator.pageSize - 1)
+        if !uaWritable.contains(page) || uaCow.contains(page) { return count - i }
+        uaMemory[dst + i] = src.load(fromByteOffset: Int(i), as: UInt8.self)
+    }
+    return 0
 }
 
 // ---- harness ----------------------------------------------------------------
@@ -48,6 +73,56 @@ func check(_ cond: Bool, _ what: String) {
 let MINVA: UInt = 0x8000_0000
 let MAXVA: UInt = 0x4_0000_0000
 let PAGE: UInt = 4096
+
+func bytesAt(_ va: UInt, _ count: Int) -> [UInt8] { (0..<UInt(count)).map { uaMemory[va + $0] ?? 0 } }
+
+func testUserBuffer() {
+    let pages = [MINVA, MINVA + PAGE, MINVA + 2 * PAGE]
+    let start = MINVA + PAGE - 100
+    let data = (0..<300).map { UInt8(truncatingIfNeeded: $0) }
+    var into = [UInt8](repeating: 0, count: 300)
+    uaMapped = Set(pages); uaWritable = Set(pages); uaCow = []; uaMemory = [:]
+
+    check(UserBuffer(readable: 0x4008_0000, 16) == nil, "UserBuffer rejects a kernel address")
+    check(UserBuffer(writable: MINVA + 3 * PAGE - 8, 16) == nil, "UserBuffer rejects a range that leaves the mapping")
+    guard let user = UserBuffer(writable: start, 300) else { return check(false, "UserBuffer accepts a mapped range") }
+
+    uaLockCount = 0
+    check(user.copyOut(0, from: data, 300) == 300 && bytesAt(start, 300) == data, "copyOut across a page boundary")
+    check(user.copyIn(0, to: &into, 300) == 300 && into == data, "copyIn across a page boundary")
+    check(user.copyOut(300, from: data, 0) == 0, "an empty copy at the end is fine")
+    check(uaLockCount == 0, "no lock is taken when nothing faults")
+
+    // fork in another thread: both pages are copy-on-write again.
+    uaMemory = [:]; uaCow = Set(pages); uaLockCount = 0
+    check(user.copyOut(0, from: data, 300) == 300 && bytesAt(start, 300) == data, "copyOut resumes after copy-on-write")
+    check(uaLockCount == 2, "one lock for each page that faulted")
+
+    // munmap or mprotect in another thread: the second page is gone.
+    uaMemory = [:]; uaMapped = [MINVA]; uaWritable = [MINVA]
+    check(user.copyOut(0, from: data, 300) == 100, "copyOut stops at the page that is gone")
+    check(user.copyOut(100, from: data, 200) == 0, "copyOut reports 0 if nothing can be copied")
+    check(user.copyIn(0, to: &into, 300) == 100, "copyIn stops at the page that is gone")
+    check(user.forEachPiece { _, n in n } == 100, "forEachPiece returns what it passed on")
+    check(user.forEachPiece(from: 100) { _, n in n } == Errno.fault.code, "forEachPiece returns EFAULT for nothing")
+
+    // Ring buffers that wrap around.
+    uaMapped = Set(pages); uaWritable = Set(pages); uaMemory = [:]
+    var ring = [UInt8](0..<10)
+    check(user.copyOut(5, fromRing: &ring, capacity: 10, head: 7, 6) == 6
+          && bytesAt(start + 5, 6) == [7, 8, 9, 0, 1, 2], "copyOut from a ring that wraps")
+    check(user.copyIn(5, toRing: &ring, capacity: 10, tail: 8, 3) == 3
+          && ring == [9, 1, 2, 3, 4, 5, 6, 7, 7, 8], "copyIn to a ring that wraps")
+    _ = user.copyOut(0, from: data, 300)
+    var seen: [UInt8] = []
+    let used = user.forEachPiece { bytes, n in
+        let take = min(n, 270 - seen.count)
+        seen += UnsafeBufferPointer(start: bytes, count: take)
+        return take
+    }
+    check(used == 270 && seen == Array(data[..<270]), "forEachPiece ends when a piece is not used up")
+    uaMapped = []; uaWritable = []
+}
 
 @main
 struct UserAccessTest {
@@ -92,6 +167,8 @@ struct UserAccessTest {
         uaWritable = [MINVA]
         check(userWritableBuffer(MINVA, 16) != nil, "writable page accepted for write")
         check(userWritableBuffer(0x4008_0000, 16) == nil, "kernel-range VA rejected for write")
+
+        testUserBuffer()
 
         // ---- userCString rejects (return before any dereference) ------------
         check(userCString(0) == nil, "NULL C-string rejected")

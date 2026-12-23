@@ -1158,6 +1158,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
 
     runVirtualMemoryProbe()
     runAddressSpaceProbe()
+    bootCheck(userCopyFaultSelfTest(), orPanic: "user copy fault self-test failed")
 
 #if BOARD_VIRTUALBOX
     // M10.5: this proves swift-os runs on VirtualBox ARM — the UEFI loader staged
