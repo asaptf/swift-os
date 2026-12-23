@@ -151,23 +151,22 @@ private func runSchedulerDemo() {
 }
 
 /// Common helper: load a demo program from the packed base image. Returns
-/// (0, 0) and logs if it is missing (so a demo degrades to a skip, not a fault).
-private func demoImage(_ path: StaticString) -> (UInt, UInt) {
-    let (img, sz) = loadProgramImage(path)
-    if img == 0 {
+/// nil and logs if it is missing (so a demo degrades to a skip, not a fault).
+private func demoImage(_ path: StaticString) -> ProgramImage? {
+    guard let img = loadProgramImage(path) else {
         uartPuts("demo: missing on disk ")
         uartPuts(path)
         uartPuts("\n")
+        return nil
     }
-    return (img, sz)
+    return img
 }
 
 private func runProcessDemo() {
     uartPuts("swift-os M6: load + run static ELF at EL0\n")
-    let (img, sz) = demoImage("/bin/hello")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/hello") else { return }
     let (p, n, argc) = packArgs(["hello"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M6 OK: ELF process exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -175,10 +174,9 @@ private func runProcessDemo() {
 
 private func runArgvDemo() {
     uartPuts("swift-os M8a: argv/argc to EL0\n")
-    let (img, sz) = demoImage("/bin/argvdemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/argvdemo") else { return }
     let (p, n, argc) = packArgs(["argvdemo", "alpha", "beta"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8a OK: argv delivered, argc=")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -186,10 +184,9 @@ private func runArgvDemo() {
 
 private func runSpawnDemo() {
     uartPuts("swift-os M8a: spawn a child from EL0\n")
-    let (img, sz) = demoImage("/bin/spawndemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/spawndemo") else { return }
     let (p, n, argc) = packArgs(["spawndemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8a OK: spawn parent exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -201,22 +198,21 @@ private func runSpawnDemo() {
 
 private func runBrkDemo() {
     uartPuts("swift-os M8c: user heap via sbrk\n")
-    let (img, sz) = demoImage("/bin/brkdemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/brkdemo") else { return }
     let (p, n, argc) = packArgs(["brkdemo"])
-    _ = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    _ = processRunElf(img, packed: p, packedLen: n, argc: argc)
     swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
+    guard let again = demoImage("/bin/brkdemo") else { return }
     let (p2, n2, argc2) = packArgs(["brkdemo", "refused"])
-    _ = processRunElf(img, sz, packed: p2, packedLen: n2, argc: argc2)
+    _ = processRunElf(again, packed: p2, packedLen: n2, argc: argc2)
     swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p2))
 }
 
 private func runNewlibDemo() {
     uartPuts("swift-os M8c: newlib libc (printf/malloc/fopen)\n")
-    let (img, sz) = demoImage("/bin/newlibtest")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/newlibtest") else { return }
     let (p, n, argc) = packArgs(["newlibtest"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8c OK: newlib program exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -224,24 +220,22 @@ private func runNewlibDemo() {
 
 private func runConcurrentDemo() -> Bool {
     uartPuts("swift-os M8d: preemptive EL0 multitasking\n")
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (pa, na, ca) = packArgs(["coproc", "A"])
     let (pb, nb, cb) = packArgs(["coproc", "B"])
-    processRunPair(img, sz, pa, na, ca,
-                   img, sz, pb, nb, cb)
+    processRunPair(img, pa, na, ca,
+                   img, pb, nb, cb)
     uartPuts("M8d OK: two EL0 processes ran concurrently\n")
     return true
 }
 
 private func runS5bPlacementDemo() -> Bool {
     uartPuts("swift-os S5b: EL0 scheduler placement batch\n")
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (pa, na, ca) = packArgs(["coproc", "S5b-A"])
     let (pb, nb, cb) = packArgs(["coproc", "S5b-B"])
     let (pc, nc, cc) = packArgs(["coproc", "S5b-C"])
-    processRunS5bPlacementBatch(img, sz, pa, na, ca,
+    processRunS5bPlacementBatch(img, pa, na, ca,
                                 pb, nb, cb,
                                 pc, nc, cc)
     uartPuts("S5b OK: three EL0 processes ran with scheduler placement\n")
@@ -250,12 +244,11 @@ private func runS5bPlacementDemo() -> Bool {
 
 private func runS5cPlacementStressDemo() -> Bool {
     uartPuts("swift-os S5c: repeated EL0 scheduler placement stress\n")
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (primaryPacked, primaryPackedLen, primaryArgc) = packArgs(["coproc", "S5c-P"])
     let (secondaryPacked, secondaryPackedLen, secondaryArgc) = packArgs(["coproc", "S5c-S"])
     let (tailPacked, tailPackedLen, tailArgc) = packArgs(["coproc", "S5c-T"])
-    processRunS5cPlacementStress(img, sz,
+    processRunS5cPlacementStress(img,
                                  primaryPacked, primaryPackedLen, primaryArgc,
                                  secondaryPacked, secondaryPackedLen, secondaryArgc,
                                  tailPacked, tailPackedLen, tailArgc)
@@ -265,20 +258,18 @@ private func runS5cPlacementStressDemo() -> Bool {
 
 private func runS5dFanoutDemo() -> Bool {
     uartPuts("swift-os S5d: EL0 fanout across scheduler CPUs\n")
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (packed, packedLen, argc) = packArgs(["coproc", "S5d"])
-    processRunS5dFanout(img, sz, packed, packedLen, argc)
+    processRunS5dFanout(img, packed, packedLen, argc)
     uartPuts("S5d OK: EL0 fanout ran across scheduler CPUs\n")
     return true
 }
 
 private func runS5eThreadFanoutDemo() -> Bool {
     uartPuts("swift-os S5e: shared-address-space thread fanout\n")
-    let (img, sz) = demoImage("/bin/threadsdemo")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/threadsdemo") else { return false }
     let (packed, packedLen, argc) = packArgs(["threadsdemo"])
-    let code = processRunS5eThreadFanout(img, sz, packed, packedLen, argc)
+    let code = processRunS5eThreadFanout(img, packed, packedLen, argc)
     if code != 0 {
         kpanic("S5e thread fanout exited nonzero")
     }
@@ -288,10 +279,9 @@ private func runS5eThreadFanoutDemo() -> Bool {
 
 private func runS5fRunAnyPlacementDemo() -> Bool {
     uartPuts("swift-os S5f: run-any EL0 placement policy\n")
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (packed, packedLen, argc) = packArgs(["coproc", "S5f"])
-    processRunS5fRunAnyPlacement(img, sz, packed, packedLen, argc)
+    processRunS5fRunAnyPlacement(img, packed, packedLen, argc)
     uartPuts("S5f OK: run-any placement policy completed\n")
     return true
 }
@@ -304,10 +294,9 @@ private func runS5gDefaultMultiCpuEl0() -> Bool {
     uartPuts("swift-os S5g: enable default multi-CPU EL0 placement\n")
     let n = processEnableDefaultMultiCpuEl0()
     klog(.info, "smp", "S5g OK: default multi-CPU EL0 placement enabled", UInt64(n))
-    let (img, sz) = demoImage("/bin/coproc")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/coproc") else { return false }
     let (packed, packedLen, argc) = packArgs(["coproc", "S5g"])
-    processRunS5gDefaultPlacementCheck(img, sz, packed, packedLen, argc)
+    processRunS5gDefaultPlacementCheck(img, packed, packedLen, argc)
     uartPuts("S5g OK: default multi-CPU EL0 placement check completed\n")
     return true
 }
@@ -320,11 +309,10 @@ private func runS5gDefaultMultiCpuEl0() -> Bool {
 // its pre-churn baseline once every reaped copy has freed its address space).
 private func runSmpRaceStressDemo() -> Bool {
     uartPuts("swift-os SMPRACE: concurrent EL0 resource churn\n")
-    let (img, sz) = demoImage("/bin/smprace")
-    if img == 0 { return false }
+    guard let img = demoImage("/bin/smprace") else { return false }
     let beforeFrames = pmmFreeCount()
     let (packed, packedLen, argc) = packArgs(["smprace", "R"])
-    processRunS5fRunAnyPlacement(img, sz, packed, packedLen, argc)
+    processRunS5fRunAnyPlacement(img, packed, packedLen, argc)
     let afterFrames = pmmFreeCount()
     if afterFrames != beforeFrames {
         kpanic("SMPRACE leaked frames during concurrent churn")
@@ -347,10 +335,9 @@ private func runSmpRaceStressDemo() -> Bool {
 
 private func runForkDemo() {
     uartPuts("swift-os M8d: fork + waitpid\n")
-    let (img, sz) = demoImage("/bin/forkdemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/forkdemo") else { return }
     let (p, n, argc) = packArgs(["forkdemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8d OK: fork demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -364,10 +351,9 @@ private func runForkDemo() {
 
 private func runExecDemo() {
     uartPuts("swift-os M8d: execve image replacement\n")
-    let (img, sz) = demoImage("/bin/execdemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/execdemo") else { return }
     let (p, n, argc) = packArgs(["execdemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8d exec OK: exec demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -375,10 +361,9 @@ private func runExecDemo() {
 
 private func runFdOpsDemo() {
     uartPuts("swift-os M8e: fd sharing, pipes, poll, tmpfs mutations\n")
-    let (img, sz) = demoImage("/bin/fdopsdemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/fdopsdemo") else { return }
     let (p, n, argc) = packArgs(["fdopsdemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M8e OK: fdops demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -393,10 +378,9 @@ private func runFdOpsDemo() {
 // self-test; the supervisor exits with the LA1 OK marker.
 private func runUserlandServiceDemo() {
     uartPuts("swift-os LA1: persistent Swift supervisor + userland service\n")
-    let (img, sz) = demoImage("/bin/svc-supervisor")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/svc-supervisor") else { return }
     let (p, n, argc) = packArgs(["svc-supervisor"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("LA1 supervisor demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -410,10 +394,9 @@ private func runUserlandServiceDemo() {
 // sibling grant. No-ops cleanly on boards without a virtio-input window.
 private func runDeviceMmioMapProbe() {
     uartPuts("swift-os LA2: device MMIO map authority probe\n")
-    let (img, sz) = demoImage("/bin/devicemmapprobe")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/devicemmapprobe") else { return }
     let (p, n, argc) = packArgs(["devicemmapprobe"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("LA2 device mmap probe exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -421,56 +404,48 @@ private func runDeviceMmioMapProbe() {
 
 private func runIdentityDemo() {
     uartPuts("swift-os M12a: principal/session/capability context\n")
-    let (img, sz) = demoImage("/bin/identitydemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/identitydemo") else { return }
     let (p, n, argc) = packArgs(["identitydemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     uartPuts("M12a OK: identity demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
 }
 
 // One round of teardown-exercising work: fork+waitpid (forkdemo), exec-replace
-// (execdemo), and spawn+reap (spawndemo). Each image is loaded immediately
-// before it runs because the ELF staging buffer (exec.swift's elfBuf) is shared
-// and reused. Returns the number of programs that actually ran.
+// (execdemo), and spawn+reap (spawndemo). Returns the number of programs that
+// actually ran.
 private func runReclaimRound() -> Int {
     var ran = 0
-    let (fk, fks) = demoImage("/bin/forkdemo")
-    if fk != 0 {
+    if let fk = demoImage("/bin/forkdemo") {
         let (p, n, c) = packArgs(["forkdemo"])
-        _ = processRunElf(fk, fks, packed: p, packedLen: n, argc: c); ran += 1
+        _ = processRunElf(fk, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
-    let (ex, exs) = demoImage("/bin/execdemo")
-    if ex != 0 {
+    if let ex = demoImage("/bin/execdemo") {
         let (p, n, c) = packArgs(["execdemo"])
-        _ = processRunElf(ex, exs, packed: p, packedLen: n, argc: c); ran += 1
+        _ = processRunElf(ex, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
-    let (sp, sps) = demoImage("/bin/spawndemo")
-    if sp != 0 {
+    if let sp = demoImage("/bin/spawndemo") {
         let (p, n, c) = packArgs(["spawndemo"])
-        _ = processRunElf(sp, sps, packed: p, packedLen: n, argc: c); ran += 1
+        _ = processRunElf(sp, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
-    let (bk, bks) = demoImage("/bin/brkdemo")
-    if bk != 0 {
+    if let bk = demoImage("/bin/brkdemo") {
         let (p, n, c) = packArgs(["brkdemo"])
-        _ = processRunElf(bk, bks, packed: p, packedLen: n, argc: c); ran += 1
+        _ = processRunElf(bk, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
-    let (tf, tfs) = demoImage("/bin/tmpfsdemo")
-    if tf != 0 {
+    if let tf = demoImage("/bin/tmpfsdemo") {
         let (p, n, c) = packArgs(["tmpfsdemo"])
-        if processRunElf(tf, tfs, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: tmpfsdemo failed\n") }
+        if processRunElf(tf, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: tmpfsdemo failed\n") }
         ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
-    let (fd, fds) = demoImage("/bin/fdopsdemo")
-    if fd != 0 {
+    if let fd = demoImage("/bin/fdopsdemo") {
         let (p, n, c) = packArgs(["fdopsdemo"])
-        if processRunElf(fd, fds, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: fdopsdemo failed\n") }
+        if processRunElf(fd, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: fdopsdemo failed\n") }
         ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
@@ -486,8 +461,8 @@ private func runReclaimRound() -> Int {
 /// more directories are created and deleted than the VFS node table holds.
 private func runReclaimDemo() {
     klog(.info, "boot", "swift-os reclaim: process teardown frees frames")
-    // A warm-up round settles any one-time lazy state (e.g. the ELF staging
-    // buffer) so the baseline measures steady-state frame use only.
+    // A warm-up round settles any one-time lazy state (e.g. process slot storage)
+    // so the baseline measures steady-state frame use only.
     if runReclaimRound() == 0 {
         uartPuts("reclaim: demo images missing; skipping\n")
         return
@@ -523,10 +498,9 @@ private func runReclaimDemo() {
         uartPuts("reclaim FAIL: leaked kernel heap across process teardown\n")
     }
 
-    let (tf, tfs) = demoImage("/bin/tmpfsdemo")
-    if tf != 0 {
+    if let tf = demoImage("/bin/tmpfsdemo") {
         let (p, n, c) = packArgs(["tmpfsdemo", "slots"])
-        _ = processRunElf(tf, tfs, packed: p, packedLen: n, argc: c)
+        _ = processRunElf(tf, packed: p, packedLen: n, argc: c)
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
 }
@@ -540,14 +514,13 @@ private func runReclaimDemo() {
 /// hang the round's scheduler wait, which the test driver catches via timeout.
 private func runOrphanReapDemo() {
     klog(.info, "boot", "swift-os orphan-reap: kernel collects orphaned-child zombies")
-    let (img, sz) = demoImage("/bin/orphandemo")
-    if img == 0 {
+    guard let img = demoImage("/bin/orphandemo") else {
         uartPuts("orphan-reap: demo image missing; skipping\n")
         return
     }
     let (p, n, c) = packArgs(["orphandemo"])
     // Warm-up round settles one-time lazy state so the baseline is steady-state.
-    if !processOrphanReapRound(img, sz, packed: p, packedLen: n, argc: c) {
+    if !processOrphanReapRound(img, packed: p, packedLen: n, argc: c) {
         uartPuts("orphan-reap FAIL: could not launch warm-up round\n")
         return
     }
@@ -562,7 +535,7 @@ private func runOrphanReapDemo() {
     // exhaustion.
     var launched = true
     for _ in 0..<20 {
-        if !processOrphanReapRound(img, sz, packed: p, packedLen: n, argc: c) {
+        if !processOrphanReapRound(img, packed: p, packedLen: n, argc: c) {
             launched = false
             break
         }
@@ -595,16 +568,14 @@ private func runOrphanReapDemo() {
 
 private func runPsDemo() {
     klog(.info, "boot", "swift-os userland: Swift ps")
-    let (img, sz) = demoImage("/bin/ps")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["ps"])
-    var code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    let (pf, nf, argcf) = packArgs(["ps", "-ef"])
-    code = processRunElf(img, sz, packed: pf, packedLen: nf, argc: argcf)
-    let (pa, na, argca) = packArgs(["ps", "aux"])
-    code = processRunElf(img, sz, packed: pa, packedLen: na, argc: argca)
-    let (po, no, argco) = packArgs(["ps", "-o", "pid,ppid,stat,comm"])
-    code = processRunElf(img, sz, packed: po, packedLen: no, argc: argco)
+    var code = 0
+    let commandLines: [[StaticString]] = [["ps"], ["ps", "-ef"], ["ps", "aux"],
+                                          ["ps", "-o", "pid,ppid,stat,comm"]]
+    for arguments in commandLines {
+        guard let img = demoImage("/bin/ps") else { return }
+        let (p, n, argc) = packArgs(arguments)
+        code = processRunElf(img, packed: p, packedLen: n, argc: argc)
+    }
     uartPuts("ps OK: Swift ps exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
@@ -843,27 +814,24 @@ private func runVirtioNetProbe() {
 private func runInit() {
     uartPuts("swift-os M12c: starting swos-init\n")
     // Keep the system usable: when a session ends, start a fresh login rather
-    // than leaving the VM idle. The image is (re)loaded each iteration because
-    // the shell exec inside the session overwrites the shared ELF buffer.
+    // than leaving the VM idle.
     //
     // A started session is the healthy boot that clears the consecutive-panic
     // counter. Any earlier, and a machine that cannot start one would reboot forever.
     while true {
-        let (initImage, initSize) = loadProgramImage("/bin/swos-init")
-        if initImage != 0 {
+        if let initImage = loadProgramImage("/bin/swos-init") {
             let (p, n, argc) = packArgs(["swos-init"])
-            let code = processRunElf(initImage, initSize, packed: p, packedLen: n, argc: argc,
+            let code = processRunElf(initImage, packed: p, packedLen: n, argc: argc,
                                      onStart: panicLoopMarkHealthyBoot)
             uartPuts("M12c: session ended, code ")
             uartPutUInt(UInt64(code))
             uartPuts("; restarting init\n")
             continue
         }
-        let (login, loginSize) = loadProgramImage("/bin/console-login")
-        if login != 0 {
+        if let login = loadProgramImage("/bin/console-login") {
             uartPuts("M12c: /bin/swos-init missing; starting console-login\n")
             let (p, n, argc) = packArgs(["console-login"])
-            let code = processRunElf(login, loginSize, packed: p, packedLen: n, argc: argc,
+            let code = processRunElf(login, packed: p, packedLen: n, argc: argc,
                                      onStart: panicLoopMarkHealthyBoot)
             uartPuts("M12c: session ended, code ")
             uartPutUInt(UInt64(code))
@@ -873,23 +841,21 @@ private func runInit() {
         // No init/login program on disk: fall back to a raw shell so the system
         // is still usable (e.g. a minimal base image built without login).
         uartPuts("M12c: init/login missing; starting raw shell\n")
-        let (image, size) = resolveBusyboxImage()
-        if image == 0 {
+        guard let image = resolveBusyboxImage() else {
             uartPuts("init: no shell or login program on the base image; halting\n")
             while true { wfi() }
         }
         let (p, n, argc) = packArgs(["sh"])
-        _ = processRunElf(image, size, packed: p, packedLen: n, argc: argc,
+        _ = processRunElf(image, packed: p, packedLen: n, argc: argc,
                           onStart: panicLoopMarkHealthyBoot)
     }
 }
 
 private func runTtyDemo() {
     uartPuts("swift-os M7: interactive tty + signals\n")
-    let (img, sz) = demoImage("/bin/ttydemo")
-    if img == 0 { return }
+    guard let img = demoImage("/bin/ttydemo") else { return }
     let (p, n, argc) = packArgs(["ttydemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
     if processLastKilledBySignal() {
         uartPuts("M7 OK: foreground interrupted by Ctrl-C (SIGINT), status ")
     } else {

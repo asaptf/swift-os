@@ -368,9 +368,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/tty/tty.swift:escParam`
 - `kernel/tty/tty.swift:escState`
 - `kernel/tty/tty.swift:lflag`
-- `kernel/user/elf.swift:elfLoadPages`
-- `kernel/user/exec.swift:elfBuf`
-- `kernel/user/exec.swift:elfBufPages`
 - `kernel/user/process.swift:currentProcByCpu`
 - `kernel/user/process.swift:fileDemandFaults`
 - `kernel/user/process.swift:idleTicks`
@@ -613,8 +610,8 @@ manifest entries left behind after globals move or disappear.
   whether a process that has ended is an orphan which it has to reap. A process
   is ended only by its own leader. `kill` leaves the signal in `pThreadFatalSignal` and a
   pending SIGKILL under the same lock, and never changes the state of another process.
-- Program loading is not protected: `elfBuf`, `elfBufPages` and the page count of the
-  last load are shared by all CPUs.
+- Program loading shares nothing between CPUs. Each load reads the file into memory of
+  its own (`ProgramImage`), and `elfLoad` returns the entry point and the page count.
 - Page-table changes flush the TLBs with broadcast invalidates. The
   `smpTlbShootdown*` globals now belong to the S3c boot self-test alone, which has one
   requester at a time.

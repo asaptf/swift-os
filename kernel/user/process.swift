@@ -3018,7 +3018,7 @@ private func freeKernelStackPages(_ base: UInt) {
 // how the child's handle table is seeded from the parent (C2): `.all` preserves
 // fork-inherits-everything behavior; `.stdioOnly` keeps legacy spawn tight; and
 // `.explicit` installs only the provided HandleSpec vector.
-private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt,
+private func createProcess(_ image: borrowing ProgramImage, packed: UInt, packedLen: UInt,
                            argc: Int, parent: Int, inherit: HandleInheritance = .all,
                            inheritSpecsVA: UInt = 0, inheritSpecCount: UInt = 0,
                            homeCpu: UInt32 = unassignedCpu) -> Int {
@@ -3029,8 +3029,10 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
 
     let ttbr0 = address_space_create()
     if ttbr0 == 0 { return -1 }
-    let entry = elfLoad(ttbr0, UnsafeRawPointer(bitPattern: image), size)
-    if entry == 0 { address_space_destroy(ttbr0); return -1 }
+    guard let program = elfLoad(ttbr0, UnsafeRawPointer(bitPattern: image.address), image.size) else {
+        address_space_destroy(ttbr0)
+        return -1
+    }
 
     var va = userStackTop - UInt(userStackPages) * PageAllocator.pageSize
     while va < userStackTop {
@@ -3056,7 +3058,7 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
 
     let ctx = processContextPointer(slot)
     ctx.pointee = CPUContext()
-    ctx.pointee.x19 = UInt64(entry)
+    ctx.pointee.x19 = UInt64(program.entry)
     ctx.pointee.x20 = UInt64(userSP)
     ctx.pointee.x21 = UInt64(ttbr0)
     ctx.pointee.lr = UInt64(user_thread_launch_addr())
@@ -3083,11 +3085,9 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     } else {
         processSignalResetDispositions(slot)
     }
-    // elfLoad (above) recorded the image's mapped page count; stack mapping used
-    // the PMM directly, so it is still valid. RES = image + user stack pages.
     pCpuTicks[slot] = 0
     pStartTick[slot] = systemTicks
-    pResPages[slot] = Int(elfLastLoadPages()) + userStackPages
+    pResPages[slot] = program.pages + userStackPages
     pWakeTick[slot] = 0
     pReparentedOrphan[slot] = false
     clearProcessSchedulerSlot(slot)
@@ -3114,13 +3114,15 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     return slot
 }
 
-private func buildExecImage(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt,
+private func buildExecImage(_ image: borrowing ProgramImage, packed: UInt, packedLen: UInt,
                             argc: Int, envPacked: UInt, envPackedLen: UInt,
-                            envc: Int) -> (UInt, UInt, UInt) {
+                            envc: Int) -> (ttbr0: UInt, entry: UInt, userSP: UInt, residentPages: Int)? {
     let ttbr0 = address_space_create()
-    if ttbr0 == 0 { return (0, 0, 0) }
-    let entry = elfLoad(ttbr0, UnsafeRawPointer(bitPattern: image), size)
-    if entry == 0 { address_space_destroy(ttbr0); return (0, 0, 0) }
+    if ttbr0 == 0 { return nil }
+    guard let program = elfLoad(ttbr0, UnsafeRawPointer(bitPattern: image.address), image.size) else {
+        address_space_destroy(ttbr0)
+        return nil
+    }
 
     var va = userStackTop - UInt(userStackPages) * PageAllocator.pageSize
     while va < userStackTop {
@@ -3128,7 +3130,7 @@ private func buildExecImage(_ image: UInt, _ size: UInt, packed: UInt, packedLen
         if pa == 0 || address_space_map(ttbr0, va, pa, Int32(VM_PERM_USER_DATA)) != 0 {
             if pa != 0 { pmmFreePage(pa) }
             address_space_destroy(ttbr0)
-            return (0, 0, 0)
+            return nil
         }
         va += PageAllocator.pageSize
     }
@@ -3138,9 +3140,9 @@ private func buildExecImage(_ image: UInt, _ size: UInt, packed: UInt, packedLen
                                      envPackedLen: envPackedLen, envc: envc)
     if userSP == 0 {
         address_space_destroy(ttbr0)
-        return (0, 0, 0)
+        return nil
     }
-    return (ttbr0, entry, userSP)
+    return (ttbr0, program.entry, userSP, program.pages + userStackPages)
 }
 
 // Switch from the current process back into the scheduler. Returns when this
@@ -3324,12 +3326,13 @@ private func schedule(until done: () -> Bool) {
 /// Launch an ELF as a top-level process (child of the kernel) and run the
 /// scheduler until it exits; reap it and return its exit code. `onStart` runs once
 /// the process exists; a kernel that cannot create it panics instead.
-func processRunElf(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt, argc: Int,
+func processRunElf(_ image: consuming ProgramImage, packed: UInt, packedLen: UInt, argc: Int,
                    onStart: () -> Void = {}) -> Int {
-    let slot = createProcess(image, size, packed: packed, packedLen: packedLen, argc: argc, parent: -1)
+    let slot = createProcess(image, packed: packed, packedLen: packedLen, argc: argc, parent: -1)
     if slot < 0 {
         kpanic("createProcess failed")
     }
+    _ = consume image // init runs as long as the machine does
     onStart()
     schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
     let code = pExit[slot]
@@ -3355,9 +3358,9 @@ func processLiveSlotCount() -> Int {
 /// has collected the orphaned child's zombie. Returns false if the parent could
 /// not be launched. Hangs (caught by the test driver's timeout) only if the
 /// orphan is never collected — exactly the leak this milestone fixes.
-func processOrphanReapRound(_ image: UInt, _ size: UInt,
+func processOrphanReapRound(_ image: borrowing ProgramImage,
                             packed: UInt, packedLen: UInt, argc: Int) -> Bool {
-    let p = createProcess(image, size, packed: packed, packedLen: packedLen,
+    let p = createProcess(image, packed: packed, packedLen: packedLen,
                           argc: argc, parent: -1)
     if p < 0 { return false }
     schedule(until: { pState[p] == pZombie && pSchedulerQuiesced[p] })
@@ -3367,17 +3370,17 @@ func processOrphanReapRound(_ image: UInt, _ size: UInt,
 }
 
 /// Run two top-level processes concurrently; return when both have exited.
-func processRunPair(_ imageA: UInt, _ sizeA: UInt, _ pa: UInt, _ na: UInt, _ ca: Int,
-                    _ imageB: UInt, _ sizeB: UInt, _ pb: UInt, _ nb: UInt, _ cb: Int) {
+func processRunPair(_ imageA: borrowing ProgramImage, _ pa: UInt, _ na: UInt, _ ca: Int,
+                    _ imageB: borrowing ProgramImage, _ pb: UInt, _ nb: UInt, _ cb: Int) {
     let secondary = processFirstSecondarySchedulerCpu()
     if secondary != unassignedCpu {
         processStartSecondaryScheduler(cpu: secondary)
     }
-    let a = createProcess(imageA, sizeA, packed: pa, packedLen: na, argc: ca,
+    let a = createProcess(imageA, packed: pa, packedLen: na, argc: ca,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: 0)
     let bHome = secondary == unassignedCpu ? UInt32(0) : secondary
-    let b = createProcess(imageB, sizeB, packed: pb, packedLen: nb, argc: cb,
+    let b = createProcess(imageB, packed: pb, packedLen: nb, argc: cb,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: bHome)
     if a < 0 || b < 0 {
@@ -3394,7 +3397,7 @@ func processRunPair(_ imageA: UInt, _ sizeA: UInt, _ pa: UInt, _ na: UInt, _ ca:
 }
 
 /// Run a bounded S5b placement batch under the restricted secondary EL0 gate.
-func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
+func processRunS5bPlacementBatch(_ image: borrowing ProgramImage,
                                  _ pa: UInt, _ na: UInt, _ ca: Int,
                                  _ pb: UInt, _ nb: UInt, _ cb: Int,
                                  _ pc: UInt, _ nc: UInt, _ cc: Int) {
@@ -3402,11 +3405,11 @@ func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
     if secondary != unassignedCpu {
         processStartSecondaryScheduler(cpu: secondary)
     }
-    let a = createProcess(image, size, packed: pa, packedLen: na, argc: ca,
+    let a = createProcess(image, packed: pa, packedLen: na, argc: ca,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: 0)
     let secondaryHome = secondary == unassignedCpu ? UInt32(0) : secondary
-    let b = createProcess(image, size, packed: pb, packedLen: nb, argc: cb,
+    let b = createProcess(image, packed: pb, packedLen: nb, argc: cb,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: secondaryHome)
     if a < 0 || b < 0 {
@@ -3418,7 +3421,7 @@ func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
         processStopSecondaryScheduler(cpu: secondary)
     }
     let cHome: UInt32 = 0
-    let c = createProcess(image, size, packed: pc, packedLen: nc, argc: cc,
+    let c = createProcess(image, packed: pc, packedLen: nc, argc: cc,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: cHome)
     if c < 0 {
@@ -3433,7 +3436,7 @@ func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
 }
 
 /// Run repeated independent EL0 placement rounds through the restricted gate.
-func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
+func processRunS5cPlacementStress(_ image: borrowing ProgramImage,
                                   _ primaryPacked: UInt, _ primaryPackedLen: UInt, _ primaryArgc: Int,
                                   _ secondaryPacked: UInt, _ secondaryPackedLen: UInt, _ secondaryArgc: Int,
                                   _ tailPacked: UInt, _ tailPackedLen: UInt, _ tailArgc: Int) {
@@ -3453,11 +3456,11 @@ func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
     var secondaryCpuMask: UInt64 = 0
 
     while rounds < s5cPlacementStressRounds {
-        let a = createProcess(image, size, packed: primaryPacked,
+        let a = createProcess(image, packed: primaryPacked,
                               packedLen: primaryPackedLen, argc: primaryArgc,
                               parent: -1, inherit: .all, inheritSpecsVA: 0,
                               inheritSpecCount: 0, homeCpu: primary)
-        let b = createProcess(image, size, packed: secondaryPacked,
+        let b = createProcess(image, packed: secondaryPacked,
                               packedLen: secondaryPackedLen, argc: secondaryArgc,
                               parent: -1, inherit: .all, inheritSpecsVA: 0,
                               inheritSpecCount: 0, homeCpu: secondaryHome)
@@ -3484,7 +3487,7 @@ func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
 
     var tails: UInt64 = 0
     while tails < s5cPlacementStressCpu0TailCount {
-        let c = createProcess(image, size, packed: tailPacked,
+        let c = createProcess(image, packed: tailPacked,
                               packedLen: tailPackedLen, argc: tailArgc,
                               parent: -1, inherit: .all, inheritSpecsVA: 0,
                               inheritSpecCount: 0, homeCpu: primary)
@@ -3511,7 +3514,7 @@ func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
 }
 
 /// Run one independent EL0 process on each available scheduler CPU.
-func processRunS5dFanout(_ image: UInt, _ size: UInt,
+func processRunS5dFanout(_ image: borrowing ProgramImage,
                          _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
     let primary = currentCpuId()
     var idx = 0
@@ -3524,7 +3527,7 @@ func processRunS5dFanout(_ image: UInt, _ size: UInt,
     var schedulerCpuMask = processCpuBit(primary)
     var processCount = 0
 
-    let primarySlot = createProcess(image, size, packed: packed, packedLen: packedLen,
+    let primarySlot = createProcess(image, packed: packed, packedLen: packedLen,
                                     argc: argc, parent: -1, inherit: .all,
                                     inheritSpecsVA: 0, inheritSpecCount: 0,
                                     homeCpu: primary)
@@ -3546,7 +3549,7 @@ func processRunS5dFanout(_ image: UInt, _ size: UInt,
             startedSecondaryMask |= bit
             schedulerCpuMask |= bit
 
-            let slot = createProcess(image, size, packed: packed, packedLen: packedLen,
+            let slot = createProcess(image, packed: packed, packedLen: packedLen,
                                      argc: argc, parent: -1, inherit: .all,
                                      inheritSpecsVA: 0, inheritSpecCount: 0,
                                      homeCpu: cpu)
@@ -3620,7 +3623,7 @@ func processRunS5dFanout(_ image: UInt, _ size: UInt,
 
 /// Run the native thread/futex demo while S5e places created threads on
 /// secondary scheduler CPUs that share the same TTBR0 as the creator.
-func processRunS5eThreadFanout(_ image: UInt, _ size: UInt,
+func processRunS5eThreadFanout(_ image: borrowing ProgramImage,
                                _ packed: UInt, _ packedLen: UInt, _ argc: Int) -> Int {
     let primary = currentCpuId()
     var startedSecondaryMask: UInt64 = 0
@@ -3638,7 +3641,7 @@ func processRunS5eThreadFanout(_ image: UInt, _ size: UInt,
     }
 
     s5eThreadPlacementActive = true
-    let slot = createProcess(image, size, packed: packed, packedLen: packedLen,
+    let slot = createProcess(image, packed: packed, packedLen: packedLen,
                              argc: argc, parent: -1, inherit: .all,
                              inheritSpecsVA: 0, inheritSpecCount: 0,
                              homeCpu: primary)
@@ -3673,7 +3676,7 @@ func processRunS5eThreadFanout(_ image: UInt, _ size: UInt,
 
 /// Exercise the default "run anywhere" placement policy under the restricted
 /// S2h gate by creating a batch without explicit home CPUs.
-func processRunS5fRunAnyPlacement(_ image: UInt, _ size: UInt,
+func processRunS5fRunAnyPlacement(_ image: borrowing ProgramImage,
                                   _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
     let primary = currentCpuId()
     resetLastS5fRunAnyTelemetry()
@@ -3701,7 +3704,7 @@ func processRunS5fRunAnyPlacement(_ image: UInt, _ size: UInt,
 
     var idx = 0
     while idx < processCount {
-        let slot = createProcess(image, size, packed: packed, packedLen: packedLen,
+        let slot = createProcess(image, packed: packed, packedLen: packedLen,
                                  argc: argc, parent: -1, inherit: .all,
                                  inheritSpecsVA: 0, inheritSpecCount: 0,
                                  homeCpu: unassignedCpu)
@@ -3839,7 +3842,7 @@ private func resetLastS5gDefaultPlacementTelemetry() {
 /// secondaries still schedule EL0), then leave secondaries online for thread
 /// workers. Permanent default placement remains threads-only so console/login
 /// stay on CPU0.
-func processRunS5gDefaultPlacementCheck(_ image: UInt, _ size: UInt,
+func processRunS5gDefaultPlacementCheck(_ image: borrowing ProgramImage,
                                         _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
     let primary = currentCpuId()
     resetLastS5gDefaultPlacementTelemetry()
@@ -3869,7 +3872,7 @@ func processRunS5gDefaultPlacementCheck(_ image: UInt, _ size: UInt,
     s5fNextPlacementCpu = primary
     var idx = 0
     while idx < processCount {
-        let slot = createProcess(image, size, packed: packed, packedLen: packedLen,
+        let slot = createProcess(image, packed: packed, packedLen: packedLen,
                                  argc: argc, parent: -1, inherit: .all,
                                  inheritSpecsVA: 0, inheritSpecCount: 0,
                                  homeCpu: unassignedCpu)
@@ -4041,26 +4044,26 @@ private func processOrphanChild(_ child: Int) {
     if exited { reapProcess(child) }
 }
 
-private func processSpawnChildWithInheritance(_ image: UInt, _ size: UInt, packed: UInt,
+private func processSpawnChildWithInheritance(_ image: consuming ProgramImage, packed: UInt,
                                               packedLen: UInt, argc: Int,
                                               inherit: HandleInheritance,
-                                              specsVA: UInt = 0, specCount: UInt = 0,
-                                              setuid: Bool = false, setuidOwner: UInt32 = 0) -> Int {
+                                              specsVA: UInt = 0, specCount: UInt = 0) -> Int {
     let parent = currentProcessSlot()
     guard parent >= 0 else { return Errno.invalid.code }
     let valid = vfsValidateHandleInheritance(parent: parent, inherit: inherit,
                                              specsVA: specsVA, specCount: specCount)
     if valid < 0 { return valid }
-    let child = createProcess(image, size, packed: packed, packedLen: packedLen, argc: argc,
+    let child = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
                               parent: parent, inherit: inherit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount)
     if child < 0 { return Errno.again.code } // EAGAIN
     // setuid-on-exec for the spawn path: the child inherited the parent's context
     // in createProcess; elevate it to the file owner with the invoker preserved
     // as the real identity (mirrors the execve path in processExec).
-    if setuid {
-        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: setuidOwner)
+    if let owner = image.setuidOwner {
+        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: owner)
     }
+    _ = consume image // the child has its own copy and may run for days
     // A signal for the parent wakes it early. It has to keep waiting: only the
     // parent can reap this child, and the signal is delivered on the way out. The
     // exception is a thread whose process is being terminated: that waits for the
@@ -4086,22 +4089,18 @@ private func processSpawnChildWithInheritance(_ image: UInt, _ size: UInt, packe
 }
 
 /// spawn(path) child: create it with stdio only, block until it exits, return its exit status.
-func processSpawnChild(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt, argc: Int,
-                       setuid: Bool = false, setuidOwner: UInt32 = 0) -> Int {
-    return processSpawnChildWithInheritance(image, size, packed: packed, packedLen: packedLen,
-                                            argc: argc, inherit: .stdioOnly,
-                                            setuid: setuid, setuidOwner: setuidOwner)
+func processSpawnChild(_ image: consuming ProgramImage, packed: UInt, packedLen: UInt, argc: Int) -> Int {
+    return processSpawnChildWithInheritance(image, packed: packed, packedLen: packedLen,
+                                            argc: argc, inherit: .stdioOnly)
 }
 
 /// spawn_handles(path) child: start from an empty handle table and inherit exactly
 /// the caller-provided HandleSpec vector.
-func processSpawnChildWithHandles(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt,
-                                  argc: Int, specsVA: UInt, specCount: UInt,
-                                  setuid: Bool = false, setuidOwner: UInt32 = 0) -> Int {
-    return processSpawnChildWithInheritance(image, size, packed: packed, packedLen: packedLen,
+func processSpawnChildWithHandles(_ image: consuming ProgramImage, packed: UInt, packedLen: UInt,
+                                  argc: Int, specsVA: UInt, specCount: UInt) -> Int {
+    return processSpawnChildWithInheritance(image, packed: packed, packedLen: packedLen,
                                             argc: argc, inherit: .explicit,
-                                            specsVA: specsVA, specCount: specCount,
-                                            setuid: setuid, setuidOwner: setuidOwner)
+                                            specsVA: specsVA, specCount: specCount)
 }
 
 /// spawn_handles_async(path) child (LA1): like processSpawnChildWithHandles but
@@ -4109,20 +4108,19 @@ func processSpawnChildWithHandles(_ image: UInt, _ size: UInt, packed: UInt, pac
 /// the child runnable, so we just return its pid immediately. A persistent
 /// supervisor uses this to keep running (driving the child over IPC, then
 /// reaping it with waitpid) instead of blocking inside the spawn.
-func processSpawnChildWithHandlesAsync(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt,
-                                       argc: Int, specsVA: UInt, specCount: UInt,
-                                       setuid: Bool = false, setuidOwner: UInt32 = 0) -> Int {
+func processSpawnChildWithHandlesAsync(_ image: borrowing ProgramImage, packed: UInt, packedLen: UInt,
+                                       argc: Int, specsVA: UInt, specCount: UInt) -> Int {
     let parent = currentProcessSlot()
     guard parent >= 0 else { return Errno.invalid.code }
     let valid = vfsValidateHandleInheritance(parent: parent, inherit: .explicit,
                                              specsVA: specsVA, specCount: specCount)
     if valid < 0 { return valid }
-    let child = createProcess(image, size, packed: packed, packedLen: packedLen, argc: argc,
+    let child = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
                               parent: parent, inherit: .explicit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount)
     if child < 0 { return Errno.again.code } // EAGAIN
-    if setuid {
-        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: setuidOwner)
+    if let owner = image.setuidOwner {
+        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: owner)
     }
     return child + 1 // pid (mirrors processCurrentPid / processWaitpid's slot+1 convention)
 }
@@ -4135,7 +4133,7 @@ func processSpawnChildWithHandlesAsync(_ image: UInt, _ size: UInt, packed: UInt
 /// holding the cell control handle (vfsCellResolveForSpawn in the syscall layer);
 /// this function trusts the validated raw. setuid-on-cell-spawn is intentionally not
 /// offered — a cell launch is an explicit, non-elevating supervisor action.
-func processSpawnIntoCellAsync(_ cellRaw: UInt32, _ image: UInt, _ size: UInt,
+func processSpawnIntoCellAsync(_ cellRaw: UInt32, _ image: borrowing ProgramImage,
                                packed: UInt, packedLen: UInt, argc: Int,
                                specsVA: UInt, specCount: UInt) -> Int {
     let parent = currentProcessSlot()
@@ -4149,7 +4147,7 @@ func processSpawnIntoCellAsync(_ cellRaw: UInt32, _ image: UInt, _ size: UInt,
     // the ceiling is soft to within one member's footprint.
     let cap = vfsCellPageCap(cellRaw: cellRaw)
     if cap > 0 && processCellResidentPages(cellRaw) >= cap { return Errno.noMem.code } // ENOMEM
-    let child = createProcess(image, size, packed: packed, packedLen: packedLen, argc: argc,
+    let child = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
                               parent: parent, inherit: .explicit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount)
     if child < 0 { return Errno.again.code } // EAGAIN
@@ -4607,21 +4605,18 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
 /// this syscall directly into the new EL0 entry point, with argv/envp copied
 /// onto the new user stack. The caller must be the main thread: the parent waits for
 /// its slot, and the new image keeps its pid. The other threads end.
-func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
+func processExec(image: consuming ProgramImage, packed: UInt, packedLen: UInt,
                  argc: Int, envPacked: UInt, envPackedLen: UInt, envc: Int,
-                 setuid: Bool = false, setuidOwner: UInt32 = 0,
                  frame: UnsafeMutablePointer<UInt>) -> Int {
     let me = currentProcessSlot()
     guard me >= 0 else { return Errno.invalid.code }
 
-    let (ttbr0, entry, userSP) = buildExecImage(image, size, packed: packed,
-                                                packedLen: packedLen, argc: argc,
-                                                envPacked: envPacked,
-                                                envPackedLen: envPackedLen,
-                                                envc: envc)
-    if ttbr0 == 0 { return Errno.noMem.code } // ENOMEM / invalid image during bring-up
-    // Read it now: other processes may load an image while this one waits below.
-    let residentPages = Int(elfLastLoadPages()) + userStackPages
+    guard let (ttbr0, entry, userSP, residentPages) = buildExecImage(
+        image, packed: packed, packedLen: packedLen, argc: argc,
+        envPacked: envPacked, envPackedLen: envPackedLen, envc: envc)
+    else { return Errno.noMem.code } // ENOMEM / invalid image during bring-up
+    let setuidOwner = image.setuidOwner
+    _ = consume image // frees it before the wait below
 
     // From here on exec cannot fail. The other threads run in the old address space, so
     // they have to end before it is freed.
@@ -4651,7 +4646,7 @@ func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
     // identity to the file owner (full root authority) while preserving the
     // invoker as the real identity; an ordinary exec keeps the current identity
     // and re-establishes real==effective.
-    if setuid {
+    if let setuidOwner {
         pSecurity[me] = securityApplySetuid(pSecurity[me], owner: setuidOwner)
     } else {
         pSecurity[me] = securitySyncRealToEffective(pSecurity[me])

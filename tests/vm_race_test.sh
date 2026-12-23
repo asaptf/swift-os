@@ -14,7 +14,8 @@
 #   slots     — fork and thread creation on four CPUs at once get different slots;
 #   exec      — an exec ends the other threads first, and only the main thread may;
 #   remote    — a process dies of a kill sent from another CPU;
-#   orphans   — a child that ends while its parent is being reaped gets reaped too.
+#   orphans   — a child that ends while its parent is being reaped gets reaped too;
+#   load      — programs loaded at the same time are not mixed up.
 # SMP_CPUS selects the CPU count (default 1); only 4 is a real test.
 # VM_RACE_MODES limits the modes. KERNEL tests another kernel.
 
@@ -27,7 +28,7 @@ SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
-MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans}"
+MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans load}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
   DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"

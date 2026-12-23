@@ -8,7 +8,8 @@
 // copy each segment's bytes into place. Per-page permission is "executable wins"
 // (a page touched by any PF_X segment is mapped user-RX, otherwise user-RW).
 //
-// Returns the entry virtual address, or 0 on any validation/allocation failure.
+// Returns the entry virtual address and the number of pages it mapped, or nil on any
+// validation/allocation failure.
 //
 // Swift rewrite of the former elf.c: pure parsing/copy logic, no MMIO or asm. It
 // calls the address-space and PMM bridges (io.h) just as the C version did. The
@@ -21,12 +22,6 @@ private let PF_X: UInt32 = 1
 private let ET_EXEC: UInt16 = 2
 private let EM_AARCH64: UInt16 = 183
 private let ELF_PAGE: UInt = 4096
-
-// Number of distinct user pages the most recent elfLoad mapped (for /bin/top's
-// per-process resident-memory accounting). Set at the start of each elfLoad.
-private var elfLoadPages: UInt = 0
-
-func elfLastLoadPages() -> UInt { elfLoadPages }
 
 private func elfPageDown(_ v: UInt) -> UInt { v & ~(ELF_PAGE - 1) }
 private func elfPageUp(_ v: UInt) -> UInt { (v + ELF_PAGE - 1) & ~(ELF_PAGE - 1) }
@@ -64,24 +59,25 @@ private func elfCopyToUser(_ ttbr0: UInt, _ va: UInt, _ src: UnsafeRawPointer, _
     return true
 }
 
-func elfLoad(_ ttbr0: UInt, _ image: UnsafeRawPointer?, _ size: UInt) -> UInt {
-    guard let base = image else { return 0 }
-    if size < 64 { return 0 }   // sizeof(Elf64_Ehdr)
-    elfLoadPages = 0
+func elfLoad(_ ttbr0: UInt, _ image: UnsafeRawPointer?, _ size: UInt) -> (entry: UInt, pages: Int)? {
+    guard let base = image else { return nil }
+    if size < 64 { return nil }   // sizeof(Elf64_Ehdr)
+    var pages = 0 // distinct pages, for the resident-memory accounting
 
     // e_ident: magic + 64-bit, little-endian class. Byte reads, always aligned.
-    if base.load(fromByteOffset: 0, as: UInt8.self) != 0x7f { return 0 }
-    if base.load(fromByteOffset: 1, as: UInt8.self) != UInt8(ascii: "E") { return 0 }
-    if base.load(fromByteOffset: 2, as: UInt8.self) != UInt8(ascii: "L") { return 0 }
-    if base.load(fromByteOffset: 3, as: UInt8.self) != UInt8(ascii: "F") { return 0 }
-    if base.load(fromByteOffset: 4, as: UInt8.self) != 2 { return 0 } // ELFCLASS64
-    if base.load(fromByteOffset: 5, as: UInt8.self) != 1 { return 0 } // little-endian
+    if base.load(fromByteOffset: 0, as: UInt8.self) != 0x7f { return nil }
+    if base.load(fromByteOffset: 1, as: UInt8.self) != UInt8(ascii: "E") { return nil }
+    if base.load(fromByteOffset: 2, as: UInt8.self) != UInt8(ascii: "L") { return nil }
+    if base.load(fromByteOffset: 3, as: UInt8.self) != UInt8(ascii: "F") { return nil }
+    if base.load(fromByteOffset: 4, as: UInt8.self) != 2 { return nil } // ELFCLASS64
+    if base.load(fromByteOffset: 5, as: UInt8.self) != 1 { return nil } // little-endian
 
     let eType = base.load(fromByteOffset: 16, as: UInt16.self)
     let eMachine = base.load(fromByteOffset: 18, as: UInt16.self)
-    if eType != ET_EXEC || eMachine != EM_AARCH64 { return 0 }
+    if eType != ET_EXEC || eMachine != EM_AARCH64 { return nil }
 
     let eEntry = base.load(fromByteOffset: 24, as: UInt64.self)
+    if eEntry == 0 { return nil }
     let ePhoff = base.load(fromByteOffset: 32, as: UInt64.self)
     let ePhentsize = base.load(fromByteOffset: 54, as: UInt16.self)
     let ePhnum = base.load(fromByteOffset: 56, as: UInt16.self)
@@ -91,7 +87,7 @@ func elfLoad(_ ttbr0: UInt, _ image: UnsafeRawPointer?, _ size: UInt) -> UInt {
     // could use to crash EL1. Compare the table size against the space remaining
     // after ePhoff instead (ePhnum*ePhentsize fits in UInt64; both are u16).
     let phTableBytes = UInt64(ePhnum) * UInt64(ePhentsize)
-    if ePhoff > UInt64(size) || phTableBytes > UInt64(size) - ePhoff { return 0 }
+    if ePhoff > UInt64(size) || phTableBytes > UInt64(size) - ePhoff { return nil }
 
     var i: UInt16 = 0
     while i < ePhnum {
@@ -107,12 +103,12 @@ func elfLoad(_ ttbr0: UInt, _ image: UnsafeRawPointer?, _ size: UInt) -> UInt {
         let pFilesz = ph.load(fromByteOffset: 32, as: UInt64.self)
         // Same overflow discipline: pOffset/pFilesz/pMemsz are attacker-controlled.
         if pOffset > UInt64(size) || pFilesz > UInt64(size) - pOffset
-            || pFilesz > pMemsz { return 0 }
+            || pFilesz > pMemsz { return nil }
         // pVaddr + pMemsz (rounded up to a page) must not overflow the address
         // space — otherwise forming vaEnd below would trap EL1. Reject such a
         // segment; the legitimate user VA window is far below UInt.max.
-        if pMemsz > UInt64(UInt.max) - UInt64(ELF_PAGE) { return 0 }
-        if pVaddr > UInt64(UInt.max) - UInt64(ELF_PAGE) - pMemsz { return 0 }
+        if pMemsz > UInt64(UInt.max) - UInt64(ELF_PAGE) { return nil }
+        if pVaddr > UInt64(UInt.max) - UInt64(ELF_PAGE) - pMemsz { return nil }
 
         let perm = (pFlags & PF_X) != 0 ? Int32(VM_PERM_USER_CODE) : Int32(VM_PERM_USER_DATA)
         let vaStart = elfPageDown(UInt(pVaddr))
@@ -123,22 +119,22 @@ func elfLoad(_ ttbr0: UInt, _ image: UnsafeRawPointer?, _ size: UInt) -> UInt {
             var pa = address_space_translate(ttbr0, va)
             if pa == 0 {
                 pa = pmm_alloc_page()
-                if pa == 0 { return 0 }
+                if pa == 0 { return nil }
                 elfZeroFrame(pa)
                 if address_space_map(ttbr0, va, pa, perm) != 0 {
                     pmm_free_page(pa)
-                    return 0
+                    return nil
                 }
-                elfLoadPages += 1 // a fresh frame (not a perm upgrade of a shared page)
+                pages += 1 // a fresh frame (not a perm upgrade of a shared page)
             } else if perm == Int32(VM_PERM_USER_CODE) {
                 // A previous (data) segment already mapped this page; executable wins.
-                if address_space_map(ttbr0, va, pa, Int32(VM_PERM_USER_CODE)) != 0 { return 0 }
+                if address_space_map(ttbr0, va, pa, Int32(VM_PERM_USER_CODE)) != 0 { return nil }
             }
             va += ELF_PAGE
         }
 
-        if !elfCopyToUser(ttbr0, UInt(pVaddr), base + Int(pOffset), UInt(pFilesz)) { return 0 }
+        if !elfCopyToUser(ttbr0, UInt(pVaddr), base + Int(pOffset), UInt(pFilesz)) { return nil }
     }
 
-    return UInt(eEntry)
+    return (UInt(eEntry), pages)
 }

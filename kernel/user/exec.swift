@@ -2,83 +2,91 @@
 // exec.swift — resolve a program path to an ELF image and marshal argv.
 //
 // spawn()/execve() resolve executable paths through the packed base image and
-// package overlays. A disk-backed executable is read into a reusable kernel
-// buffer and run from disk. argv is read from the caller's address space (active
-// during the syscall) and packed into a kernel buffer, so it survives the switch
-// into the child's space.
+// package overlays. A disk-backed executable is read into a buffer of its own
+// (ProgramImage). argv is read from the caller's address space (active during the
+// syscall) and packed into a kernel buffer, so it survives the switch into the
+// child's space.
 
-// Reusable staging buffer for an ELF read off disk. Loads are sequential (one
-// exec resolves, loads, and elfLoad-copies into the new address space before
-// the next), so a single buffer is safe; it is allocated lazily on first use.
-// It comes from the PMM (physically contiguous, identity-mapped) rather than the
-// small kernel heap. Server-package binaries are already larger than busybox:
-// the first static nginx package is ~2.7 MiB.
-private var elfBuf: UInt = 0
-private var elfBufPages: Int = 0
-// Hard ceiling on a single executable image. The Node.js 24 binary (V8
-// --v8-lite-mode, jitless, no snapshot) is ~55 MiB; server-package binaries are
-// a few MiB. We don't reserve this whole span — the staging buffer is sized to
-// the actual file (see below) — it only bounds a pathological/corrupt length.
-private let elfBufMax = 128 * 1024 * 1024
+/// A program file in memory, from its lookup until elfLoad has copied it into an
+/// address space. Every load has its own, because several CPUs load at the same time.
+/// A lock around one shared buffer would have to be held across the disk reads, which
+/// a spinlock must not be.
+///
+/// The memory comes from the PMM (physically contiguous, identity-mapped) and not from
+/// the small kernel heap: busybox has 1.1 MiB, the Node.js binary about 55 MiB.
+/// Whoever holds an image while it waits for the new program keeps all of that
+/// allocated, so drop it first.
+struct ProgramImage: ~Copyable {
+    let address: UInt
+    let size: UInt
+    /// The owner of a setuid file, whose identity the program gets. Otherwise nil.
+    let setuidOwner: UInt32?
+    private let pages: Int
 
-private func loadElfFromCString(_ path: UnsafePointer<UInt8>)
-    -> (addr: UInt, len: UInt, setuid: Bool, owner: UInt32) {
+    /// Allocates the memory and leaves it to the caller to fill it.
+    fileprivate init?(size: Int, setuidOwner: UInt32?) {
+        let pages = (size + 4095) / 4096
+        let base = pmmAllocPages(pages)
+        if base == 0 { return nil }
+        self.pages = pages
+        self.address = base
+        self.size = UInt(size)
+        self.setuidOwner = setuidOwner
+    }
+
+    deinit {
+        for i in 0..<pages { pmmFreePage(address + UInt(i) * 4096) }
+    }
+}
+
+// Hard ceiling on a single executable image. It only bounds a pathological/corrupt
+// length: the largest program, Node.js, has about 55 MiB.
+private let programImageMax = 128 * 1024 * 1024
+
+/// Read the program at `path`. Nil if there is no such executable on a mounted image,
+/// or if it cannot be read.
+private func readProgram(_ path: UnsafePointer<UInt8>, honorSetuid: Bool) -> ProgramImage? {
     let ext = vfsDiskImageExtent(path)
-    if !ext.found || ext.len <= 0 || ext.len > elfBufMax { return (0, 0, false, 0) }
-
-    // Size the reusable staging buffer to the actual file, growing it on demand
-    // (e.g. the first time the ~55 MiB Node binary is exec'd). Grow-only: a later
-    // smaller load reuses the larger buffer. Free the old block page-by-page on
-    // growth so we don't leak. This keeps small-RAM configs (256 MiB) cheap —
-    // they only ever stage their few-MiB binaries.
-    let need = (Int(ext.len) + 4095) / 4096
-    if need > elfBufPages {
-        if elfBuf != 0 {
-            for i in 0..<elfBufPages { pmmFreePage(elfBuf + UInt(i) * 4096) }
-            elfBuf = 0; elfBufPages = 0
-        }
-        let pa = pmmAllocPages(need)
-        if pa == 0 { return (0, 0, false, 0) }
-        elfBuf = pa
-        elfBufPages = need
+    if !ext.found || ext.len <= 0 || ext.len > programImageMax { return nil }
+    guard let image = ProgramImage(size: ext.len,
+                                   setuidOwner: honorSetuid && ext.setuid ? ext.owner : nil) else {
+        // The caller reports "no such file", so leave the real reason in the log.
+        klog(.warn, "exec", "no contiguous memory for a program, bytes", UInt64(ext.len))
+        return nil
     }
     let rc = vfsImageReadRange(ext.image, UInt64(ext.offset),
-                               UnsafeMutableRawPointer(bitPattern: elfBuf), UInt32(ext.len))
-    if rc != 0 { return (0, 0, false, 0) }
-    return (elfBuf, UInt(ext.len), ext.setuid, ext.owner)
+                               UnsafeMutableRawPointer(bitPattern: image.address), UInt32(ext.len))
+    if rc != 0 { return nil }
+    return image
 }
 
-/// Resolve an absolute kernel path on a packed image and read its ELF into the
-/// staging buffer. Returns (buffer, length) on success, or (0, 0) if the path
-/// is not a disk-backed file or the read fails.
-private func loadElfFromDisk(_ path: StaticString) -> (UInt, UInt) {
+/// Read a program that the kernel itself names. Setuid does not apply: the kernel's own
+/// launchers run as root, and the busybox paths of execResolve are never elevated.
+private func readProgram(_ path: StaticString) -> ProgramImage? {
     var name = [UInt8](repeating: 0, count: path.utf8CodeUnitCount + 1)
     path.withUTF8Buffer { b in for i in 0..<b.count { name[i] = b[i] } }
-    let r = name.withUnsafeBufferPointer { loadElfFromCString($0.baseAddress!) }
-    return (r.addr, r.len) // kernel-shell / busybox launchers run as root; setuid is irrelevant here
+    var image: ProgramImage? = nil
+    name.withUnsafeBufferPointer { image = readProgram($0.baseAddress!, honorSetuid: false) }
+    return image
 }
 
-/// Load a program ELF from the packed base image, logging the source. Returns
-/// (0, 0) if the path is not present on disk. This is the only program source
-/// now that the embedded blob is gone — every boot medium supplies a base image.
-func loadProgramImage(_ path: StaticString) -> (UInt, UInt) {
-    let (a, l) = loadElfFromDisk(path)
-    if a != 0 {
-        uartPuts("M11d: exec loaded from disk ")
-        uartPuts(path)
-        uartPuts("\n")
-    }
-    return (a, l)
+/// Load a program ELF from the packed base image, logging the source. Returns nil if
+/// the path is not present on disk. This is the only program source now that the
+/// embedded blob is gone — every boot medium supplies a base image.
+func loadProgramImage(_ path: StaticString) -> ProgramImage? {
+    guard let image = readProgram(path) else { return nil }
+    uartPuts("M11d: exec loaded from disk ")
+    uartPuts(path)
+    uartPuts("\n")
+    return image
 }
 
 /// Load the busybox image from the packed disk. Used by the kernel's own shell
 /// launcher (main.swift).
-func resolveBusyboxImage() -> (UInt, UInt) {
-    let (a, l) = loadElfFromDisk("/bin/busybox")
-    if a != 0 {
-        uartPuts("M11d: busybox loaded from disk (/bin/busybox)\n")
-    }
-    return (a, l)
+func resolveBusyboxImage() -> ProgramImage? {
+    guard let image = readProgram("/bin/busybox") else { return nil }
+    uartPuts("M11d: busybox loaded from disk (/bin/busybox)\n")
+    return image
 }
 
 /// Compare the NUL-terminated C string at user VA `va` to `expected`.
@@ -104,12 +112,10 @@ private func uartPutsCString(_ p: UnsafePointer<UInt8>) {
     }
 }
 
-/// Resolve a program path to (ELF address, length, setuid, owner), or a zero
-/// address if unknown. Normal executable paths are read from the VFS, so package
-/// overlays can expose `/usr/bin/*`. Busybox's synthetic re-exec paths still map
-/// to `/bin/busybox` (never setuid). `setuid`/`owner` carry the file's
-/// setuid-on-exec elevation for processExec/spawn to apply.
-func execResolve(_ pathVA: UInt) -> (addr: UInt, len: UInt, setuid: Bool, owner: UInt32) {
+/// Read the program at a user path, or return nil if there is none. Normal executable
+/// paths are read from the VFS, so package overlays can expose `/usr/bin/*`. Busybox's
+/// synthetic re-exec paths still map to `/bin/busybox` (never setuid).
+func execResolve(_ pathVA: UInt) -> ProgramImage? {
     // busybox + its standalone re-exec path: re-exec'ing /proc/self/exe (or
     // /bin/busybox or /bin/sh) reloads busybox, which dispatches to the applet
     // named by argv[0]. This is how the standalone shell runs ls/cat/echo.
@@ -117,18 +123,14 @@ func execResolve(_ pathVA: UInt) -> (addr: UInt, len: UInt, setuid: Bool, owner:
         || userPathEquals(pathVA, "/bin/busybox")
         || userPathEquals(pathVA, "/bin/sh")
         || userPathEquals(pathVA, "/bin/vi") {
-        let (a, l) = loadProgramImage("/bin/busybox")
-        return (a, l, false, 0)
+        return loadProgramImage("/bin/busybox")
     }
-    guard let path = userCString(pathVA) else { return (0, 0, false, 0) }
-    let loaded = loadElfFromCString(path)
-    if loaded.addr != 0 {
-        uartPuts("M11d: exec loaded from disk ")
-        uartPutsCString(path)
-        uartPuts("\n")
-        return loaded
-    }
-    return (0, 0, false, 0)
+    guard let path = userCString(pathVA),
+          let image = readProgram(path, honorSetuid: true) else { return nil }
+    uartPuts("M11d: exec loaded from disk ")
+    uartPutsCString(path)
+    uartPuts("\n")
+    return image
 }
 
 /// Read a NULL-terminated argv array (of user VAs) from the caller's address

@@ -3,6 +3,36 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Programs loaded at the same time (2026-12-23)
+
+`exec` and `spawn` read the program file into one shared staging buffer and copied it
+from there into the new address space. With several CPUs a second load could overwrite
+or free the buffer in between. `/bin/vmraceprobe load` lets four threads start two
+programs, with `spawn` and with `fork` and `exec`. On the old kernel at `-smp 4` it
+failed in every run: a thread got the other program, or EAGAIN because the image was
+damaged, or a wrong resident page count, which was a shared global too. It is also a
+security problem: the setuid owner came from one file and the code from another.
+
+One CPU was never affected. A syscall runs with interrupts masked and disk reads poll,
+so nothing else runs between reading the file and copying it.
+
+- **Each load has a buffer of its own** (`ProgramImage`, a `~Copyable` struct that frees
+  its memory when it goes out of scope). The alternative was a lock around the shared
+  buffer. It would have to be held across disk reads, which a spinlock must not be, and
+  the kernel has no lock that sleeps. It would also let only one program start at a time.
+- **`spawn` and `exec` drop the image before they wait.** `spawn` returns only when the
+  child has ended, so a shell started that way would keep 1.1 MiB for its lifetime.
+- **`elfLoad` returns the page count** together with the entry point.
+
+**Costs.** The old buffer only grew and was never given back, 55 MiB after the first
+start of Node.js. Now the memory is free between loads, but every load needs a contiguous
+piece again, and parallel loads need one each. If there is none, the program does not
+start, and the log says `no contiguous memory for a program`. The caller gets ENOENT, as
+before.
+
+**Gate.** The mode `load` is part of `make vm-race-test`. It also checks that loading
+leaks no memory.
+
 ## User memory that goes away during a syscall (2026-12-23)
 
 The kernel checked a user buffer and then used it through a plain pointer. If another
@@ -92,9 +122,10 @@ the code that handled a missing one is gone.
 
 **Still open.**
 
-- Loading a program is not safe on several CPUs. All loads share one staging buffer
-  (`elfBuf`) and one page count (`elfLastLoadPages`), so two threads that spawn at the
-  same time can mix up their images. Found by reading.
+- A spawned child can run before it is complete. `createProcess` makes it ready, and only
+  then do its callers set the owner of a setuid program or the cell and the namespace of
+  a cell. If the thread that spawns it runs on another CPU than the child, the child may
+  start without them. Found by reading.
 
 ## Wake-ups that waited for the timer tick (2026-12-23)
 

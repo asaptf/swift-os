@@ -28,6 +28,8 @@
 //              so must a child that is killed before it has run.
 //   orphans    processes end just while another CPU reaps their parent. The kernel must
 //              reap every one of them.
+//   load       four threads start two different programs at the same time, with spawn
+//              and with fork and exec. Each must get the program it asked for.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -763,11 +765,94 @@ private func orphans() -> Bool {
     return leaked == 0 && swiftos_atomic_load(&bad) == 0
 }
 
+// ---- load --------------------------------------------------------------------
+
+private let loadRounds = 16
+private let shellCode = 7
+private var probeCode = 0 // what `loaded` returns when nothing else is being loaded
+
+/// Per worker: the first wrong result, and what it should have been. 0 if there is none.
+private var wrongResults: (Int, Int, Int, Int) = (0, 0, 0, 0)
+
+private func wrongResult(_ worker: Int) -> UnsafeMutablePointer<Int> {
+    withUnsafeMutableBytes(of: &wrongResults) { $0.baseAddress!.assumingMemoryBound(to: Int.self) + worker }
+}
+
+/// Run the large program (busybox) or the small one (this one), and return its exit code
+/// or an error. `spawn` loads it from this thread, otherwise a forked child execs it.
+private func runProgram(large: Bool, spawn: Bool) -> Int {
+    func chars(_ s: StaticString) -> UnsafeMutablePointer<CChar> {
+        UnsafeMutableRawPointer(mutating: s.utf8Start).assumingMemoryBound(to: CChar.self)
+    }
+    let path = chars(large ? "/bin/busybox" : "/bin/vmraceprobe")
+    var argv: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?,
+               UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?)
+        = large ? (chars("sh"), chars("-c"), chars("exit 7"), nil) : (chars("loaded"), nil, nil, nil)
+    return withUnsafeMutableBytes(of: &argv) { raw -> Int in
+        let args = raw.baseAddress!.assumingMemoryBound(to: UnsafeMutablePointer<CChar>?.self)
+        if spawn { return swiftos_spawn_handles_raw(path, args, nil, 0) }
+        let pid = swiftos_fork()
+        if pid == 0 {
+            _ = swiftos_execv(path, args)
+            swiftos_thread_exit() // ends the child with code 0, which no program returns
+        }
+        var status: Int32 = 0
+        if pid < 0 || swiftos_waitpid(pid, &status) != pid { return -1 }
+        return status & 0x7f != 0 ? 128 + Int(status & 0x7f) : Int(status >> 8)
+    }
+}
+
+@_cdecl("vmraceprobe_load_worker")
+func loadWorker(_ arg: UInt) {
+    let me = Int(arg)
+    let large = me % 2 == 0
+    let expected = large ? shellCode : probeCode
+    for r in 0..<loadRounds where swiftos_atomic_load(&bad) == 0 {
+        let code = runProgram(large: large, spawn: r % 2 == 0)
+        if code != expected {
+            wrongResult(me).pointee = code
+            swiftos_atomic_store(&bad, 1)
+        }
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func loadAtOnce() -> Bool {
+    // The small program returns its resident pages (the low 8 bits, more do not fit in an
+    // exit code), so it also shows a wrong page count.
+    probeCode = runProgram(large: false, spawn: true)
+    let shell = runProgram(large: true, spawn: true)
+    if probeCode <= 0 || probeCode == shellCode || shell != shellCode {
+        say("vmraceprobe: cannot run the programs one by one\n"); return false
+    }
+    let freeBefore = freePages()
+    for t in 0..<workers where !startThread(loadWorker, UInt(t)) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    waitDone(workers)
+    for t in 0..<workers where wrongResult(t).pointee != 0 {
+        let code = wrongResult(t).pointee
+        say(t % 2 == 0 ? "vmraceprobe: busybox" : "vmraceprobe: the probe")
+        say(code < 0 ? " did not start, error " : " returned "); printUInt(UInt(abs(code)))
+        say(", expected "); printUInt(UInt(t % 2 == 0 ? shellCode : probeCode)); say("\n")
+    }
+    if swiftos_atomic_load(&bad) != 0 { return false }
+    // The stacks of the threads take about 100 pages, a busybox that is not freed 289.
+    let freeAfter = freePages()
+    if freeAfter + 200 < freeBefore {
+        say("vmraceprobe: pages lost by loading: "); printUInt(freeBefore - freeAfter); say("\n")
+        return false
+    }
+    return true
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
+    if argc == 1, argv?[0]?[0] == 0x6C { return Int32(residentPages() & 0xFF) } // see loadAtOnce
     if argc == 3, let fd = argv?[2] { return image(Int32(fd[0]) - 0x30) ? 0 : 1 }
     let parent = swiftos_getpid()
     var ok = false
@@ -778,6 +863,7 @@ func main(_ argc: Int32,
     case 0x65: name = "EXEC"; ok = execOverThreads()
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
+    case 0x6C: name = "LOAD"; ok = loadAtOnce()
     case 0x6F: name = "ORPHANS"; ok = orphans()
     case 0x72: name = "REMOTE"; ok = killBeforeFirstRun() && killFromOtherCpu()
     default:
@@ -786,7 +872,7 @@ func main(_ argc: Int32,
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans|load\n")
             return 2
         }
     }

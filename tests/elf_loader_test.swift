@@ -6,7 +6,7 @@
 // on the trusted binaries we ship, so its REJECT paths are never exercised. This
 // test links elfLoad directly against a fake address space + PMM (frames are real
 // host pages so copy-to-user actually writes), feeds it malformed and HOSTILE
-// images, and asserts it returns 0 (reject) instead of over-reading, mis-mapping,
+// images, and asserts it returns nil (reject) instead of over-reading, mis-mapping,
 // or trapping EL1.
 //
 // It specifically pins the integer-overflow guards: e_phoff, p_offset, and
@@ -123,7 +123,7 @@ func overlapELF() -> [UInt8] {
     return b
 }
 
-func load(_ image: [UInt8], pmm: Int = Int.max) -> UInt {
+func load(_ image: [UInt8], pmm: Int = Int.max) -> (entry: UInt, pages: Int)? {
     resetFakeVM(pmm: pmm)
     return image.withUnsafeBytes { elfLoad(0x1000, $0.baseAddress, UInt($0.count)) }
 }
@@ -134,8 +134,8 @@ struct ELFLoaderTest {
         // 1. Valid image loads: entry returned, one page mapped R|X, content copied.
         do {
             let r = load(validELF())
-            check(r == UInt(ENTRY), "valid ELF returns its entry")
-            check(elfLastLoadPages() == 1, "valid ELF maps exactly one page")
+            check(r?.entry == UInt(ENTRY), "valid ELF returns its entry")
+            check(r?.pages == 1, "valid ELF maps exactly one page")
             check(fakeMapPerm[UInt(ENTRY)] == VM_PERM_USER_CODE, "R|X segment mapped USER_CODE")
             if let frame = fakeFrames[UInt(ENTRY)] {
                 let ok = (0..<16).allSatisfy { frame.load(fromByteOffset: $0, as: UInt8.self) == 0xAA }
@@ -143,38 +143,39 @@ struct ELFLoaderTest {
             } else { check(false, "entry page is mapped") }
         }
 
-        // 2. Structural rejects (must all return 0).
-        check(load(Array(validELF().prefix(32))) == 0, "truncated (<64B) header rejected")
-        do { var b = validELF(); b[0] = 0; check(load(b) == 0, "bad magic rejected") }
-        do { var b = validELF(); b[4] = 1; check(load(b) == 0, "ELFCLASS32 rejected") }
-        do { var b = validELF(); b[5] = 2; check(load(b) == 0, "big-endian rejected") }
-        do { var b = validELF(); putU16(&b, 16, 3); check(load(b) == 0, "non-ET_EXEC rejected") }
-        do { var b = validELF(); putU16(&b, 18, 62); check(load(b) == 0, "wrong e_machine rejected") }
+        // 2. Structural rejects (must all return nil).
+        check(load(Array(validELF().prefix(32))) == nil, "truncated (<64B) header rejected")
+        do { var b = validELF(); b[0] = 0; check(load(b) == nil, "bad magic rejected") }
+        do { var b = validELF(); b[4] = 1; check(load(b) == nil, "ELFCLASS32 rejected") }
+        do { var b = validELF(); b[5] = 2; check(load(b) == nil, "big-endian rejected") }
+        do { var b = validELF(); putU16(&b, 16, 3); check(load(b) == nil, "non-ET_EXEC rejected") }
+        do { var b = validELF(); putU16(&b, 18, 62); check(load(b) == nil, "wrong e_machine rejected") }
+        do { var b = validELF(); putU64(&b, 24, 0); check(load(b) == nil, "entry address 0 rejected") }
 
         // 3. Bounds rejects.
         do { var b = validELF(); putU64(&b, 32, 130)             // phoff+56 > 136
-             check(load(b) == 0, "phdr table past EOF rejected") }
+             check(load(b) == nil, "phdr table past EOF rejected") }
         do { var b = validELF(); putU64(&b, 96, 200)             // filesz past EOF
-             check(load(b) == 0, "p_filesz past EOF rejected") }
+             check(load(b) == nil, "p_filesz past EOF rejected") }
         do { var b = validELF(); putU64(&b, 104, 8)              // memsz 8 < filesz 16
-             check(load(b) == 0, "p_filesz > p_memsz rejected") }
+             check(load(b) == nil, "p_filesz > p_memsz rejected") }
 
         // 4. Integer-overflow rejects — these TRAP EL1 without the overflow-safe
         //    bounds, so they are the highest-value cases.
         do { var b = validELF(); putU64(&b, 32, 0xFFFF_FFFF_FFFF_FFFF)
-             check(load(b) == 0, "max e_phoff rejected (would overflow-trap ePhoff+table)") }
+             check(load(b) == nil, "max e_phoff rejected (would overflow-trap ePhoff+table)") }
         do { var b = validELF(); putU64(&b, 72, 0xFFFF_FFFF_FFFF_FFFF)
-             check(load(b) == 0, "max p_offset rejected (would overflow-trap pOffset+filesz)") }
+             check(load(b) == nil, "max p_offset rejected (would overflow-trap pOffset+filesz)") }
         do { var b = validELF(); putU64(&b, 104, 0xFFFF_FFFF_FFFF_FFFF)
-             check(load(b) == 0, "max p_memsz rejected (would overflow-trap pVaddr+memsz)") }
+             check(load(b) == nil, "max p_memsz rejected (would overflow-trap pVaddr+memsz)") }
 
-        // 5. PMM exhaustion mid-load returns 0, not a partial/garbage mapping.
-        check(load(validELF(), pmm: 0) == 0, "allocation failure rejected")
+        // 5. PMM exhaustion mid-load returns nil, not a partial/garbage mapping.
+        check(load(validELF(), pmm: 0) == nil, "allocation failure rejected")
 
         // 6. "Executable wins": a page shared by a data and a code segment ends RX.
         do {
             let r = load(overlapELF())
-            check(r != 0, "two-segment overlap loads")
+            check(r?.pages == 1, "two-segment overlap loads and counts the shared page once")
             check(fakeMapPerm[0x9000_0000] == VM_PERM_USER_CODE,
                   "shared page upgraded to USER_CODE (executable wins)")
         }
@@ -182,7 +183,7 @@ struct ELFLoaderTest {
         // 7. A PT_LOAD with p_memsz == 0 is skipped, not mapped (still valid image).
         do { var b = validELF(); putU64(&b, 104, 0)              // memsz 0
              let r = load(b)
-             check(r == UInt(ENTRY) && elfLastLoadPages() == 0, "empty PT_LOAD skipped") }
+             check(r?.entry == UInt(ENTRY) && r?.pages == 0, "empty PT_LOAD skipped") }
 
         resetFakeVM()
         if failures == 0 {

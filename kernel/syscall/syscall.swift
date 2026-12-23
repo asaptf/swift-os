@@ -188,44 +188,39 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysExecve && processCurrentIsThread() {
         result = Errno.invalid.code // only the main thread may, see processExec
     } else if number == sysExecve {
-        let ex = execResolve(frame[0])
-        if ex.addr == 0 {
-            result = Errno.noEntry.code
-        } else {
+        if let image = execResolve(frame[0]) {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
             defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
             let (envPacked, envPackedLen, envc) = packUserArgv(frame[2])
             defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: envPacked)) }
-            result = processExec(image: ex.addr, size: ex.len, packed: packed,
+            result = processExec(image: image, packed: packed,
                                  packedLen: packedLen, argc: argc,
                                  envPacked: envPacked, envPackedLen: envPackedLen,
-                                 envc: envc, setuid: ex.setuid, setuidOwner: ex.owner,
-                                 frame: frame)
+                                 envc: envc, frame: frame)
+        } else {
+            result = Errno.noEntry.code
         }
     } else if number == sysSpawn {
         // Resolve + run a child synchronously (spawn = fork+exec+wait combined).
-        let ex = execResolve(frame[0])
-        if ex.addr == 0 {
-            result = Errno.noEntry.code
-        } else {
+        if let image = execResolve(frame[0]) {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
             defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChild(ex.addr, ex.len, packed: packed, packedLen: packedLen,
-                                       argc: argc, setuid: ex.setuid, setuidOwner: ex.owner)
+            result = processSpawnChild(image, packed: packed, packedLen: packedLen,
+                                       argc: argc)
+        } else {
+            result = Errno.noEntry.code
         }
     } else if number == sysSpawnHandles {
         // C2: same synchronous spawn shape, but the child starts empty and receives
         // exactly the explicit handle specs named by the caller.
-        let ex = execResolve(frame[0])
-        if ex.addr == 0 {
-            result = Errno.noEntry.code
-        } else {
+        if let image = execResolve(frame[0]) {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
             defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChildWithHandles(ex.addr, ex.len, packed: packed,
+            result = processSpawnChildWithHandles(image, packed: packed,
                                                   packedLen: packedLen, argc: argc,
-                                                  specsVA: frame[2], specCount: frame[3],
-                                                  setuid: ex.setuid, setuidOwner: ex.owner)
+                                                  specsVA: frame[2], specCount: frame[3])
+        } else {
+            result = Errno.noEntry.code
         }
     } else if number == sysWaitpid {
         result = processWaitpid(Int(bitPattern: frame[0]), frame[1], UInt32(truncatingIfNeeded: frame[2]))
@@ -410,16 +405,14 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         // as spawn_handles, but returns the child pid immediately (no block/wait/
         // reap) so a persistent supervisor can drive the child over IPC and reap
         // it itself via waitpid.
-        let ex = execResolve(frame[0])
-        if ex.addr == 0 {
-            result = Errno.noEntry.code
-        } else {
+        if let image = execResolve(frame[0]) {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
             defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChildWithHandlesAsync(ex.addr, ex.len, packed: packed,
+            result = processSpawnChildWithHandlesAsync(image, packed: packed,
                                                        packedLen: packedLen, argc: argc,
-                                                       specsVA: frame[2], specCount: frame[3],
-                                                       setuid: ex.setuid, setuidOwner: ex.owner)
+                                                       specsVA: frame[2], specCount: frame[3])
+        } else {
+            result = Errno.noEntry.code
         }
     } else if number == sysNameRegister {
         result = vfsNameRegister(nameVA: frame[0], fd: Int(bitPattern: frame[1]))
@@ -489,16 +482,15 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         if cellRaw < 0 {
             result = cellRaw
         } else {
-            let ex = execResolve(frame[1])
-            if ex.addr == 0 {
-                result = Errno.noEntry.code
-            } else {
+            if let image = execResolve(frame[1]) {
                 let (packed, packedLen, argc) = packUserArgv(frame[2])
                 defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-                result = processSpawnIntoCellAsync(UInt32(cellRaw), ex.addr, ex.len,
+                result = processSpawnIntoCellAsync(UInt32(cellRaw), image,
                                                    packed: packed, packedLen: packedLen,
                                                    argc: argc, specsVA: frame[3],
                                                    specCount: frame[4])
+            } else {
+                result = Errno.noEntry.code
             }
         }
     } else if number == sysCellPids {
