@@ -1122,7 +1122,7 @@ private func runInit() {
         uartPuts("M12c: init/login missing; starting raw shell\n")
         let (image, size) = resolveBusyboxImage()
         if image == 0 {
-            uartPuts("panic: no shell or login program available\n")
+            uartPuts("init: no shell or login program on the base image; halting\n")
             while true { wfi() }
         }
         let (p, n, argc) = packArgs(["sh"])
@@ -1308,6 +1308,11 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
     processTerminateBySignal(sig)
 }
 
+/// A self-test the kernel must pass before it goes on.
+private func bootCheck(_ passed: Bool, orPanic message: StaticString) {
+    if !passed { kpanic(message) }
+}
+
 /// Kernel entry point, called from the boot stub. Must never return.
 /// `dtbPhys` is the device-tree pointer the boot stub preserved from x0.
 /// `ramdiskBase`/`ramdiskSize` (x4/x5) are the UEFI loader's H3 RAM base-image
@@ -1417,29 +1422,17 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         klog(.info, "platform", "M9 OK: hardware discovered from device tree")
     }
     klog(.info, "smp", "S0 OK: foundations ready", UInt64(currentCpuId()))
-    if !smpAtomicSelfTest() {
-        kpanic("S0b atomic self-test failed")
-    }
+    bootCheck(smpAtomicSelfTest(), orPanic: "S0b atomic self-test failed")
     klog(.info, "smp", "S0b OK: atomics and barriers ready")
-    if !smpEarlyInitCurrentCpu() || !smpPerCpuSelfTest() {
-        kpanic("S0d per-CPU self-test failed")
-    }
+    bootCheck(smpEarlyInitCurrentCpu() && smpPerCpuSelfTest(), orPanic: "S0d per-CPU self-test failed")
     klog(.info, "smp", "S0d OK: per-CPU state ready", UInt64(smpMaxCpuCount()))
-    if !smpSecondaryParkSelfTest() {
-        kpanic("S0e secondary park mailbox self-test failed")
-    }
+    bootCheck(smpSecondaryParkSelfTest(), orPanic: "S0e secondary park mailbox self-test failed")
     klog(.info, "smp", "S0e OK: secondary park mailbox ready")
-    if !smpTopologySelfTest() {
-        kpanic("S0f CPU topology self-test failed")
-    }
+    bootCheck(smpTopologySelfTest(), orPanic: "S0f CPU topology self-test failed")
     klog(.info, "smp", "S0f OK: CPU topology ready", UInt64(platform.cpuCount))
-    if !smpPsciDiscoverySelfTest() {
-        kpanic("S0g PSCI discovery self-test failed")
-    }
+    bootCheck(smpPsciDiscoverySelfTest(), orPanic: "S0g PSCI discovery self-test failed")
     klog(.info, "smp", "S0g OK: PSCI discovery ready", UInt64(platform.cpuPsciEnableMask))
-    if !smpBringupSecondaries() {
-        kpanic("S1 secondary CPU bring-up failed")
-    }
+    bootCheck(smpBringupSecondaries(), orPanic: "S1 secondary CPU bring-up failed")
     klog(.info, "log", "L0 kernel logger active")
     klog(.info, "log", "level filtering active (min INFO)")
     // A .debug line that is suppressed by the L2 default (.info). This proves
@@ -1458,57 +1451,34 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     }
     klogClearSourceMinLevels()
     schedulerInit()
-    if !kernelSchedulerOwnershipSelfTest() || !smpS2cKernelSchedulerReadinessSelfTest() {
-        kpanic("S2c kernel scheduler owner self-test failed")
-    }
+    bootCheck(kernelSchedulerOwnershipSelfTest() && smpS2cKernelSchedulerReadinessSelfTest(),
+              orPanic: "S2c kernel scheduler owner self-test failed")
     klog(.info, "smp", "S2c OK: kernel scheduler owner ready", UInt64(currentCpuId()) + 1)
     processInit()
-    if !smpS2ReadinessSelfTest() {
-        kpanic("S2a scheduler readiness self-test failed")
-    }
+    bootCheck(smpS2ReadinessSelfTest(), orPanic: "S2a scheduler readiness self-test failed")
     klog(.info, "smp", "S2a OK: scheduler owner ready", UInt64(currentCpuId()) + 1)
-    if !processSchedulerContextSelfTest() {
-        kpanic("S2b process scheduler context self-test failed")
-    }
+    bootCheck(processSchedulerContextSelfTest(), orPanic: "S2b process scheduler context self-test failed")
     klog(.info, "smp", "S2b OK: process scheduler context scaffold ready", UInt64(smpMaxCpuCount()))
-    if !processRunQueueScaffoldSelfTest() {
-        kpanic("S2d process run queue scaffold self-test failed")
-    }
+    bootCheck(processRunQueueScaffoldSelfTest(), orPanic: "S2d process run queue scaffold self-test failed")
     klog(.info, "smp", "S2d OK: process run queue scaffold ready", UInt64(smpMaxCpuCount()))
-    if !processDormantSchedulerCpusSelfTest() {
-        kpanic("S2e dormant process scheduler CPU self-test failed")
-    }
+    bootCheck(processDormantSchedulerCpusSelfTest(),
+              orPanic: "S2e dormant process scheduler CPU self-test failed")
     klog(.info, "smp", "S2e OK: dormant process scheduler CPUs published", UInt64(smpMaxCpuCount()))
-    if !processDispatchTelemetrySelfTest() {
-        kpanic("S2f process dispatch telemetry self-test failed")
-    }
+    bootCheck(processDispatchTelemetrySelfTest(), orPanic: "S2f process dispatch telemetry self-test failed")
     klog(.info, "smp", "S2f OK: process dispatch telemetry ready", UInt64(smpMaxCpuCount()))
-    if !processSecondaryEl0GateSelfTest() {
-        kpanic("S2h secondary EL0 gate self-test failed")
-    }
+    bootCheck(processSecondaryEl0GateSelfTest(), orPanic: "S2h secondary EL0 gate self-test failed")
     klog(.info, "smp", "S2h OK: secondary EL0 gate ready", UInt64(smpMaxCpuCount()))
-    if !processAddressSpaceCpuMaskSelfTest() {
-        kpanic("S3a address-space CPU mask self-test failed")
-    }
+    bootCheck(processAddressSpaceCpuMaskSelfTest(), orPanic: "S3a address-space CPU mask self-test failed")
     klog(.info, "smp", "S3a OK: address-space CPU mask scaffold ready", UInt64(smpMaxCpuCount()))
-    if !smpIpiSubstrateSelfTest() {
-        kpanic("S3b IPI substrate self-test failed")
-    }
+    bootCheck(smpIpiSubstrateSelfTest(), orPanic: "S3b IPI substrate self-test failed")
     klog(.info, "smp", "S3b OK: GIC SGI IPI substrate ready", UInt64(platform.cpuCount))
-    if !smpTlbShootdownSelfTest() {
-        kpanic("S3c TLB shootdown self-test failed")
-    }
+    bootCheck(smpTlbShootdownSelfTest(), orPanic: "S3c TLB shootdown self-test failed")
     klog(.info, "smp", "S3c OK: TLB shootdown IPI scaffold ready", UInt64(platform.cpuCount))
-    if !processAddressSpaceTlbFlushFacadeSelfTest() {
-        kpanic("S3d address-space TLB flush facade self-test failed")
-    }
+    bootCheck(processAddressSpaceTlbFlushFacadeSelfTest(),
+              orPanic: "S3d address-space TLB flush facade self-test failed")
     klog(.info, "smp", "S3d OK: address-space TLB flush facade ready", UInt64(smpMaxCpuCount()))
-    if !pmmS4aConcurrencySelfTest() {
-        kpanic("S4a PMM lock boundary self-test failed")
-    }
-    if !smpPmmStressSelfTest() {
-        kpanic("S4a PMM SMP stress self-test failed")
-    }
+    bootCheck(pmmS4aConcurrencySelfTest(), orPanic: "S4a PMM lock boundary self-test failed")
+    bootCheck(smpPmmStressSelfTest(), orPanic: "S4a PMM SMP stress self-test failed")
     klog(.info, "smp", "S4a OK: PMM lock boundary ready", UInt64(pmmS4aLockAcquireCount()))
     securityInit()
     runVirtioBlkProbe() // M11b: bring up the disk before the VFS may mount from it
@@ -1532,29 +1502,20 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         klog(.warn, "rng", "SYS_RANDOM has no entropy source", 0)
     }
     pkgStoreInit()      // P3: read active package-store generation, if present
-    if !pkgStoreS4dReadinessSelfTest() {
-        kpanic("S4d package-store lock boundary self-test failed")
-    }
+    bootCheck(pkgStoreS4dReadinessSelfTest(), orPanic: "S4d package-store lock boundary self-test failed")
     klog(.info, "smp", "S4d OK: package-store lock boundary ready", UInt64(pkgStoreS4dLockAcquireCount()))
     vfsInit()           // M11c: serves the read-only base from disk when present
     runFsyncProbeD2()   // D2: confirm the data-disk durable-sync path
-    if !vfsS4bReadinessSelfTest() {
-        kpanic("S4b VFS lock boundary self-test failed")
-    }
+    bootCheck(vfsS4bReadinessSelfTest(), orPanic: "S4b VFS lock boundary self-test failed")
     klog(.info, "smp", "S4b OK: VFS lock boundary ready", UInt64(vfsS4bLockAcquireCount()))
-    if !swiftos_heap_s4c_self_test() {
-        kpanic("S4c kernel heap lock boundary self-test failed")
-    }
+    bootCheck(swiftos_heap_s4c_self_test(), orPanic: "S4c kernel heap lock boundary self-test failed")
     klog(.info, "smp", "S4c OK: kernel heap lock boundary ready", UInt64(swiftos_heap_lock_acquire_count()))
     espProbe()          // U1g-4a: locate the ESP on the GPT boot disk (if attached on mmio)
     runVirtioNetProbe() // net-a: virtio-net + sans-IO ARP/ICMP against slirp
-    if !netS4eReadinessSelfTest() {
-        kpanic("S4e network lock boundary self-test failed")
-    }
+    bootCheck(netS4eReadinessSelfTest(), orPanic: "S4e network lock boundary self-test failed")
     klog(.info, "smp", "S4e OK: network lock boundary ready", UInt64(netS4eLockAcquireCount()))
-    if !smpPerCpuUtilizationSelfTest(platform.cpuCount) {
-        kpanic("S5a per-CPU utilization counter self-test failed")
-    }
+    bootCheck(smpPerCpuUtilizationSelfTest(platform.cpuCount),
+              orPanic: "S5a per-CPU utilization counter self-test failed")
     klog(.info, "smp", "S5a OK: per-CPU utilization counters ready", UInt64(platform.cpuCount))
     usbProbe()          // USB M1: bring up the xHCI controller and detect attached devices
     ttyInit()
@@ -1609,9 +1570,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     } else {
         // Opt-in full milestone sequence (FDT /chosen/bootargs selftest=1).
         runSchedulerDemo()
-        if !smpS2cNoSecondaryKernelSchedulerExecution() {
-            kpanic("S2c secondary kernel scheduler execution guard failed")
-        }
+        bootCheck(smpS2cNoSecondaryKernelSchedulerExecution(),
+                  orPanic: "S2c secondary kernel scheduler execution guard failed")
         klog(.info, "smp", "S2c OK: no secondary kernel scheduler execution", UInt64(platform.cpuCount))
         runProcessDemo()
         runArgvDemo()
@@ -1620,9 +1580,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         runNewlibDemo()
         let ranConcurrentDemo = runConcurrentDemo()
         if ranConcurrentDemo {
-            if !processCoprocPairDispatchTelemetrySelfTest() {
-                kpanic("S2g coproc dispatch telemetry guard failed")
-            }
+            bootCheck(processCoprocPairDispatchTelemetrySelfTest(),
+                      orPanic: "S2g coproc dispatch telemetry guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S2h OK: coproc pair dispatched across scheduler CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1631,9 +1590,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranS5bPlacementDemo = runS5bPlacementDemo()
         if ranS5bPlacementDemo {
-            if !processS5bPlacementTelemetrySelfTest() {
-                kpanic("S5b scheduler placement telemetry guard failed")
-            }
+            bootCheck(processS5bPlacementTelemetrySelfTest(),
+                      orPanic: "S5b scheduler placement telemetry guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5b OK: EL0 scheduler placed batch across CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1642,9 +1600,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranS5cPlacementStressDemo = runS5cPlacementStressDemo()
         if ranS5cPlacementStressDemo {
-            if !processS5cPlacementStressSelfTest() {
-                kpanic("S5c scheduler placement stress guard failed")
-            }
+            bootCheck(processS5cPlacementStressSelfTest(),
+                      orPanic: "S5c scheduler placement stress guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5c OK: repeated EL0 placement stress crossed CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1653,9 +1610,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranS5dFanoutDemo = runS5dFanoutDemo()
         if ranS5dFanoutDemo {
-            if !processS5dFanoutSelfTest() {
-                kpanic("S5d scheduler fanout guard failed")
-            }
+            bootCheck(processS5dFanoutSelfTest(), orPanic: "S5d scheduler fanout guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5d OK: EL0 fanout crossed scheduler CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1664,9 +1619,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranS5eThreadFanoutDemo = runS5eThreadFanoutDemo()
         if ranS5eThreadFanoutDemo {
-            if !processS5eThreadFanoutSelfTest() {
-                kpanic("S5e thread fanout guard failed")
-            }
+            bootCheck(processS5eThreadFanoutSelfTest(), orPanic: "S5e thread fanout guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5e OK: shared-address-space threads crossed CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1675,9 +1628,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranS5fRunAnyPlacementDemo = runS5fRunAnyPlacementDemo()
         if ranS5fRunAnyPlacementDemo {
-            if !processS5fRunAnyPlacementSelfTest() {
-                kpanic("S5f run-any placement guard failed")
-            }
+            bootCheck(processS5fRunAnyPlacementSelfTest(), orPanic: "S5f run-any placement guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5f OK: run-any placement covered scheduler CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1686,9 +1637,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         }
         let ranSmpRaceStressDemo = runSmpRaceStressDemo()
         if ranSmpRaceStressDemo {
-            if !processS5fRunAnyPlacementSelfTest() {
-                kpanic("SMPRACE placement guard failed")
-            }
+            bootCheck(processS5fRunAnyPlacementSelfTest(), orPanic: "SMPRACE placement guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "SMPRACE OK: concurrent churn crossed scheduler CPUs", UInt64(platform.cpuCount))
             } else {
@@ -1720,65 +1669,48 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         runReclaimDemo()
         runOrphanReapDemo()
         runPsDemo()
-        if !processMultiCpuSchedulerPostRunSelfTest() {
-            kpanic("S2 multi-CPU process scheduler post-run guard failed")
-        }
+        bootCheck(processMultiCpuSchedulerPostRunSelfTest(),
+                  orPanic: "S2 multi-CPU process scheduler post-run guard failed")
         klog(.info, "smp", "S2h OK: process scheduler quiesced after multi-CPU dispatch", UInt64(platform.cpuCount))
-        if !processSecondaryEl0GateHeldSelfTest() {
-            kpanic("S2h secondary EL0 gate guard failed")
-        }
+        bootCheck(processSecondaryEl0GateHeldSelfTest(), orPanic: "S2h secondary EL0 gate guard failed")
         klog(.info, "smp", "S2h OK: secondary EL0 gate closed after restricted dispatch", UInt64(platform.cpuCount))
         // S5g: after the restricted gates have closed cleanly, permanently ungate
         // multi-CPU EL0 for ordinary userland (init and everything after).
         let ranS5gDefaultMultiCpu = runS5gDefaultMultiCpuEl0()
         if ranS5gDefaultMultiCpu {
-            if !processS5gDefaultPlacementSelfTest() {
-                kpanic("S5g default multi-CPU EL0 placement guard failed")
-            }
+            bootCheck(processS5gDefaultPlacementSelfTest(),
+                      orPanic: "S5g default multi-CPU EL0 placement guard failed")
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5g OK: default multi-CPU EL0 covered scheduler CPUs", UInt64(platform.cpuCount))
             } else {
                 klog(.info, "smp", "S5g OK: default multi-CPU EL0 CPU0 fallback", UInt64(platform.cpuCount))
             }
         }
-        if !processAddressSpaceCpuMaskPostRunSelfTest() {
-            kpanic("S3a address-space CPU mask guard failed")
-        }
+        bootCheck(processAddressSpaceCpuMaskPostRunSelfTest(),
+                  orPanic: "S3a address-space CPU mask guard failed")
         klog(.info, "smp", "S3a OK: address-space CPU masks matched dispatch CPUs", UInt64(platform.cpuCount))
-        if !smpS3bIpiSchedulerBoundarySelfTest() {
-            kpanic("S3b IPI scheduler boundary guard failed")
-        }
+        bootCheck(smpS3bIpiSchedulerBoundarySelfTest(), orPanic: "S3b IPI scheduler boundary guard failed")
         klog(.info, "smp", "S3b OK: IPI delivery stayed scheduler-safe", UInt64(platform.cpuCount))
-        if !smpS3cTlbShootdownSchedulerBoundarySelfTest() {
-            kpanic("S3c TLB shootdown scheduler boundary guard failed")
-        }
+        bootCheck(smpS3cTlbShootdownSchedulerBoundarySelfTest(),
+                  orPanic: "S3c TLB shootdown scheduler boundary guard failed")
         klog(.info, "smp", "S3c OK: TLB shootdown path stayed scheduler-safe", UInt64(platform.cpuCount))
-        if !processAddressSpaceTlbFlushPostRunSelfTest() {
-            kpanic("S3d address-space TLB flush facade guard failed")
-        }
+        bootCheck(processAddressSpaceTlbFlushPostRunSelfTest(),
+                  orPanic: "S3d address-space TLB flush facade guard failed")
         klog(.info, "smp", "S3d OK: address-space TLB flush matched dispatch CPUs", UInt64(platform.cpuCount))
-        if !pmmS4aLockBoundaryHeldSelfTest() {
-            kpanic("S4a PMM lock boundary did not stay balanced")
-        }
-        if !smpS4aPmmStressSchedulerBoundarySelfTest() {
-            kpanic("S4a PMM stress scheduler boundary failed")
-        }
+        bootCheck(pmmS4aLockBoundaryHeldSelfTest(), orPanic: "S4a PMM lock boundary did not stay balanced")
+        bootCheck(smpS4aPmmStressSchedulerBoundarySelfTest(),
+                  orPanic: "S4a PMM stress scheduler boundary failed")
         klog(.info, "smp", "S4a OK: PMM lock boundary stayed balanced", UInt64(pmmS4aLockContentionCount()))
-        if !vfsS4bLockBoundaryHeldSelfTest() {
-            kpanic("S4b VFS lock boundary did not stay balanced")
-        }
+        bootCheck(vfsS4bLockBoundaryHeldSelfTest(), orPanic: "S4b VFS lock boundary did not stay balanced")
         klog(.info, "smp", "S4b OK: VFS lock boundary stayed balanced", UInt64(vfsS4bLockContentionCount()))
-        if !swiftos_heap_lock_boundary_self_test() {
-            kpanic("S4c kernel heap lock boundary did not stay balanced")
-        }
+        bootCheck(swiftos_heap_lock_boundary_self_test(),
+                  orPanic: "S4c kernel heap lock boundary did not stay balanced")
         klog(.info, "smp", "S4c OK: kernel heap lock boundary stayed balanced", UInt64(swiftos_heap_lock_contention_count()))
-        if !pkgStoreS4dLockBoundaryHeldSelfTest() {
-            kpanic("S4d package-store lock boundary did not stay balanced")
-        }
+        bootCheck(pkgStoreS4dLockBoundaryHeldSelfTest(),
+                  orPanic: "S4d package-store lock boundary did not stay balanced")
         klog(.info, "smp", "S4d OK: package-store lock boundary stayed balanced", UInt64(pkgStoreS4dLockContentionCount()))
-        if !netS4eLockBoundaryHeldSelfTest() {
-            kpanic("S4e network lock boundary did not stay balanced")
-        }
+        bootCheck(netS4eLockBoundaryHeldSelfTest(),
+                  orPanic: "S4e network lock boundary did not stay balanced")
         klog(.info, "smp", "S4e OK: network lock boundary stayed balanced", UInt64(netS4eLockContentionCount()))
         klogRing(.info, "log_export", "tail serialization ready")
         logDumpRecent(32)

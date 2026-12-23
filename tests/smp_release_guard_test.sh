@@ -1022,7 +1022,7 @@ if ! grep -Fq 'private let sysInfoLegacySize = 64' "$PROCESS_SWIFT" ||
   exit 1
 fi
 
-if ! grep -Fq 'if !smpPerCpuUtilizationSelfTest(platform.cpuCount)' "$MAIN_SWIFT" ||
+if ! grep -Fq 'bootCheck(smpPerCpuUtilizationSelfTest(platform.cpuCount)' "$MAIN_SWIFT" ||
    ! grep -Fq 'S5a OK: per-CPU utilization counters ready' "$MAIN_SWIFT" ||
    ! grep -Fq 'smpRecordIdleTickForCurrentCpu()' "$MAIN_SWIFT"; then
   echo "FAIL: S5a boot/IRQ path must publish utilization readiness and parked-secondary idle ticks." >&2
