@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // cellcapprobe.swift — C6d cell lifecycle (resource cap + enumerate + teardown).
 //
-// Runs as a capConsole boot principal. It proves the C6d slice:
+// Runs as a capConsole principal. It proves the C6d slice:
 //   1. a cell created with a hard resident-page cap refuses a new member once the
 //      cell's aggregate resident pages reach the ceiling (cell_spawn -> ENOMEM);
 //   2. cell_pids enumerates the cell's live members by tag (the supervisor's "walk

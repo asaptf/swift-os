@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // cellsvcprobe.swift — C6e end-to-end "one service per cell" supervisor probe.
 //
-// The payoff of the C6 arc: a small cell supervisor (capConsole boot principal)
+// The payoff of the C6 arc: a small cell supervisor (capConsole principal)
 // assembles a cell = { a namespace root view + a restricted handle set + a resource
 // cap }, launches a real request/reply service (/bin/cellhello) inside it, drives a
 // live round-trip over the granted endpoints, confirms the service is isolated

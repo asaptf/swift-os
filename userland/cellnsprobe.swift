@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // cellnsprobe.swift — C6c per-cell namespace-root supervisor probe.
 //
-// Runs as a capConsole boot principal in globalCell (unconfined). It proves the
+// Runs as a capConsole principal in globalCell (unconfined). It proves the
 // C6c namespace model:
 //   1. the default cell is unconfined — the supervisor can open /etc/motd;
 //   2. cell_create("/www", ...) makes a cell whose VFS root is /www;

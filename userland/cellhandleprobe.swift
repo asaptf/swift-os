@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // cellhandleprobe.swift — C7b: per-cell handle cap enforcement.
 //
-// Runs as a capConsole boot principal. C7a hardened the resident-page cap; C7b adds a
+// Runs as a capConsole principal. C7a hardened the resident-page cap; C7b adds a
 // per-cell HANDLE cap, folded into cell_create (symmetric with the page cap). This
 // supervisor proves:
 //   1. it creates a cell with a hard handle cap and launches one /bin/cellopener into

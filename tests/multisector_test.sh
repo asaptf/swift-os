@@ -16,103 +16,24 @@
 #     if that large, multi-chunk read is byte-exact -> "M12c: shell ready"
 #
 # A regression in the multi-sector logic (off-by-one sector count, chunk-boundary
-# copy slip, capacity clamp) corrupts one of these and the matching marker never
-# appears.
+# copy slip, capacity clamp) corrupts one of these.
 
 set -u
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/bootargs.sh
-source "$ROOT/tests/lib/bootargs.sh"
-KERNEL="$ROOT/build/kernel.elf"
-DTB="$ROOT/build/virt.dtb"
-DISK="$ROOT/build/base.img"
-QEMU="${QEMU:-qemu-system-aarch64}"
+# shellcheck source=tests/lib/guest_shell.sh
+source "$ROOT/tests/lib/guest_shell.sh"
 
-[[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
-[[ -f "$DISK" ]]   || { echo "FAIL: $DISK missing (make base-image)" >&2; exit 2; }
+guest_boot
+guest_login root    # loads busybox.elf
+guest_expect \
+  "base image signature verified (ed25519)" \
+  "M11c: read-only base mounted from disk"
 
-LOG="$(mktemp -t swiftos-msec-log.XXXXXX)"
-SELFTEST_DTB=""
-PIDFILE="$(mktemp -t swiftos-msec-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-msec-in.XXXXXX)"; mkfifo "$INFIFO"
-QP=""
-stop_qemu() {
-  if [[ -f "$PIDFILE" ]]; then
-    local pid; pid="$(cat "$PIDFILE" 2>/dev/null || true)"
-    [[ -n "$pid" ]] && { kill "$pid" 2>/dev/null || true; sleep 0.2; kill -9 "$pid" 2>/dev/null || true; }
-  fi
-  [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
-}
-trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO" "${SELFTEST_DTB:-}"' EXIT
+guest_run 'cat /etc/motd'
+guest_expect "Welcome to swift-os."
 
-dtb_args=()
-SELFTEST_DTB="$(mktemp -t swiftos-selftest.XXXXXX.dtb)"
-bake_selftest_dtb "$DTB" "${SELFTEST_DTB:-}" || exit 2
-[[ -f "${SELFTEST_DTB:-}" ]] && dtb_args=(-device "loader,file=${SELFTEST_DTB:-},addr=0x4FF00000,force-raw=on")
+guest_status /bin/hello    # a small ELF; it exits with 7
+[[ "$GUEST_STATUS" == 7 ]] || guest_fail "/bin/hello exited with status $GUEST_STATUS, not 7"
 
-await() {  # await MARKER [MAXSEC]
-  local marker="$1" max="${2:-30}" n=0
-  while (( n < max * 10 )); do
-    grep -qF "$marker" "$LOG" 2>/dev/null && return 0
-    sleep 0.1; n=$((n + 1))
-  done
-  return 1
-}
-
-# Byte-by-byte serial drive (see tests/ab_activate_test.sh): the emulated PL011 RX
-# FIFO drops bursts, so settle then write one char at a time.
-send() {
-  sleep 0.3
-  local s="$1" i
-  for (( i = 0; i < ${#s}; i++ )); do printf '%s' "${s:i:1}" >&3; sleep 0.03; done
-}
-
-: > "$LOG"
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot -pidfile "$PIDFILE" \
-  -global virtio-mmio.force-legacy=false "${dtb_args[@]}" \
-  -drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on" \
-  -device virtio-blk-device,drive=swosbase \
-  -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
-QP=$!; exec 3<>"$INFIFO"
-
-ok=1
-fail() { echo "FAIL: $1" >&2; ok=0; }
-
-# Signed metadata region read byte-exact (Ed25519 over header|entries|strings).
-await "base image signature verified (ed25519)" 60 || fail "base image signature did not verify (multi-sector metadata read)"
-await "M11c: read-only base mounted from disk" 30 || fail "base did not mount"
-# A small payload file read correctly during the non-interactive demo.
-await "cat /etc/motd: Welcome to swift-os." 60 || fail "etc/motd content wrong (multi-sector payload read)"
-# A small ELF loaded + run via virtioBlkReadRange.
-await "M6 OK: ELF process exited, code 7" 60 || fail "demo ELF did not load/run (multi-sector ELF read)"
-
-# The large multi-chunk read: launching the ash shell loads busybox.elf (~1.1 MB)
-# through a single virtioBlkReadRange spanning ~18 of the 64 KiB chunks.
-if await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"; then
-  send $'tty-line\n'
-  await "M7 tty: running; press Ctrl-C" 40 || fail "could not pass ttydemo"
-  send $'\003'
-  await "swift-os login:" 90 || fail "no login prompt"
-  send $'root\n'
-  await "Password:" 90 || fail "no password prompt"
-  send $'swordfish\n'
-  await "M12c: shell ready" 120 || fail "busybox shell did not launch (large multi-chunk ELF read corrupted)"
-  await_shell_ready "$LOG" 60 || fail "guest shell not reading after login"
-  send $'cat /etc/motd\n'
-  await "Welcome to swift-os." 30 || fail "shell could not read /etc/motd"
-else
-  fail "did not reach ttydemo"
-fi
-exec 3>&-; stop_qemu; QP=""
-
-if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: multi-sector virtio-blk — signed metadata, payload files, and a ~1.1 MB busybox ELF all read byte-exact through multi-sector requests"
-  exit 0
-fi
-echo "--- serial (last boot) ---" >&2
-sed 's/\r//' "$LOG" | tail -40 >&2
-exit 1
+guest_pass "multi-sector virtio-blk: signed metadata, payload files and a ~1.1 MB busybox ELF read byte-exact"

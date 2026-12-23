@@ -4,7 +4,7 @@
 // First step of moving the network stack toward a restartable userland service:
 // prove the NIC's MMIO authority can reach userland the same way the virtio-input
 // grant did (C5h), WITHOUT disturbing the in-kernel net driver that keeps owning
-// the NIC (sshd/nginx/DHCP depend on it). Run at boot as a capConsole principal, it
+// the NIC (sshd/nginx/DHCP depend on it). Run as a capConsole principal, it
 // claims the mappable `virtio-net.0` grant, sys_device_mmap's the transport window,
 // and reads the read-only identity registers (MagicValue/DeviceID) plus the
 // device-config MAC address through the mapping. Reading these registers does not

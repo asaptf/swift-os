@@ -118,7 +118,7 @@ private let milestones: [Milestone] = [
         roadmapNeedle: "### C5a — restartable driver-service supervisor smoke (DONE, 2026-06-10)",
         notesNeedle: "### C5a — restartable driver-service supervisor smoke (DONE, 2026-06-10)",
         target: "c5-driver-service-test",
-        targetFragments: ["./tests/driver_service_test.sh"],
+        targetFragments: ["C5_INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
         markerNeedles: ["C5a OK: restartable driver service recovered over IPC"],
         docsNeedles: ["make c5-driver-service-test"]
     ),
@@ -145,7 +145,7 @@ private let milestones: [Milestone] = [
         roadmapNeedle: "### C5d — virtio-input discovery metadata (DONE, 2026-06-10)",
         notesNeedle: "### C5d — virtio-input discovery metadata (DONE, 2026-06-10)",
         target: "c5-device-metadata-test",
-        targetFragments: ["C5_INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
+        targetFragments: ["c5-driver-service-test"],
         markerNeedles: ["C5d OK: virtio input discovery metadata surfaced"],
         docsNeedles: ["make c5-device-metadata-test"]
     ),
@@ -154,7 +154,7 @@ private let milestones: [Milestone] = [
         roadmapNeedle: "### C5e — device authority envelope preflight (DONE, 2026-06-10)",
         notesNeedle: "### C5e — device authority envelope preflight (DONE, 2026-06-10)",
         target: "c5-device-authority-test",
-        targetFragments: ["C5_AUTHORITY_TEST=1", "C5_INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
+        targetFragments: ["c5-driver-service-test"],
         markerNeedles: ["C5e OK: device authority withheld until explicit handoff"],
         docsNeedles: ["make c5-device-authority-test"]
     ),
