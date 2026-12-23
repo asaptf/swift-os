@@ -1255,6 +1255,7 @@ diagnostic fixtures than stable application interfaces.
 | `swos-kstage` | `swos-kstage` | Copy the active ESP kernel slot image into the inactive kernel slot and verify it. | `tests/uefi_kstage_test.sh` |
 | `swos-kactivate` | `swos-kactivate` | Select the inactive ESP kernel slot in loader-managed `kernel-state` for the next boot. | `tests/uefi_kactivate_test.sh` |
 | `swos-kconfirm` | `swos-kconfirm` | Mark the booted ESP kernel slot confirmed healthy. | `tests/uefi_kconfirm_test.sh` |
+| `kill` | `kill [-SIGNAL] PID...` | Send a signal, by default TERM, to processes. `SIGNAL` is a number or one of HUP, INT, QUIT, ABRT, KILL, ALRM, TERM, USR1 and USR2; 0 only checks. Exits with 1 if a signal could not be sent, with 2 for wrong usage. | Built by `make base-image` |
 | `reboot` | `reboot` | Flush `/data` and warm-reboot the machine via PSCI `SYSTEM_RESET`. Needs `capConsole`; a non-console principal is refused. | `tests/reboot_test.sh` |
 | `shutdown` | `shutdown` | Flush `/data` and power the machine off via PSCI `SYSTEM_OFF` (QEMU `virt` exits). Needs `capConsole`; a non-console principal is refused. | `tests/reboot_test.sh` |
 | `cellstatprobe` | `cellstatprobe` | C6a: fork children and assert `cell_stat` aggregates the live per-cell `{processes, residentPages, handles}` domain and reclaims reaped charge. | `tests/c6_cell_accounting_test.sh` |

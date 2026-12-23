@@ -205,6 +205,7 @@ Common native Swift tools:
 | `passwd`, `sudo` | Change your own password; run a command with elevated authority |
 | `pkg` | Install, list, inspect, and remove packages |
 | `crond` | Scheduled jobs from `/etc/crontab` and `/data/crond/crontab` |
+| `kill` | Send a signal to processes, by default TERM |
 | `uptime`, `reboot`, `shutdown` | Uptime and power control |
 | `swupdate` | Signed site and OS updates (`swupdate site`, `swupdate os`, `swupdate confirm`) |
 | `acme` | Native ACME client for TLS certificates |

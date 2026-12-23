@@ -633,6 +633,7 @@ USER_PS_ELF := $(BUILD)/ps.elf
 USER_ID_ELF := $(BUILD)/id.elf
 USER_SUDO_ELF := $(BUILD)/sudo.elf
 USER_REBOOT_ELF := $(BUILD)/reboot.elf
+USER_KILL_ELF := $(BUILD)/kill.elf
 USER_SHUTDOWN_ELF := $(BUILD)/shutdown.elf
 USER_LOGTAIL_ELF := $(BUILD)/logtail.elf
 USER_LOGTAILPROBE_ELF := $(BUILD)/logtail-probe.elf
@@ -732,6 +733,7 @@ BASE_EXEC_ELFS := \
 	$(USER_ID_ELF) \
 	$(USER_SUDO_ELF) \
 	$(USER_REBOOT_ELF) \
+	$(USER_KILL_ELF) \
 	$(USER_SHUTDOWN_ELF) \
 	$(USER_LOGTAIL_ELF) \
 	$(USER_LOGTAILPROBE_ELF) \
@@ -1194,6 +1196,9 @@ $(BUILD)/user_tls_ts_probe.o: userland/tls-ts-probe.swift userland/lib/swift_use
 $(BUILD)/user_reboot.o: userland/reboot.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/reboot.swift -o $@
 
+$(BUILD)/user_kill.o: userland/kill.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/kill.swift -o $@
+
 $(BUILD)/user_shutdown.o: userland/shutdown.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/shutdown.swift -o $@
 
@@ -1638,6 +1643,9 @@ $(USER_TLSTSPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)
 
 $(USER_REBOOT_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_reboot.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_reboot.o -o $@
+
+$(USER_KILL_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_kill.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_kill.o -o $@
 
 $(USER_SHUTDOWN_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_shutdown.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_shutdown.o -o $@
@@ -4713,6 +4721,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_ID_ELF) $(BASE_ROOT)/bin/id
 	cp $(USER_SUDO_ELF) $(BASE_ROOT)/bin/sudo
 	cp $(USER_REBOOT_ELF) $(BASE_ROOT)/bin/reboot
+	cp $(USER_KILL_ELF) $(BASE_ROOT)/bin/kill
 	cp $(USER_SHUTDOWN_ELF) $(BASE_ROOT)/bin/shutdown
 	cp $(USER_LOGTAIL_ELF) $(BASE_ROOT)/bin/logtail
 	cp $(USER_LOGTAILPROBE_ELF) $(BASE_ROOT)/bin/logtail-probe
