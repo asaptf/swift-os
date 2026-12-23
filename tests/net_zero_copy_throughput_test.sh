@@ -13,13 +13,16 @@ SEND_CHAR_DELAY="${NET_ZC_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${NET_ZC_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/hostfwd_lanes.sh
+source "$ROOT/tests/lib/hostfwd_lanes.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
-HOST_PORT="${NET_ZC_HOST_PORT:-$((24000 + ($$ % 20000)))}"
 TOTAL=32
 CONC=8
+# First of CONC consecutive host ports, one per simultaneous request.
+HOST_PORT="${NET_ZC_HOST_PORT:-$((24000 + CONC * ($$ % 2500)))}"
 EXPECT="hello from the swift-os static file server"
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
@@ -69,7 +72,7 @@ set +u
   "${dtb_args[@]}" \
   -drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on" \
   -device virtio-blk-device,drive=swosbase \
-  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:${HOST_PORT}-:8080 \
+  -netdev "user,id=n0$(hostfwd_lanes 127.0.0.1 "$HOST_PORT" "$CONC" 8080)" \
   -device virtio-net-device,netdev=n0 \
   -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!
@@ -105,7 +108,7 @@ if [[ "$listening" -eq 1 ]]; then
     batch=0
     while (( batch < CONC && launched < TOTAL )); do
       out="$OUTDIR/resp.$launched"
-      curl -s -m 8 "http://127.0.0.1:${HOST_PORT}/hello.txt" > "$out" 2>/dev/null &
+      curl -s -m 8 "http://127.0.0.1:$((HOST_PORT + batch))/hello.txt" > "$out" 2>/dev/null &
       pids="$pids $!"
       launched=$((launched + 1))
       batch=$((batch + 1))
