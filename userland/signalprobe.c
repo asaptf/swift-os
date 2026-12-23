@@ -190,6 +190,33 @@ int main(void) {
     }
     printf("signalprobe: child SIGTERM status OK\n");
 
+    // WNOHANG: 0 while the child runs, its pid once it has ended, then ECHILD. A
+    // kernel that ignores the option blocks in the first call.
+    child = fork();
+    if (child < 0) { fail("fork for WNOHANG"); }
+    if (child == 0) {
+        struct timespec ts;
+        ts.tv_sec = 10;
+        ts.tv_nsec = 0;
+        for (;;) { nanosleep(&ts, NULL); }
+    }
+    status = 12345;
+    if (waitpid(child, &status, WNOHANG) != 0) { fail("WNOHANG pid, child runs"); }
+    if (waitpid(-1, &status, WNOHANG) != 0) { fail("WNOHANG any, child runs"); }
+    if (waitpid(-1, &status, WNOHANG | WUNTRACED) != 0) { fail("WNOHANG|WUNTRACED"); }
+    if (status != 12345) { fail("WNOHANG touched the status"); }
+    if (kill(child, SIGTERM) != 0) { fail("kill WNOHANG child"); }
+    reaped = 0;
+    for (int i = 0; i < 250 && reaped == 0; i++) {
+        reaped = waitpid(-1, &status, WNOHANG);
+        if (reaped == 0) { tiny_sleep(); }
+    }
+    if (reaped != child) { fail("WNOHANG did not reap"); }
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGTERM) { fail("WNOHANG status"); }
+    errno = 0;
+    if (waitpid(-1, &status, WNOHANG) != -1 || errno != ECHILD) { fail("WNOHANG no child"); }
+    printf("signalprobe: waitpid WNOHANG OK\n");
+
     // Default-action terminate is not special to SIGTERM: kill a sleeping child
     // with SIGINT, SIGKILL, and SIGSEGV and confirm each reports the matching
     // 128+signo status. (SIGKILL in particular must always terminate.)

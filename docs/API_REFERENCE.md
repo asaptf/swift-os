@@ -87,7 +87,7 @@ source, then follow its Makefile rule and acceptance test.
 | C libuv signal watcher compatibility | `userland/uvsignalprobe.c` | `pthread_sigmask` facade plus handler-to-pipe wake path | `./tests/uvsignal_test.sh` |
 | C libuv atfork compatibility | `userland/uvatforkprobe.c` | `pthread_atfork` prepare/parent/child handler ordering around `fork` | `./tests/uvatfork_test.sh` |
 | C libuv process spawn compatibility | `userland/uvspawnprobe.c` | `fork`/`execvp` close-on-exec error-pipe handshake, `dup2` stdio mapping, and `waitpid` status used by libuv's Unix `uv_spawn` path | `./tests/uvspawn_test.sh` |
-| C signal lifecycle compatibility | `userland/signalprobe.c` | `sigaction`, `signal`, `raise`, current-process handler frames via `sigreturn`, `kill(pid, 0)`, `kill(pid, SIGTERM)`, `waitpid` signaled status | `./tests/signal_test.sh` |
+| C signal lifecycle compatibility | `userland/signalprobe.c` | `sigaction`, `signal`, `raise`, current-process handler frames via `sigreturn`, `kill(pid, 0)`, `kill(pid, SIGTERM)`, `waitpid` signaled status and `WNOHANG` | `./tests/signal_test.sh` |
 | System and process statistics | `userland/top.swift`, `userland/ps.swift` | `sysinfo`, `procstat`, `swiftos_sys_*`, `swiftos_top_*` | `./tests/top_test.sh`, `./tests/boot_test.sh` |
 | C realtime and monotonic clocks | `userland/clockprobe.c` | `clock_gettime`, `clock_getres`, `nanosleep`, `SYS_TIME`, `SYS_SYSINFO` | `./tests/clock_test.sh` |
 | Package install and package store | `userland/pkg.swift`, `userland/pkghello.swift` | `pkg_install`, `pkg_info`, `pkg_remove`, `/bin/pkg` repository workflow | `make package-local-install-test`, `make package-remove-test`, `make package-repo-install-test`, `make package-ports-seed-repo-install-test`, `make package-static-host-repo-install-test`, `make package-static-host-dns-repo-install-test` |
@@ -208,7 +208,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 10 | `kill` | `pid`, `sig` | 0, negative error, or termination through signal delivery |
 | 11 | `getpid` | none | process id |
 | 12 | `spawn` | `path`, `argv` | child exit status or negative error |
-| 13 | `waitpid` | `pid`, `status*`, `options` (ignored) | pid or negative error |
+| 13 | `waitpid` | `pid`, `status*`, `options` | pid, 0 with `WNOHANG` when no matching child has exited, or negative error |
 | 14 | `stat` | `path`, `kstat*` | 0 or negative error |
 | 15 | `fstat` | `fd`, `kstat*` | 0 or negative error |
 | 16 | `getdents` | `fd`, `buf`, `count` | bytes copied or negative error |
@@ -1389,6 +1389,11 @@ SwiftOS signal support is deliberately narrow while the runtime port matures:
 - `kill(pid, 0)` probes positive PIDs.
 - `kill(pid, SIGTERM)` terminates a child under the default disposition.
 - `waitpid` reports signaled children with the signal number in the low bits.
+- `waitpid` with `WNOHANG` (1) never blocks: it returns 0 when matching children
+  exist but none has exited, and `-ECHILD` when there is no such child. Other option
+  bits are ignored; `WUNTRACED` has nothing to report because processes do not stop.
+- The kernel does not send `SIGCHLD`, and `sigsuspend` in the compat layer returns at
+  once. A port that sleeps until `SIGCHLD` has to block in `waitpid` instead.
 
 Process groups, enforced signal masks, running another process's custom handler
 through `kill`, and complete libuv-style signal watcher semantics are not
@@ -1667,7 +1672,7 @@ with `path` and the given argv. Together they back `/bin/sudo`.
 `swiftos_pty_spawn_shell` forks and execs an interactive shell with `slave_fd`
 wired to the child's stdin/stdout/stderr (all other fds closed). It returns the
 child pid in the parent, or a negative value on fork error, and never returns in
-the child. `swiftos_waitpid` waits for `pid` to exit and writes the wait-encoded
+the child. `swiftos_waitpid` blocks until `pid` exits and writes the wait-encoded
 status to `*status` (the exit code is `(status >> 8) & 0xff`); it returns the
 pid, or a negative value on error.
 

@@ -108,6 +108,7 @@ for marker in \
   "signalprobe: sigreturn privileged state OK" \
   "signalprobe: sigreturn kernel addresses OK" \
   "signalprobe: child SIGTERM status OK" \
+  "signalprobe: waitpid WNOHANG OK" \
   "signalprobe: multi-signal default terminate OK" \
   "SIGNALPROBE-OK"; do
   if grep -qF "$marker" <<<"$clean"; then

@@ -26,8 +26,8 @@
 //
 // Each fired job runs as `/bin/sh -c "<command>"` so redirection/pipes work and
 // argv[0] selects the busybox applet. Jobs run synchronously and are reaped on
-// return; a job that never exits stalls the scheduler (WNOHANG is not yet in the
-// kernel waitpid — a documented v1 limitation; see docs/NOTES.md).
+// return; a job that never exits stalls the scheduler (a documented v1
+// limitation; see docs/NOTES.md).
 
 // open(2) flags (kernel ABI, kernel/vfs/vfs.swift).
 private let oRdOnly: Int32 = 0

@@ -216,7 +216,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
                                                   setuid: ex.setuid, setuidOwner: ex.owner)
         }
     } else if number == sysWaitpid {
-        result = processWaitpid(Int(bitPattern: frame[0]), frame[1])
+        result = processWaitpid(Int(bitPattern: frame[0]), frame[1], UInt32(truncatingIfNeeded: frame[2]))
     } else if number == sysStat {
         result = vfsStat(path: frame[0], statbuf: frame[1])
     } else if number == sysFstat {

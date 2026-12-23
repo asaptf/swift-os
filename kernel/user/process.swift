@@ -4246,10 +4246,15 @@ func processNanosleep(seconds: UInt, nanos: UInt) -> Int {
     return result
 }
 
+/// waitpid option: return 0 instead of blocking. The other options are ignored;
+/// WUNTRACED asks for stopped children, and processes here do not stop.
+private let waitNoHang: UInt32 = 1
+
 /// waitpid(pid, *status, opts): reap a (matching) zombie child, blocking until
-/// one is available. Returns the child pid, -10 (ECHILD) if there is no such
-/// child, or -4 (EINTR) when a signal arrives first.
-func processWaitpid(_ pid: Int, _ statusVA: UInt) -> Int {
+/// one is available. Returns the child pid, 0 if WNOHANG is set and no matching
+/// child has exited, -10 (ECHILD) if there is no such child, or -4 (EINTR) when a
+/// signal arrives first.
+func processWaitpid(_ pid: Int, _ statusVA: UInt, _ options: UInt32) -> Int {
     let parent = currentProcessSlot()
     guard parent >= 0 else { return Errno.child.code }
     if statusVA != 0 && userWritableBuffer(statusVA, 4) == nil { return Errno.invalid.code }
@@ -4280,6 +4285,7 @@ func processWaitpid(_ pid: Int, _ statusVA: UInt) -> Int {
             return found + 1
         }
         if live == 0 { return Errno.child.code } // ECHILD
+        if options & waitNoHang != 0 { return 0 }
         if signalPendingForCurrent() {
             pWait[parent] = waitNone
             return Errno.intr.code

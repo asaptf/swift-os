@@ -8655,10 +8655,11 @@ and the jobs durably append to `/data/crond/last-run`.
 
 Two deliberate v1 limitations, recorded not hidden:
 
-- **Synchronous reap.** The kernel `processWaitpid` ignores its `options` arg —
-  there is no `WNOHANG`. So crond runs each fired job to completion (blocking)
+- **Synchronous reap.** The kernel `processWaitpid` ignored its `options` arg at
+  the time, so there was no `WNOHANG`. crond runs each fired job to completion (blocking)
   rather than reaping asynchronously; a job that never exits stalls the scheduler.
-  Fine for short cron jobs; revisit if/when the kernel grows `WNOHANG`.
+  Fine for short cron jobs. The kernel has `WNOHANG` since 2026-12-23; crond does
+  not use it yet.
 - **Auto-started at boot (since CR3).** crond is in the default `/etc/swos/services`
   and started by swos-init as a child (sibling of the login shell). Enabling it
   first exposed — then required fixing — the CR2 console-hang bug; see CR3 below.
@@ -8711,6 +8712,11 @@ the console tests run commands directly, which is why auto-start breaks them.
 
 Diagnostic instrumentation (process dump, alloc/exec/waitpid failure logs) was
 reverted — it was diagnostic only. Fixed in CR3, below.
+
+**Correction (2026-12-23):** the `wait(-1)` in question was not blocking by request.
+ash passed `WNOHANG` and the kernel ignored it. CR3 took the daemons away from the
+shell, which left the same hang for jobs the user starts with `&`. See "The shell
+comes back while a background job runs" at the end of this file.
 
 ### CR3 — swos-init runs the login session as a child, not an exec-handoff (DONE, 2026-06-19)
 
@@ -10115,12 +10121,8 @@ need a rebuild to get this. `ptysigprobe` checks both this and the `longjmp` cas
 `console-login` ignores `SIGINT` at its prompts. Without that, Ctrl-C there would end
 swos-init, and the kernel would start every boot service a second time.
 
-**Not fixed, different cause: the shell hangs after `&`.** After `/bin/httpd &` the
-shell runs one more command and does not come back. `waitpid` ignores its options
-argument. ash reaps the finished command, then asks with `WNOHANG` whether anything
-else has exited, and the kernel blocks until the background job ends. With a trial
-kernel that honours `WNOHANG` the shell comes back every time, on one CPU and on four.
-CR2 above was the same bug seen from another side.
+The shell still hung after a job started with `&`, for a different reason: see "The shell
+comes back while a background job runs" below.
 
 ### sigreturn could return to the kernel (2026-12-23)
 
@@ -10169,3 +10171,37 @@ S5c to S5f keep the strict test. They stop each secondary and wait until it has 
 its scheduler loop before they check, so nobody else can hold a queue lock; the 40
 forced boots passed them too. S5b does not look at the locks. The S4a to S4e lock
 checks run after S5g, but an idle CPU takes none of those locks.
+
+### The shell comes back while a background job runs (2026-12-23)
+
+After `/bin/httpd &` the shell ran a foreground command and never came back.
+`waitpid` ignored its options argument. ash reaps the finished command, then asks with
+`WNOHANG` whether anything else has exited, and the kernel blocked there until the
+background job ended. CR2 above was the same bug seen from another side.
+
+`processWaitpid` now gets the options. With `WNOHANG` it returns 0 when a matching child
+exists but none has exited; `ECHILD` is unchanged. The C wrappers (`userland/compat/stubs.c`,
+`userland/lib/syscall.h`) already passed the options on. `swiftos_waitpid` has no such
+parameter and always blocks, which is what all its callers want.
+
+The wrapper in `stubs.c` had another defect: it returned the raw kernel value, `-10` or
+`-4`, and left `errno` alone. ash repeats an interrupted `waitpid` only when `errno` is
+`EINTR`. It now returns -1 and sets `errno`, like its neighbours.
+
+**The `wait` builtin depended on the bug.** It also calls `waitpid(WNOHANG)`, and on 0 it
+loops around `sigsuspend` until `SIGCHLD` arrives. This kernel never sends `SIGCHLD`, and
+our `sigsuspend` returns at once, so with the kernel fix alone `wait` would spin forever.
+`scripts/build-busybox.sh` now patches two lines of `ash.c`: `wait` sleeps in a blocking
+`waitpid`, and a signal still ends it. One gap is left: a signal that arrives in the few
+instructions between ash's check and the syscall does not wake `wait`; the next one does.
+The real answer is `SIGCHLD` plus signal masks and a `sigsuspend` that sleeps; the patch
+can go when those exist.
+
+busybox has to be rebuilt (`make busybox`; the other ports rebuild themselves because
+`stubs.c` changed). The kernel and the base image belong together: with a new kernel and
+an old base, `wait` spins for good once a job is running.
+
+`make shell-background-test` runs on one CPU and on four: `wait` with and without a
+pid, a background server next to foreground commands and a pipeline, reaping of a
+finished job, Ctrl-C during `wait` with and without a trap. `signal-test` checks the
+`WNOHANG` results themselves. The old kernel fails both.
