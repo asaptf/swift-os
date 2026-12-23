@@ -610,6 +610,7 @@ manifest entries left behind after globals move or disappear.
   whether a process that has ended is an orphan which it has to reap. A process
   is ended only by its own leader. `kill` leaves the signal in `pThreadFatalSignal` and a
   pending SIGKILL under the same lock, and never changes the state of another process.
+  It checks the caller's permission in the same critical section.
 - Program loading shares nothing between CPUs. Each load reads the file into memory of
   its own (`ProgramImage`), and `elfLoad` returns the entry point and the page count.
 - Page-table changes flush the TLBs with broadcast invalidates. The

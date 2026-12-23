@@ -4,8 +4,9 @@
 // Usage: kill [-SIGNAL] PID...
 //
 // SIGNAL is a number (0 only asks whether the process may be signalled) or a name
-// with or without SIG; the default is TERM. Exits with 1 if a signal could
-// not be sent.
+// with or without SIG; the default is TERM. The kernel decides who may signal whom,
+// see processSignalPermission in kernel/user/process.swift. Exits with 1 if a signal
+// could not be sent.
 //
 // STOP, TSTP and CONT have no names here: processes do not stop on swift-os, and the
 // default action of these signals would end the target.

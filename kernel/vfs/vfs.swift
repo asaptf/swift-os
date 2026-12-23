@@ -4132,7 +4132,7 @@ func vfsOpenpty(masterVA: UInt, slaveVA: UInt) -> Int {
 // HC36: set the foreground process for a PTY (the target of tty-generated
 // signals such as Ctrl-C/SIGINT). `fd` may be either end of the pair; `pid`
 // names the foreground process (0 clears it). TIOCSPGRP-shaped but pid-scoped,
-// as we do not yet model process groups.
+// as we do not yet model process groups. The caller has to be allowed to signal it.
 func vfsPtySetForeground(fd: Int, pid: Int) -> Int {
     let proc = currentVFSProcess()
     let daif = vfsLock()
@@ -4142,6 +4142,10 @@ func vfsPtySetForeground(fd: Int, pid: Int) -> Int {
     guard entry.kind == .ptyMaster || entry.kind == .ptySlave else { return Errno.invalid.code }
     let p = openDescriptions[entry.object].pty
     guard ptyValid(p) else { return Errno.invalid.code }
+    if pid != 0 {
+        let refusal = pid < 0 ? Errno.invalid.code : processSignalPermission(pid, SIGINT)
+        if refusal != 0 { return refusal }
+    }
     ptySetForeground(p, pid)
     return 0
 }

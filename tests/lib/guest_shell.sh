@@ -97,18 +97,31 @@ _guest_log_size() { wc -c <"$GUEST_LOG" | tr -d '[:space:]'; }
 # guest_login USER — answer the tty demo that precedes the login prompt, then log
 # in with the development image's factory password.
 guest_login() {
-  local user="$1" password="$1"
-  [[ "$user" == root ]] && password=swordfish
   guest_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" \
     || guest_fail "timed out waiting for tty line prompt"
   send_line 'tty-line'
   guest_await "M7 tty: running; press Ctrl-C" 40 || guest_fail "tty demo did not accept input"
   printf '\003' >&3
-  guest_await "swift-os login:" 90 || guest_fail "no login prompt"
+  _guest_enter_password "$1" 0
+}
+
+# guest_switch_user USER — leave the shell and log in again.
+guest_switch_user() {
+  local from
+  from="$(_guest_log_size)"
+  send_line "exit"
+  _guest_enter_password "$1" "$from"
+}
+
+# Log in at the prompt that appears after byte FROM of the serial log.
+_guest_enter_password() {
+  local user="$1" from="$2" password="$1"
+  [[ "$user" == root ]] && password=swordfish
+  guest_await "swift-os login:" 90 "$from" || guest_fail "no login prompt"
   send_line "$user"
-  guest_await "Password:" 90 || guest_fail "no password prompt"
+  guest_await "Password:" 90 "$from" || guest_fail "no password prompt"
   send_line "$password"
-  guest_await "built-in shell \(ash\)" 120 || guest_fail "no shell for $user"
+  guest_await "built-in shell \(ash\)" 120 "$from" || guest_fail "no shell for $user"
 }
 
 # guest_status COMMAND — run it and leave its exit status in GUEST_STATUS.

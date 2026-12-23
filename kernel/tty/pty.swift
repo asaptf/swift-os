@@ -181,7 +181,8 @@ func ptyInput(_ p: Int, _ byte: UInt8) {
             ptyOutPush(p, 0x5E); ptyOutPush(p, 0x43); ptyOutPush(p, 0x0D); ptyOutPush(p, 0x0A) // "^C\r\n"
         }
         ptys[p].editLen = 0
-        signalRaiseSlot(ptys[p].fgPid - 1, SIGINT) // pid -> process slot
+        // Checked again here: the pid may belong to another process by now.
+        processSignalFromTerminal(ptys[p].fgPid, SIGINT)
         return
     }
 

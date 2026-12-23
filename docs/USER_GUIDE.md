@@ -84,7 +84,7 @@ The capability bits are:
 
 | Bit | Name | Effect |
 | ---: | --- | --- |
-| 0 | `capConsole` | May call `login()` to adopt another authenticated context |
+| 0 | `capConsole` | May call `login()` to adopt another authenticated context and signal the processes of other principals |
 | 1 | `capSpawn` | Process-launch authority bit in the identity model |
 | 2 | `capFsRead` | May open and inspect filesystem objects |
 | 3 | `capTmpWrite` | May create, write, rename, unlink, chmod, and chown tmpfs nodes |
@@ -476,6 +476,8 @@ current `capConsole` path. The focused acceptance gates are in
 - `confine(path)` can narrow a process's filesystem view to a subtree.
 - Networking is gated by `capNet`.
 - Login context changes are gated by `capConsole`.
+- `kill` reaches only your own processes. Those of other principals take `capConsole`,
+  for example `sudo kill PID`.
 
 Security is capability-centered rather than Unix-root-centered. Some compatibility
 layers still expose POSIX-like names for ported software, but the kernel checks

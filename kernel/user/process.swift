@@ -4563,20 +4563,66 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
     clearSignalFrameState(me)
 }
 
+/// Whether the current process may send `sig` to `slot`: 0, ESRCH if nobody is there, or
+/// EPERM. The answer holds until the caller gives the lock back, because a slot changes
+/// hands only under it.
+///
+/// - A process may signal itself, whichever of its threads does it.
+/// - A member of a cell reaches only its own cell, whatever its capabilities.
+/// - Nobody signals init, apart from probing it with 0. The kernel would start it
+///   again, with a second set of services. reboot and shutdown are the way to stop.
+/// - The principal has to be the same. Any other takes capConsole, which could log in as
+///   that principal anyway.
+///
+/// The effective identity counts on both sides, so sudo is out of reach of the user who
+/// started it. A target that gets a new identity during the check is treated as if the
+/// signal had been sent just before. A thread stands for its process, so its leader is
+/// the one checked.
+private func processSignalPermissionLocked(_ slot: Int, _ sig: Int) -> Int {
+    processSlotStorageAssertLocked()
+    guard processSlotValid(slot), pState[slot] != pUnused else { return Errno.srch.code }
+    smpLoadBarrier() // a new process gets its identity before its state
+    let me = currentProcessSlot()
+    let target = processMemLeader(slot)
+    if target == processMemLeader(me) { return 0 }
+    let mine = pSecurity[me]
+    let theirs = pSecurity[target]
+    if mine.cell != globalCell && mine.cell != theirs.cell { return Errno.perm.code }
+    // Init is the process that the kernel itself started and waits for.
+    let isInit = pParent[target] < 0 && !pReparentedOrphan[target]
+    if isInit && sig != 0 { return Errno.perm.code }
+    let allowed = mine.principal == theirs.principal || mine.caps & capConsole != 0
+    return allowed ? 0 : Errno.perm.code
+}
+
+/// Whether the current process may send `sig` to `pid`: 0, ESRCH or EPERM.
+func processSignalPermission(_ pid: Int, _ sig: Int) -> Int {
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    return processSignalPermissionLocked(pid - 1, sig)
+}
+
+/// Raise `sig` in `pid` because the current process typed the key for it on a
+/// pseudo-terminal. Nothing happens if it may not signal `pid`.
+func processSignalFromTerminal(_ pid: Int, _ sig: Int) {
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    if processSignalPermissionLocked(pid - 1, sig) == 0 { signalRaiseSlot(pid - 1, sig) }
+}
+
 func processKill(_ pid: Int, _ sig: Int) -> Int {
     if !signalIsValid(sig) && sig != 0 { return Errno.invalid.code } // EINVAL
     if pid <= 0 { return Errno.invalid.code } // process groups are not modeled yet
     var slot = pid - 1
-    if !processSlotValid(slot) || pState[slot] == pUnused { return Errno.srch.code } // ESRCH
-    if sig == 0 { return 0 }
 
+    let daif = processSlotStorageLock()
+    let refusal = processSignalPermissionLocked(slot, sig)
+    if refusal != 0 || sig == 0 {
+        processSlotStorageUnlock(daif)
+        return refusal
+    }
     // Blocked, ignored or caught: the target handles it in its own context. A slot is
     // only given away under the lock, so the signal cannot reach a later owner of it.
-    let daif = processSlotStorageLock()
-    if pState[slot] == pUnused {
-        processSlotStorageUnlock(daif)
-        return Errno.srch.code
-    }
     let handler = processSignalHandler(slot, sig)
     let caught = handler != SIG_DFL && processSignalRestorer(slot, sig) != 0
     if caught || signalIsIgnored(sig, by: handler) || processSignalIsBlocked(slot, sig) {

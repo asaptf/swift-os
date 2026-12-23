@@ -116,6 +116,7 @@ bits. Authorization is a bitmask test against the **running process's** word:
 - the namespace-mutating syscalls check `caps & capTmpWrite`;
 - `vfsSocket` / `vfsResolve` check `caps & capNet`;
 - `processLogin` is gated on `caps & capConsole`.
+- `processKill` needs `caps & capConsole` for a process of another principal.
 - `SYS_LOG_READ` / `SYS_LOG_STATS` / `logtail` checks `caps & capLogExport`;
   the same bit remains reserved for future sink installation, and no seeded
   account receives it by default.

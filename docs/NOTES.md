@@ -3,6 +3,39 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## `kill` asks who is calling (2026-12-23)
+
+`kill` had no permission check. Any process could end any other: a guest could end root's
+processes and init, and the member of a cell could end processes outside of it.
+`docs/SECURITY_GUIDE.md` has the rules that it follows now. The reasons:
+
+- **`capConsole` instead of a new capability.** It already lets its holder log in as any
+  principal, so signalling that principal's processes adds nothing to it.
+- **The cell comes before the principal.** Everything in a cell can run as root, so the
+  principal alone would let a member reach out of its cell.
+- **Init is refused to root too.** When init ends, the kernel starts it again, and with it
+  a second set of services. `reboot` and `shutdown` are the way to stop the system.
+- **Ctrl-C on a pseudo-terminal had to be checked as well.** Its target is a pid that the
+  owner of the terminal chooses, so it was a second way to send SIGINT to anybody. The pid
+  can also belong to somebody else by the time the key arrives. Therefore every Ctrl-C is
+  checked, not only `pty_set_foreground`.
+
+The check and the marking of the target happen under one hold of the process-slot lock. A
+slot changes owner only under that lock, so the signal cannot reach a process that got the
+pid after the check. No test covers this. One was tried, with short-lived processes on
+four CPUs, but it also passed on a kernel that dropped the lock in between.
+
+New: `/bin/kill`. ash has no `kill` of its own, so there was no way to send a signal from
+the shell.
+
+**Gates.** `make kill-permission-test`, on one CPU and on four. It fails on the old kernel.
+
+**Still open.** A spawned child is ready to run before it has its final identity.
+`processSpawnIntoCellAsync` assigns the cell and the root directory afterwards, and the
+other spawn calls do the same with the identity of a setuid program. If the child gets a
+CPU in between, it runs outside of the cell, or as the caller, for a moment. Found by
+reading.
+
 ## Programs loaded at the same time (2026-12-23)
 
 `exec` and `spawn` read the program file into one shared staging buffer and copied it

@@ -184,7 +184,7 @@ The capability constants are defined in `kernel/security/security.swift`.
 
 | Bit | Name | Mask | Current role |
 | ---: | --- | ---: | --- |
-| 0 | `capConsole` | `0x01` | Allows `SYS_LOGIN` to adopt an authenticated context |
+| 0 | `capConsole` | `0x01` | Allows `SYS_LOGIN` to adopt an authenticated context, and `SYS_KILL` to signal the processes of other principals |
 | 1 | `capSpawn` | `0x02` | Identity-model spawn authority bit; seeded accounts use it |
 | 2 | `capFsRead` | `0x04` | Allows filesystem opens that read |
 | 3 | `capTmpWrite` | `0x08` | Allows tmpfs writes and namespace mutations |
@@ -236,6 +236,31 @@ Acceptance evidence:
 
 ```sh
 ./tests/console_login_test.sh
+```
+
+## Signals
+
+`SYS_KILL` checks the caller against the target. The first rule that applies decides:
+
+1. No such process: `ESRCH`.
+2. A process may signal itself.
+3. A member of a cell reaches only its own cell. `capConsole` does not change that. A
+   process outside of cells can reach into them.
+4. Nobody may signal init. The probe `kill(pid, 0)` goes on to the next rule.
+5. The effective principal has to be the same, or the caller holds `capConsole`.
+   Otherwise: `EPERM`.
+
+The effective identity counts on both sides. So `sudo kill PID` works, and a user cannot
+signal a `sudo` that they started. Ctrl-C on a pseudo-terminal follows the same rules:
+once when `SYS_PTY_SET_FOREGROUND` names the foreground process, and again for every
+Ctrl-C, on behalf of whoever wrote it to the terminal.
+
+Pids are visible to everybody, and a refused `kill` tells that the process exists.
+
+Acceptance evidence:
+
+```sh
+make kill-permission-test
 ```
 
 ## Filesystem Security

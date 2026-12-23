@@ -324,6 +324,8 @@ int  swiftos_waitpid(int pid, int *status);
 // Send `sig` to process `pid`; 0 only asks whether it exists. Returns 0 or a negative
 // errno.
 int  swiftos_kill(int pid, int sig);
+// End this process at once with exit status `code`, e.g. a forked child.
+void swiftos_exit(int code) __attribute__((noreturn));
 // Toggle terminal echo on fd 0 (off while reading a password). Non-zero = on.
 void swiftos_set_echo(int on);
 // Toggle raw mode on fd 0 (off = canonical). Raw clears ICANON+ECHO so a single

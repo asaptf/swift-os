@@ -634,6 +634,7 @@ USER_ID_ELF := $(BUILD)/id.elf
 USER_SUDO_ELF := $(BUILD)/sudo.elf
 USER_REBOOT_ELF := $(BUILD)/reboot.elf
 USER_KILL_ELF := $(BUILD)/kill.elf
+USER_KILLPROBE_ELF := $(BUILD)/killprobe.elf
 USER_SHUTDOWN_ELF := $(BUILD)/shutdown.elf
 USER_LOGTAIL_ELF := $(BUILD)/logtail.elf
 USER_LOGTAILPROBE_ELF := $(BUILD)/logtail-probe.elf
@@ -734,6 +735,7 @@ BASE_EXEC_ELFS := \
 	$(USER_SUDO_ELF) \
 	$(USER_REBOOT_ELF) \
 	$(USER_KILL_ELF) \
+	$(USER_KILLPROBE_ELF) \
 	$(USER_SHUTDOWN_ELF) \
 	$(USER_LOGTAIL_ELF) \
 	$(USER_LOGTAILPROBE_ELF) \
@@ -1199,6 +1201,9 @@ $(BUILD)/user_reboot.o: userland/reboot.swift userland/lib/swift_user.h Makefile
 $(BUILD)/user_kill.o: userland/kill.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/kill.swift -o $@
 
+$(BUILD)/user_killprobe.o: userland/killprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/killprobe.swift -o $@
+
 $(BUILD)/user_shutdown.o: userland/shutdown.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/shutdown.swift -o $@
 
@@ -1646,6 +1651,9 @@ $(USER_REBOOT_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/use
 
 $(USER_KILL_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_kill.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_kill.o -o $@
+
+$(USER_KILLPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_killprobe.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_killprobe.o -o $@
 
 $(USER_SHUTDOWN_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_shutdown.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_shutdown.o -o $@
@@ -2944,6 +2952,8 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/user_copy_test.sh
 	$(RUNTEST) ./tests/vm_race_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/vm_race_test.sh
+	$(RUNTEST) ./tests/kill_permission_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/kill_permission_test.sh
 	$(RUNTEST) ./tests/vi_test.sh
 	UEFI_BOOT=disk $(RUNTEST) ./tests/uefi_boot_test.sh
 	SMP_CPUS=4 UEFI_BOOT=disk $(RUNTEST) ./tests/uefi_boot_test.sh
@@ -3471,6 +3481,12 @@ pthread-test: build $(QEMU_DTB) base-image
 # 16-slot wait table full -> EAGAIN). Runs at -smp 4 so the slot-table races matter.
 futex-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/futex_test.sh
+
+# Who may signal whom: kill, Ctrl-C on a pty, setuid programs, cells.
+.PHONY: kill-permission-test
+kill-permission-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/kill_permission_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/kill_permission_test.sh
 
 # Memory and process syscalls of several threads at once, page faults, and the flushes
 # between CPUs.
@@ -4722,6 +4738,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_SUDO_ELF) $(BASE_ROOT)/bin/sudo
 	cp $(USER_REBOOT_ELF) $(BASE_ROOT)/bin/reboot
 	cp $(USER_KILL_ELF) $(BASE_ROOT)/bin/kill
+	cp $(USER_KILLPROBE_ELF) $(BASE_ROOT)/bin/killprobe
 	cp $(USER_SHUTDOWN_ELF) $(BASE_ROOT)/bin/shutdown
 	cp $(USER_LOGTAIL_ELF) $(BASE_ROOT)/bin/logtail
 	cp $(USER_LOGTAILPROBE_ELF) $(BASE_ROOT)/bin/logtail-probe

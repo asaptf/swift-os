@@ -205,7 +205,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 7 | `tcgetattr` | `fd`, `termios*` | 0 or negative error |
 | 8 | `tcsetattr` | `fd`, `actions`, `termios*` | 0 or negative error |
 | 9 | `sigaction` | `sig`, `handler`, `restorer` | 0, or `-EINVAL` for an invalid signal number, `SIGKILL` and `SIGSTOP` |
-| 10 | `kill` | `pid`, `sig` | 0, negative error, or termination through signal delivery. A signal the target catches or blocks is left pending there |
+| 10 | `kill` | `pid`, `sig` | 0, or termination through signal delivery. `-ESRCH` if there is no such process, `-EPERM` if the caller may not signal it. A signal the target catches or blocks is left pending there |
 | 11 | `getpid` | none | process id |
 | 12 | `spawn` | `path`, `argv` | child exit status or negative error |
 | 13 | `waitpid` | `pid`, `status*`, `options` | pid, 0 with `WNOHANG` when no matching child has exited, or negative error |
@@ -280,7 +280,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 82 | `log_stats` | `buf`, `cap` | 0 or negative error |
 | 83 | `netinfo` | `buffer`, `capacity` | 0 or negative error |
 | 84 | `openpty` | `master*`, `slave*` | 0 or negative error |
-| 85 | `pty_set_foreground` | `fd`, `pid` | 0 or negative error |
+| 85 | `pty_set_foreground` | `fd`, `pid` | 0 or negative error; `-ESRCH` or `-EPERM` if the caller could not `kill` that process |
 | 86 | `security_info_ex` | `security_info_ex*` | 0 or negative error |
 | 87 | `fsync` | `fd` | 0 or negative error (flushes /data to media; `EIO` if the flush fails) |
 | 88 | `sync` | none | 0 or negative error (flushes all writable filesystems; `EIO` if any flush fails) |
@@ -336,7 +336,8 @@ Notes:
 - `openpty` allocates a pseudo-terminal pair and writes the master and slave fds
   to the caller-supplied pointers. `pty_set_foreground` names the foreground
   process (target of tty-generated signals such as Ctrl-C) for the PTY referenced
-  by either end; a `pid` of 0 clears it.
+  by either end; a `pid` of 0 clears it. The caller has to be allowed to signal that
+  process, and so does whoever types the Ctrl-C.
 
 ## Filesystem API
 
@@ -1407,7 +1408,12 @@ SwiftOS signal support is deliberately narrow while the runtime port matures:
   socket I/O, `poll`, `accept`, `connect`, `waitpid`, `nanosleep`, `futex` and IPC.
 - `/bin/uvsignalprobe` covers the libuv-shaped watcher path where a handler
   writes a compact message into a nonblocking pipe that the event loop polls.
-- `kill(pid, 0)` probes positive PIDs.
+- `kill(pid, 0)` probes positive PIDs. It takes the same permission as a signal, except
+  that init can be probed.
+- `kill` reaches processes of the same effective principal. A caller with `capConsole`
+  reaches those of any principal. Two limits hold for every caller, root included: a
+  member of a cell reaches only its own cell, and nobody can signal init. A process can
+  always signal itself.
 - `kill(pid, SIGTERM)` terminates a child under the default disposition. If the target
   has a handler, the handler runs there; if it blocks the signal, the signal waits.
 - `waitpid` reports signaled children with the signal number in the low bits.
@@ -1677,6 +1683,7 @@ int swiftos_execv(const char *path, char *const argv[]);
 int swiftos_pty_spawn_shell(const char *path, int slave_fd);
 int swiftos_waitpid(int pid, int *status);
 int swiftos_kill(int pid, int sig);
+void swiftos_exit(int code) __attribute__((noreturn));
 long swiftos_getpid(void);
 int swiftos_recovery_mode(void);
 ```
@@ -1698,9 +1705,14 @@ status to `*status` (the exit code is `(status >> 8) & 0xff`); it returns the
 pid, or a negative value on error.
 
 `swiftos_kill` sends `sig` to a process; with 0 it only checks that the process
-exists. The id of a thread stands for its process. The target ends itself, so the call
+exists and that the caller may signal it. The id of a thread stands for its process. The target ends itself, so the call
 returns before it has ended. Use `swiftos_waitpid` to wait for that.
-It returns 0 or a negative errno.
+It returns 0 or a negative errno: -3 (`ESRCH`) if there is no such process, -1 (`EPERM`)
+if it belongs to another principal and the caller has no `capConsole`, if it is outside
+of the caller's cell, or if it is init.
+
+`swiftos_exit` ends the calling process at once with exit status `code`. A forked child
+uses it to stop without returning into the code of its parent.
 
 ### System And Process Stats
 
@@ -1765,7 +1777,7 @@ void swiftos_set_raw(int on);
 `*master` and the slave fd to `*slave`; it returns 0 on success, else a negative
 value. `swiftos_pty_set_foreground` sets the foreground process (target of
 tty-generated signals such as Ctrl-C) for the PTY referenced by `fd` (either
-end); a `pid` of 0 clears it.
+end); a `pid` of 0 clears it. It fails if the caller may not signal `pid`.
 `swiftos_ignore_interrupt` makes the calling process ignore Ctrl-C (SIGINT), or
 restores the default action when `on` is 0. Children and exec'd programs inherit
 the setting.
