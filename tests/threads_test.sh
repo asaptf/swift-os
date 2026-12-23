@@ -12,6 +12,9 @@
 # And /bin/threadsdemo leave: when main returns, the threads that still compute end too.
 # And /bin/threadsdemo fork: two processes wait on the same futex address, and a
 # wake-up must reach only the process that sent it.
+# And /bin/threadsdemo wake: 200 futex round trips (400 wake-ups) with a helper thread
+# must take less than 400 ms. When wake-ups wait for a 10 ms timer tick they take 2 to 4
+# seconds, both across CPUs and between a thread and a syscall that keeps the CPU.
 # SMP_CPUS selects the CPU count (default 1).
 
 set -u
@@ -106,6 +109,8 @@ await "M12c: shell ready" 120 || drive_fail "root shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line '/bin/threadsdemo'
 await "threadsdemo: counter=4000" 90 || drive_fail "threadsdemo did not complete"
+send_line '/bin/threadsdemo wake'
+await "threadsdemo: helper 3:" 60 || drive_fail "the wake-up measurement did not complete"
 for round in 1 2 3; do
   send_line "/bin/threadsdemo crash; echo CRASH-$round-RC=\$?"
   await "CRASH-$round-RC=139" 30 || drive_fail "a fault in one thread did not end the process with SIGSEGV"
@@ -132,11 +137,17 @@ ok=1
 grep -qF "threadsdemo: counter=" "$LOG" || { echo "FAIL: no threadsdemo output" >&2; ok=0; }
 grep -qF "threadsdemo: counter=4000" "$LOG" || { echo "FAIL: counter != 4000 (race or join bug)" >&2; ok=0; }
 
+WAKE_MS="$(sed 's/\r//' "$LOG" | sed -nE 's/^threadsdemo: helper [1-3]: 200 round trips in ([0-9]+) ms$/\1/p')"
+[[ "$(wc -w <<<"$WAKE_MS")" -eq 3 ]] || { echo "FAIL: expected three wake-up measurements" >&2; ok=0; }
+for ms in $WAKE_MS; do
+  (( ms < 400 )) || { echo "FAIL: 200 futex round trips took $ms ms: wake-ups wait for the timer tick" >&2; ok=0; }
+done
+
 sed 's/\r//' "$LOG" | sed -n '/FORK-3-RC=0/,/PS-DONE-2/p' | grep -v 'FORK-\|echo ' | grep -q threadsdemo \
   && { echo "FAIL: threads of a finished process are still there" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000; a crash or main returning ends all threads; a futex wake-up stays in its process (-smp $SMP_CPU_COUNT)"
+  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000; a crash or main returning ends all threads; a futex wake-up stays in its process; 200 futex round trips in" $WAKE_MS "ms (-smp $SMP_CPU_COUNT)"
   exit 0
 fi
 echo "--- serial (threadsdemo region) ---" >&2

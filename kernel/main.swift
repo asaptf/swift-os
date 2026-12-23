@@ -1184,6 +1184,8 @@ func irqHandler(_ framePointer: UnsafeMutableRawPointer) {
         timerScheduleNext()
     } else if interruptId == smpIpiInterruptId {
         smpHandleIpi(iar)
+    } else if interruptId == smpRescheduleInterruptId {
+        // Nothing to do: the scheduler looks at its run queue when it wakes.
     } else if interruptId == physicalTimerIrq {
         timerHandleTick()
     } else if interruptId == uartIrqId {

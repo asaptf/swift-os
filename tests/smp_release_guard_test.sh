@@ -1174,7 +1174,8 @@ for needle in \
   'private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64)' \
   'let daif = processRunQueueLock(cpu)' \
   'processRunQueueUnlock(cpu, daif)' \
-  'if cpu != currentCpuId() {' \
+  'if wasIdle && cpu != currentCpuId() {' \
+  'gicSendSoftwareGeneratedInterruptToCpu(smpRescheduleInterruptId, cpu)' \
   'cpu_sev()' \
   'lastS5cStressTelemetryValid' \
   'captureLastS5cPlacementStressTelemetry' \

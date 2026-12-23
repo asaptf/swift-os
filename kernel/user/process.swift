@@ -473,9 +473,9 @@ private var pCpuTicks = ProcessSlotField<UInt64>()
 private var pStartTick = ProcessSlotField<UInt64>()
 private var pResPages = ProcessSlotField<Int>()
 private var idleTicks: UInt64 = 0
-// nanosleep deadline (in systemTicks); 0 = not sleeping. A sleeping process
-// parks in pBlocked exactly like a futex/waitpid blocker, but only sleepers
-// carry a nonzero deadline, so the per-tick wake scan can pick them out without
+// nanosleep or processWaitForTick deadline (in systemTicks); 0 = not sleeping. A
+// sleeping process parks in pBlocked exactly like a futex/waitpid blocker, but only
+// sleepers carry a nonzero deadline, so the per-tick wake scan can pick them out without
 // disturbing the others.
 private var pWakeTick = ProcessSlotField<UInt64>()
 private var pHomeCpu = ProcessSlotField<UInt32>()
@@ -503,6 +503,10 @@ private var processRunQueueEnqueueCount = [UInt64](repeating: 0, count: processS
 private var processRunQueueDispatchCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processDispatchTelemetryCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processAddressSpaceActivationCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
+// True while a CPU's scheduler found nothing to run and sleeps, or is about to. Guarded
+// by that CPU's run queue lock. Whoever queues work there clears it and sends the
+// reschedule interrupt, so one idle period costs one interrupt and a busy CPU gets none.
+private var processCpuIdle = [Bool](repeating: false, count: processSchedulerCpuSlots)
 private var processRunQueueCpuCount: UInt32 = 0
 private var processSecondarySchedulerRunMask: UInt64 = 0
 private var processSecondarySchedulerActiveMask: UInt64 = 0
@@ -993,6 +997,7 @@ func processInit() {
         withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockReset($0) }
         processRunQueueEnqueueCount[Int(cpu)] = 0
         processRunQueueDispatchCount[Int(cpu)] = 0
+        processCpuIdle[Int(cpu)] = false
         processDispatchTelemetryCount[Int(cpu)] = 0
         processAddressSpaceActivationCount[Int(cpu)] = 0
         let context = UInt(bitPattern: schedCtx.advanced(by: Int(cpu)))
@@ -1551,9 +1556,8 @@ private func processHomeCpuForNewReadySlot(_ slot: Int) -> UInt32 {
     // S5f boot demos force run-any for top-level processes while their gate is
     // open. After S5g, secondary schedulers stay online permanently, but only
     // *threads* (shared-address-space workers: LLM matmul pool, pthread, etc.)
-    // default to run-any. Top-level processes stay on CPU0 so UART/console
-    // wakeups (IRQ on CPU0) and the login path remain reliable without a full
-    // cross-CPU reschedule-IPI story for every blocked process.
+    // default to run-any. Top-level processes stay on CPU0, where the UART
+    // interrupt and the tick that wakes sleepers arrive.
     if s5fRunAnyPlacementActive {
         return processNextS5fRunAnyHomeCpu()
     }
@@ -1880,18 +1884,26 @@ private func captureLastS5fRunAnyTelemetry(processCount: UInt64,
     lastS5fRunAnyTelemetryValid = true
 }
 
-private func markProcessReady(_ slot: Int, cpu: UInt32) {
+/// Queue `slot` to run on `cpu`. With `onlyIfBlocked` this does nothing unless the slot
+/// is still blocked. The check is made under the run queue lock, so when two wakers meet
+/// (FUTEX_WAKE and the tick's signal scan), the second cannot queue a process that the
+/// first one has woken and that may be running already.
+private func markProcessReady(_ slot: Int, cpu: UInt32, onlyIfBlocked: Bool = false) {
     if !processSlotValid(slot) || !processValidSchedulerCpu(cpu) {
         kpanic("invalid EL0 process run queue target")
     }
     if !processCpuCanSchedule(cpu) {
         kpanic("EL0 process scheduled on inactive CPU")
     }
-    pState[slot] = pReady
-    pHomeCpu[slot] = cpu
 
     let idx = Int(cpu)
     let daif = processRunQueueLock(cpu)
+    if onlyIfBlocked && pState[slot] != pBlocked {
+        processRunQueueUnlock(cpu, daif)
+        return
+    }
+    pState[slot] = pReady
+    pHomeCpu[slot] = cpu
     if pRunQueued[slot] {
         processRunQueueUnlock(cpu, daif)
         return
@@ -1911,17 +1923,26 @@ private func markProcessReady(_ slot: Int, cpu: UInt32) {
     pRunQueued[slot] = true
     processRunQueueEnqueueCount[idx] &+= 1
     processMirrorRunQueueForCpu(cpu)
+    let wasIdle = processCpuIdle[idx]
+    processCpuIdle[idx] = false
     processRunQueueUnlock(cpu, daif)
 
-    if cpu != currentCpuId() {
-        cpu_sev()
+    if wasIdle && cpu != currentCpuId() {
+        // The idle loop sleeps in `wfi`, which `cpu_sev()` does not end.
+        _ = gicSendSoftwareGeneratedInterruptToCpu(smpRescheduleInterruptId, cpu)
     }
 }
 
-private func markProcessReadyOnHomeCpu(_ slot: Int) {
+private func markProcessReadyOnHomeCpu(_ slot: Int, onlyIfBlocked: Bool = false) {
     if !processSlotValid(slot) { return }
     let home = pHomeCpu[slot] == unassignedCpu ? processHomeCpuForNewReadySlot(slot) : pHomeCpu[slot]
-    markProcessReady(slot, cpu: home)
+    markProcessReady(slot, cpu: home, onlyIfBlocked: onlyIfBlocked)
+}
+
+/// Make a blocked slot ready. Does nothing if another waker was faster.
+private func wakeBlockedProcess(_ slot: Int) {
+    if !processSlotValid(slot) || pState[slot] != pBlocked { return }
+    markProcessReadyOnHomeCpu(slot, onlyIfBlocked: true)
 }
 
 private func pickReady() -> Int {
@@ -1931,9 +1952,11 @@ private func pickReady() -> Int {
     let daif = processRunQueueLock(cpu)
     let head = processRunQueueHead[idx]
     if head == noProcessSlot {
+        processCpuIdle[idx] = true
         processRunQueueUnlock(cpu, daif)
         return -1
     }
+    processCpuIdle[idx] = false
 
     let slot = Int(head)
     processRunQueueHead[idx] = pRunNext[slot]
@@ -3209,7 +3232,7 @@ private func processGiveChildrenToLeader(_ thread: Int) {
 private func wakeParent(of slot: Int) {
     let pp = pParent[slot]
     if pp >= 0 && pState[pp] == pBlocked && (pWait[pp] == slot || pWait[pp] == waitAny) {
-        markProcessReadyOnHomeCpu(pp)
+        wakeBlockedProcess(pp)
     }
 }
 
@@ -3295,12 +3318,17 @@ private func schedule(until done: () -> Bool) {
     while !done() {
         let s = pickReady()
         if s < 0 {
-            // Nothing runnable yet: unmask so the timer/UART IRQ can be serviced
-            // (and possibly make something ready), then re-mask. Safe because
+            // Nothing runnable yet: sleep until an interrupt, then unmask so it can be
+            // serviced (and possibly make something ready), and re-mask. Safe because
             // currentProc == -1 here — processOnTick is a no-op and no switch is
             // in flight.
-            enable_irq()
+            //
+            // `wfi` runs with IRQs masked: a pending interrupt ends it all the same.
+            // Unmasked, a reschedule interrupt could be taken just before the `wfi`,
+            // which would then sleep on although work is queued.
             wfi()
+            enable_irq()
+            isb()
             disable_irq()
             continue
         }
@@ -4208,7 +4236,7 @@ func processOnConsoleInput() {
     let daif = processSlotStorageLock()
     for i in processSlotRange()
     where pState[i] == pBlocked && pWakeTick[i] != 0 && pWakeTick[i] <= systemTicks + 1 {
-        markProcessReadyOnHomeCpu(i)
+        wakeBlockedProcess(i)
     }
     processSlotStorageUnlock(daif)
 }
@@ -4418,8 +4446,7 @@ func processYieldAfterPreparedFutexBlock() {
 
 /// FUTEX_WAKE backend: mark a futex-blocked thread runnable again.
 func processWakeFromFutex(_ slot: Int) {
-    if !processSlotValid(slot) { return }
-    if pState[slot] == pBlocked { markProcessReadyOnHomeCpu(slot) }
+    wakeBlockedProcess(slot)
 }
 
 /// nanosleep(seconds, nanos): block the current process until at least the
@@ -5051,19 +5078,19 @@ func processOnTick(fromEL0: Bool) {
 
     // Wake any sleepers whose deadline has passed. Runs first and unconditionally
     // (even when no process is current during the scheduler's idle wfi) so a sleep
-    // resumes promptly on an otherwise idle system. Only nanosleep blockers carry
-    // a nonzero pWakeTick. A blocked process with a pending signal is woken too,
-    // whatever it waits for: every blocking path re-checks its condition and
-    // returns -EINTR. Doing it here, and not where the signal is raised, also
+    // resumes promptly on an otherwise idle system. Only nanosleep and
+    // processWaitForTick blockers carry a nonzero pWakeTick. A blocked process with a
+    // pending signal is woken too, whatever it waits for: every blocking path re-checks
+    // its condition and returns -EINTR. Doing it here, and not where the signal is raised, also
     // covers a process that was just about to block at that moment.
     if cpu == 0 {
         let slotDaif = processSlotStorageLock()
         for i in processSlotRange() where pState[i] == pBlocked {
             if pWakeTick[i] != 0 && systemTicks >= pWakeTick[i] {
-                markProcessReadyOnHomeCpu(i)
                 pWakeTick[i] = 0
+                wakeBlockedProcess(i)
             } else if signalHasDeliverable(i) {
-                markProcessReadyOnHomeCpu(i)
+                wakeBlockedProcess(i)
             }
         }
         processSlotStorageUnlock(slotDaif)
@@ -5071,11 +5098,10 @@ func processOnTick(fromEL0: Bool) {
 
     // CPU accounting for /bin/top. Charge a tick as *user* time to the running
     // process only when the timer interrupted EL0 (it was executing user code);
-    // EL1 ticks — the scheduler's idle wfi, and a process parked in a wfi-based
-    // blocking syscall (poll/read) — count as idle. So a process sleeping on
-    // input shows ~0% CPU and an idle system shows ~100% idle, while a CPU-bound
-    // EL0 loop shows ~100%. (Kernel "system" time is bucketed into idle; a
-    // separate sy% would need to distinguish syscall work from a wfi wait.)
+    // EL1 ticks — the scheduler's idle wfi, and a process inside a syscall —
+    // count as idle. So a process sleeping on input shows ~0% CPU and an idle system
+    // shows ~100% idle, while a CPU-bound EL0 loop shows ~100%. (Kernel "system" time is bucketed into idle; a
+    // separate sy% would need to tell syscall work from the idle loop.)
     let current = currentProcessSlot()
     if fromEL0 && current >= 0 {
         pCpuTicks[current] &+= 1

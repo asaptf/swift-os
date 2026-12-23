@@ -55,6 +55,8 @@ private let gicdCtlrRWP: UInt32 = UInt32(1) << 31
 
 let gicSpuriousInterrupt: UInt32 = 1023
 let smpIpiInterruptId: UInt32 = 1
+// Sent to an idle CPU when work is queued for it. Ending its `wfi` is all it does.
+let smpRescheduleInterruptId: UInt32 = 2
 
 // Detected GIC architecture version (2 or 3). Set once by gicInit on CPU0,
 // before any secondary CPU starts, then read by the per-CPU init and the hot
@@ -110,6 +112,7 @@ func gicInitCpuInterfaceForCurrentCpu() {
     mmio_write32(giccBase + giccPmr, 0xFF)
     mmio_write32(giccBase + giccCtlr, 0x3)
     gicEnableInterrupt(smpIpiInterruptId)
+    gicEnableInterrupt(smpRescheduleInterruptId)
 }
 
 func gicEnableInterrupt(_ id: UInt32) {
@@ -298,6 +301,7 @@ private func gicv3InitCpuInterfaceForCurrentCpu() {
     gicv3_write_igrpen1(1)                   // enable Group 1 interrupts
 
     gicEnableInterrupt(smpIpiInterruptId)
+    gicEnableInterrupt(smpRescheduleInterruptId)
 }
 
 private func gicv3EnableInterrupt(_ id: UInt32) {

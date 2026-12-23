@@ -21,6 +21,10 @@
 // `threadsdemo fork` has two processes wait on the same futex address. A wake-up must
 // reach only the process that sent it.
 //
+// `threadsdemo wake` measures futex wake-ups: the main thread and one helper at a time
+// pass a turn to each other, both asleep while they wait. Threads are placed on the CPUs
+// in turn, so of three helpers at least two run on another CPU than the main thread.
+//
 // The lock is the classic 3-state futex mutex (Drepper, "Futexes Are Tricky"):
 //   0 = unlocked, 1 = locked (no known waiters), 2 = locked (possible waiters).
 // Atomic CAS/swap come from the C bridge (LL/SC the Swift layer can't express).
@@ -40,6 +44,7 @@ private let turnRounds: UInt32 = 200
 private let stackBytes = 32 * 1024
 private var stack0 = [UInt8](repeating: 0, count: stackBytes)
 private var stack1 = [UInt8](repeating: 0, count: stackBytes)
+private var stack2 = [UInt8](repeating: 0, count: stackBytes)
 
 private func printUInt(_ v: UInt) {
     if v >= 10 { printUInt(v / 10) }
@@ -98,6 +103,64 @@ func spinner(_ arg: UInt) {
         let cell = UnsafeMutableRawPointer(p).assumingMemoryBound(to: UInt32.self)
         while true { _ = swiftos_atomic_add(cell, 1) }
     }
+}
+
+// ---- wake-up latency --------------------------------------------------------
+
+private let wakeRounds: UInt = 200
+private var wakeTurn: UInt32 = 0   // odd: the helper's turn, even: the main thread's
+
+private func passTurnAndWait(_ p: UnsafeMutablePointer<UInt32>, until mine: UInt32) {
+    _ = swiftos_atomic_add(p, 1)
+    _ = swiftos_futex(p, SWIFTOS_FUTEX_WAKE, 1)
+    waitForTurn(p, mine)
+}
+
+private func waitForTurn(_ p: UnsafeMutablePointer<UInt32>, _ mine: UInt32) {
+    while true {
+        let cur = swiftos_atomic_load(p)
+        if cur & 1 == mine { return }
+        _ = swiftos_futex(p, SWIFTOS_FUTEX_WAIT, cur)
+    }
+}
+
+@_cdecl("threadsdemo_wake_helper")
+func wakeHelper(_ arg: UInt) {
+    withUnsafeMutablePointer(to: &wakeTurn) { p in
+        waitForTurn(p, 1)
+        for _ in 1..<wakeRounds { passTurnAndWait(p, until: 1) }
+        _ = swiftos_atomic_add(p, 1)
+        _ = swiftos_futex(p, SWIFTOS_FUTEX_WAKE, 1)
+    }
+    swiftos_thread_exit()
+}
+
+/// Print how long `wakeRounds` round trips (two wake-ups each) take with each helper.
+private func measureWakes(_ stackTops: (UInt, UInt, UInt)) -> Int32 {
+    let entry = UInt(bitPattern: unsafeBitCast(wakeHelper as (@convention(c) (UInt) -> Void),
+                                               to: UnsafeRawPointer.self))
+    for helper in 1...3 {
+        let top = helper == 1 ? stackTops.0 : helper == 2 ? stackTops.1 : stackTops.2
+        if swiftos_thread_create(entry, 0, top) < 0 {
+            swiftos_puts("threadsdemo: thread_create failed\n")
+            return 1
+        }
+        _ = swiftos_sysinfo_refresh()
+        let start = UInt(swiftos_sys_uptime_ticks())
+        withUnsafeMutablePointer(to: &wakeTurn) { p in
+            for _ in 0..<wakeRounds { passTurnAndWait(p, until: 0) }
+        }
+        _ = swiftos_sysinfo_refresh()
+        let ticks = UInt(swiftos_sys_uptime_ticks()) - start
+        swiftos_puts("threadsdemo: helper ")
+        printUInt(UInt(helper))
+        swiftos_puts(": ")
+        printUInt(wakeRounds)
+        swiftos_puts(" round trips in ")
+        printUInt(ticks * 1000 / UInt(swiftos_sys_hz()))
+        swiftos_puts(" ms\n")
+    }
+    return 0
 }
 
 @_cdecl("threadsdemo_crasher")
@@ -192,12 +255,17 @@ func main(_ argc: Int32,
     let crash = mode == 0x63 // "crash"
     let leave = mode == 0x6C // "leave"
     if mode == 0x66 { return forkMode() } // "fork"
+    let wake = mode == 0x77  // "wake"
 
     let entry = UInt(bitPattern: unsafeBitCast((spin || leave ? spinner : crash ? crasher : worker) as (@convention(c) (UInt) -> Void),
                                                to: UnsafeRawPointer.self))
 
     let top0 = stack0.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
     let top1 = stack1.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
+
+    let top2 = stack2.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
+
+    if wake { return measureWakes((top0 & ~UInt(15), top1 & ~UInt(15), top2 & ~UInt(15))) }
 
     let t0 = swiftos_thread_create(entry, 0, top0 & ~UInt(15))
     let t1 = swiftos_thread_create(entry, 1, top1 & ~UInt(15))

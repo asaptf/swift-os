@@ -480,6 +480,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:pWait`
 - `kernel/user/process.swift:pWakeTick`
 - `kernel/user/process.swift:processAddressSpaceActivationCount`
+- `kernel/user/process.swift:processCpuIdle`
 - `kernel/user/process.swift:processDefaultMultiCpuEl0`
 - `kernel/user/process.swift:processDispatchTelemetryCount`
 - `kernel/user/process.swift:processOffAddressSpaceCpuMask`
