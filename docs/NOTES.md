@@ -9705,6 +9705,34 @@ high zone today, so ordinary processes gain the low zone's growth from under
 separate change. `make efi-memmap-test` covers
 the parser on the host.
 
+### The kernel heap gives memory back (2026-12-22)
+
+swiftos.tech kept going silent. The kernel heap was a 16 MiB bump
+allocator whose `free` did nothing, and every exec took about 650 bytes from it
+(two 288-byte arrays in `userStackBuild`, the packed argv, the file-verify
+scratch). The sshd on the deployed base exits after each idle accept window, so
+the supervisor re-execs it every ~15 s. The box lost 3 MB a day idle and up to
+twice that with visitors, so the heap lasts two to four days. Then the Swift
+runtime traps on a failed allocation, the kernel panics and reboots after 90 s.
+The leak was measured on the box (`/bin/top`, "heap used"), the panic reproduced
+locally with a smaller heap; the box's own console output was not captured.
+
+`kernel/runtime/heap.c` now keeps freed blocks in size-class lists and reuses
+them; `swift_slowDealloc` and `free` really free, and `swiftos_kernel_free` is
+there for buffers taken with `swiftos_kernel_alloc`. The syscall layer returns
+the argv/envp copies after exec and spawn. Running out, a double free or a free
+of a heap address that is not a live block panics with a line that says so
+(addresses outside the heap are ignored). Blocks are not split
+or merged: rounding costs about 13% at boot, and each class keeps its peak.
+
+- Same 3 MiB heap, same exec loop: the old kernel died after 849 execs, the new
+  one was past 2,900 with the live byte count unchanged.
+- `make ci-fast` checks it: the reclaim self-test compares the live heap bytes
+  before and after rounds of fork/exec/spawn (`tests/boot_test.sh`).
+- Still lost: a deleted tmpfs file keeps its VNode, name and data buffer (4 KiB
+  or more). `allocNode` never reuses a slot, so `maxNodes` (6144) is a second
+  limit. sshd creates one such file per remote command.
+
 ### virtio-scsi recovers from a request timeout (2026-12-23)
 
 Found while diagnosing the 2026-12-22 swiftos.tech outage (whose cause was the

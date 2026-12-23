@@ -1575,7 +1575,7 @@ private func releaseDescription(_ d: Int) -> Bool {
                 releaseDescription(endpoints[ep].handle.object)
             }
             // Keep the heap-backed message buffer attached to this slot for reuse:
-            // the kernel heap is a bump allocator, so dropping bufPtr would leak
+            // bufPtr stays with the slot for reuse, so dropping it would leak
             // endpointMsgCap bytes on every create/close cycle.
             resetEndpointSlotForReuse(ep)
         }
@@ -1854,7 +1854,7 @@ private func releaseEndpointsOwnedBy(_ slot: Int) {
         if endpoints[i].hasHandle && endpoints[i].handle.inUse {
             releaseDescription(endpoints[i].handle.object)
         }
-        // Keep the bump-allocated bufPtr attached to the slot for reuse; reset
+        // Keep the heap-allocated bufPtr attached to the slot for reuse; reset
         // clears ownerProc back to -1 along with the rest of the slot state.
         resetEndpointSlotForReuse(i)
     }
@@ -4122,7 +4122,7 @@ func vfsEventfd(initval: UInt, flags: UInt) -> Int {
 // out and installs any transferred handle as a new fd in the receiver. This is the
 // keystone for restartable services and cells (request/reply rides the bytes); a
 // bidirectional channel, VMOs and async rings are later sub-milestones. Like a pipe,
-// each endpoint owns a heap message buffer (off the bump heap — see allocPipe).
+// each endpoint owns a heap message buffer (off the kernel heap — see allocPipe).
 
 private func allocEndpoint() -> Int {
     for i in 0..<maxEndpoints where !endpoints[i].inUse {

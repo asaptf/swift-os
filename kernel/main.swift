@@ -699,16 +699,19 @@ private func runReclaimRound() -> Int {
     if fk != 0 {
         let (p, n, c) = packArgs(["forkdemo"])
         _ = processRunElf(fk, fks, packed: p, packedLen: n, argc: c); ran += 1
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
     let (ex, exs) = demoImage("/bin/execdemo")
     if ex != 0 {
         let (p, n, c) = packArgs(["execdemo"])
         _ = processRunElf(ex, exs, packed: p, packedLen: n, argc: c); ran += 1
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
     let (sp, sps) = demoImage("/bin/spawndemo")
     if sp != 0 {
         let (p, n, c) = packArgs(["spawndemo"])
         _ = processRunElf(sp, sps, packed: p, packedLen: n, argc: c); ran += 1
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
     return ran
 }
@@ -717,7 +720,8 @@ private func runReclaimRound() -> Int {
 /// spawn/exit/reap and asserts the PMM free-frame count is identical before and
 /// after — proving every frame (address space, page tables, kernel stacks) is
 /// returned to the allocator. Regression guard for the ~2 MiB-per-command leak
-/// that previously exhausted RAM after ~100 commands.
+/// that previously exhausted RAM after ~100 commands. The kernel heap gets the
+/// same check: a few hundred bytes lost per exec took a server down in days.
 private func runReclaimDemo() {
     klog(.info, "boot", "swift-os reclaim: process teardown frees frames")
     // A warm-up round settles any one-time lazy state (e.g. the ELF staging
@@ -727,8 +731,10 @@ private func runReclaimDemo() {
         return
     }
     let baseline = pmmFreeCount()
+    let heapBaseline = swiftos_kernel_heap_used_bytes()
     for _ in 0..<5 { _ = runReclaimRound() }
     let after = pmmFreeCount()
+    let heapAfter = swiftos_kernel_heap_used_bytes()
 
     klog(.info, "pmm", "free frames", UInt64(baseline))
     klog(.info, "pmm", "free frames", UInt64(after))
@@ -742,6 +748,17 @@ private func runReclaimDemo() {
         klog(.info, "boot", "reclaim OK: no frame leak across fork/exec/exit/reap")
     } else {
         uartPuts("reclaim FAIL: leaked frames across process teardown\n")
+    }
+
+    uartPuts("reclaim: kernel heap bytes baseline=")
+    uartPutUInt(UInt64(heapBaseline))
+    uartPuts(" after=")
+    uartPutUInt(UInt64(heapAfter))
+    uartPuts("\n")
+    if heapAfter == heapBaseline {
+        klog(.info, "boot", "reclaim OK: no kernel heap leak across fork/exec/exit/reap")
+    } else {
+        uartPuts("reclaim FAIL: leaked kernel heap across process teardown\n")
     }
 }
 

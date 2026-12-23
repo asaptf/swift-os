@@ -33,7 +33,7 @@ the syscall model, VFS, scheduler, process model, and driver strategy are still 
 
 - `arch/aarch64/` — boot stub, exception vectors, context switch, EL0 entry, linker script, CPU/MMU helpers,
   platform discovery from the FDT or ACPI (`fdt.swift`, `acpi.swift`, `platform.swift`).
-- `runtime/` — C support for the Embedded Swift runtime: the kernel heap (a locked bump allocator) and string
+- `runtime/` — C support for the Embedded Swift runtime: the kernel heap (locked, size-class free lists) and string
   helpers.
 - `mm/` — bitmap physical page allocator, translation tables and VMAs.
 - `sched/` — preemptive round-robin scheduler and futexes.
@@ -149,7 +149,7 @@ without making arbitrary binary code part of the permanent kernel ABI.
 - **Value-type-first.** Prefer `struct` / `~Copyable` with `deinit` over classes to avoid ARC traffic on hot paths.
 - **Zero-cost ownership.** Use move-only types for resources (page frames, locks, fds) so lifetimes are static.
 - **Allocator design.** Buddy/bitmap physical allocator + a slab-style kernel heap for fixed-size objects;
-  minimize per-alloc overhead and fragmentation. (Today: a bitmap PMM and a bump-allocated kernel heap.) Page-granular, cache-line aware.
+  minimize per-alloc overhead and fragmentation. (Today: a bitmap PMM and a size-class kernel heap without merging.) Page-granular, cache-line aware.
 - **Scheduler.** O(1) round-robin to start; keep the hook points clean for a later priority/CFS-like policy.
 - **No journaling FS.** RAM tmpfs writes are pointer bumps; the read-only base is mmap-friendly packed data.
 - **Fast boot is a feature.** The kernel should reach the first user process as quickly as possible. Prefer

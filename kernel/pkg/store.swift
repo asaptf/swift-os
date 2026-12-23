@@ -319,6 +319,7 @@ private func pkgCopyStaticPadded(_ dst: UnsafeMutablePointer<UInt8>, _ off: Int,
 private func pkgHashFileRange(fd: Int, offset: UInt64, size: UInt64,
                               out: UnsafeMutablePointer<UInt8>) -> Int {
     guard let raw = swiftos_kernel_alloc(UInt(pkgStoreInstallChunkSize), 16) else { return Errno.noMem.code }
+    defer { swiftos_kernel_free(raw) }
     var sha = SHA256Stream()
     var done: UInt64 = 0
     while done < size {
@@ -352,6 +353,7 @@ private func pkgWriteZeroPadding(from start: UInt64, to end: UInt64) -> Int {
 private func pkgWriteFileRangeToStore(fd: Int, fileOffset: UInt64, storeOffset: UInt64,
                                       size: UInt64) -> Int {
     guard let raw = swiftos_kernel_alloc(UInt(pkgStoreInstallChunkSize), 16) else { return Errno.noMem.code }
+    defer { swiftos_kernel_free(raw) }
     var done: UInt64 = 0
     while done < size {
         var chunk = UInt64(pkgStoreInstallChunkSize)

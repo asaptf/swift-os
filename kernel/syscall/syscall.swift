@@ -181,7 +181,9 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = Errno.noEntry.code
         } else {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
+            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
             let (envPacked, envPackedLen, envc) = packUserArgv(frame[2])
+            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: envPacked)) }
             result = processExec(image: ex.addr, size: ex.len, packed: packed,
                                  packedLen: packedLen, argc: argc,
                                  envPacked: envPacked, envPackedLen: envPackedLen,
@@ -195,6 +197,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = Errno.noEntry.code
         } else {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
+            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
             result = processSpawnChild(ex.addr, ex.len, packed: packed, packedLen: packedLen,
                                        argc: argc, setuid: ex.setuid, setuidOwner: ex.owner)
         }
@@ -206,6 +209,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = Errno.noEntry.code
         } else {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
+            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
             result = processSpawnChildWithHandles(ex.addr, ex.len, packed: packed,
                                                   packedLen: packedLen, argc: argc,
                                                   specsVA: frame[2], specCount: frame[3],
@@ -399,6 +403,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = Errno.noEntry.code
         } else {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
+            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
             result = processSpawnChildWithHandlesAsync(ex.addr, ex.len, packed: packed,
                                                        packedLen: packedLen, argc: argc,
                                                        specsVA: frame[2], specCount: frame[3],
@@ -477,6 +482,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
                 result = Errno.noEntry.code
             } else {
                 let (packed, packedLen, argc) = packUserArgv(frame[2])
+                defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
                 result = processSpawnIntoCellAsync(UInt32(cellRaw), ex.addr, ex.len,
                                                    packed: packed, packedLen: packedLen,
                                                    argc: argc, specsVA: frame[3],

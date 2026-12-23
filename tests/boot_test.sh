@@ -118,6 +118,7 @@ identitydemo: child inherited security context
 identitydemo: parent observed inherited context
 M12a OK: identity demo exited, code 0
 [I] boot: reclaim OK: no frame leak across fork/exec/exit/reap
+[I] boot: reclaim OK: no kernel heap leak across fork/exec/exit/reap
 [I] boot: swift-os userland: Swift ps
  PID PPID STATE CMD
    1    0 RUN   ps

@@ -18,6 +18,8 @@ extern uint8_t __image_end[];
 void swiftos_heap_init(void);
 uintptr_t swiftos_kernel_heap_used_bytes(void);
 void *swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment);
+void swiftos_kernel_free(void *ptr);
+_Noreturn void swiftos_kernel_heap_panic(uint32_t bad_free, uintptr_t detail);
 uint64_t swiftos_heap_lock_acquire_count(void);
 uint64_t swiftos_heap_lock_contention_count(void);
 bool swiftos_heap_lock_boundary_self_test(void);

@@ -106,7 +106,7 @@ func ptySetForeground(_ p: Int, _ pid: Int) { if ptyValid(p) { ptys[p].fgPid = p
 
 /// Allocate a PTY pair. Returns its index with masterRefs == slaveRefs == 1, or
 /// -1 if no slot or buffer is available. Buffers are allocated once per slot and
-/// retained across reuse (the kernel heap is a bump allocator).
+/// retained across reuse.
 func ptyAlloc() -> Int {
     for i in 0..<maxPtys where !ptys[i].inUse {
         if ptys[i].cookedPtr == 0 {

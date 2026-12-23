@@ -18,7 +18,7 @@ manifest entries left behind after globals move or disappear.
 | --- | --- | --- |
 | Boot/platform/MMU tables | Written during early boot, then read as platform truth. S0g also records post-MMU DTB CPU/PSCI discovery fields in `platform`. | Keep primary-only until secondary entry is defined; later publish with barriers before CPU release. Treat PSCI method/function IDs and enable masks as read-only boot-published facts until S1 review enables CPU_ON. |
 | Secondary mailbox/stacks | Fixed 64-byte per-CPU mailbox slots are initialized in `.data`; fixed secondary stacks live in static storage and are used only for the S1 early-online path. | CPU0 publishes release metadata with release/acquire ordering plus `sev`/PSCI. Secondary CPUs may run early per-CPU init and heartbeat only; scheduler, PMM allocation, VFS, drivers, and EL0 work remain S2+ guarded. |
-| Runtime heap/PMM | S4c protects the small-object bump heap cursor/limit/init state with an IRQ-save C spinlock and boot-time boundary checks. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, adds atomic last-ref release, host concurrent PageAllocator stress, and a bounded SGI-delivered secondary PMM stress. | The allocator strategy is still a minimal non-freeing bump heap; this only makes the shared cursor safe. Add a real small-object allocator later if profiles need reclaim or lower fragmentation. |
+| Runtime heap/PMM | S4c protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock and boot-time boundary checks. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, adds atomic last-ref release, host concurrent PageAllocator stress, and a bounded SGI-delivered secondary PMM stress. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
 | SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry in S0. S3b/S3c add separate fixed IPI and TLB shootdown probe counters so the 64-byte per-CPU scheduler slot stays stable. S3d routes VM invalidation through active CPU masks without adding new mutable globals. | Reuse the fixed storage for S1 secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep IPI/TLB counters atomic and side-effect-free until later S3 work opens real secondary address-space activation. |
 | Scheduler/process/futex/timer | Global current process/thread, wait queues, per-process signal-frame metadata, per-signal restorer metadata, and per-process mapping metadata, including file-backed and anonymous mmap VMA tables. | Replace `current*` with per-CPU state; protect process table, wake queues, signal delivery/return state, restorer metadata, and mapping metadata with a small lock protocol before broad concurrent faults or shared-address-space mmap mutation. |
 | VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. S4b protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and checks ref/accounting balance at boot and after demos. C5b keeps the opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; C5c-C5f store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
@@ -310,8 +310,10 @@ manifest entries left behind after globals move or disappear.
 - `kernel/pkg/store.swift:pkgStreamWritten`
 - `kernel/runtime/heap.c:__stack_chk_guard`
 - `kernel/runtime/heap.c:heap_cursor`
+- `kernel/runtime/heap.c:heap_free_blocks`
 - `kernel/runtime/heap.c:heap_initialized`
 - `kernel/runtime/heap.c:heap_limit`
+- `kernel/runtime/heap.c:heap_live_bytes`
 - `kernel/runtime/heap.c:heap_lock_acquire_count`
 - `kernel/runtime/heap.c:heap_lock_contention_count`
 - `kernel/runtime/heap.c:heap_lock_word`
@@ -563,7 +565,7 @@ manifest entries left behind after globals move or disappear.
 - PMM allocation/free/refcount entry points are now protected by the S4a lock
   boundary. VFS shared pools and handle/open-description lifetimes are protected
   by the S4b lock boundary. The small-object heap cursor is protected by the
-  S4c lock boundary, but it remains a bump allocator with no free/reclaim. S4f
+  S4c lock boundary, but it reuses freed blocks by size class without merging them. S4f
   adds a restricted-SMP resource churn smoke over mmap/munmap, pipes, tmpfs,
   fork/wait, and spawn/exec while secondary timers are active. S5a exports
   per-CPU timer/idle counters through `SYS_sysinfo` and `/bin/top` so later S5

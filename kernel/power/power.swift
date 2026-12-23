@@ -187,3 +187,22 @@ func panicReboot(seconds: UInt64) -> Never {
     uartPuts("panic: PSCI SYSTEM_RESET returned; halting\n")
     while true { wfi() }
 }
+
+/// The kernel heap cannot go on: `badFree` is 0 when an allocation of `detail`
+/// bytes found no room, 1 when `detail` was freed twice or never allocated.
+/// Called from kernel/runtime/heap.c with the heap lock released. Say so and
+/// reboot; the Swift runtime would only trap, or spin, without a reason.
+@_cdecl("swiftos_kernel_heap_panic")
+func kernelHeapPanic(_ badFree: UInt32, _ detail: UInt) -> Never {
+    if badFree != 0 {
+        uartPuts("panic: kernel heap: bad free of ")
+        uartPutHex(detail)
+    } else {
+        uartPuts("panic: kernel heap exhausted: ")
+        uartPutUInt(UInt64(swiftos_kernel_heap_used_bytes()))
+        uartPuts(" bytes in use, wanted ")
+        uartPutUInt(UInt64(detail))
+    }
+    uartPuts("\n")
+    panicReboot(seconds: 90)
+}

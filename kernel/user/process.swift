@@ -48,7 +48,7 @@ private let userMmapFloor: UInt = 0x1_0000_0000 // heap/mmap boundary; arena gro
 // footprint until real concurrency asks for more.
 //
 // PT3b: per-slot metadata is a page-granular segmented SoA table allocated from
-// the PMM (freeable), not the bump heap. Each segment packs ALL per-slot fields
+// the PMM (freeable), not the kernel heap. Each segment packs ALL per-slot fields
 // for processSegmentSlots consecutive slots into one contiguous multi-page block
 // so we do not burn one page per field per segment. Growth appends a segment
 // (no copy of live tables). Trailing empty segments return to the PMM so kernel
@@ -111,7 +111,7 @@ private var processSlotLayoutReady = false
 // MUST hold this lock for the whole walk. Shrink lowers capacity then returns
 // segment pages to the PMM under the same lock; without it a concurrent scan
 // that already sampled the old capacity is a use-after-free (not a benign stale
-// read — the bump heap never freed, PMM-backed segments do).
+// read — retired tables stay allocated, PMM-backed segments do not).
 //
 // Lock order: never acquire vfsLock / futex locks while holding this lock.
 // Nested the other way is OK for short bounded scans already under vfsLock
@@ -181,7 +181,7 @@ private let s5cPlacementStressCpu0TailCount: UInt64 = 2
 
 // Stable context storage for cpu_switch_context. Per-process contexts live in
 // the segmented slot table (processContextPointer); only the per-CPU scheduler
-// contexts remain a separate bump-heap allocation (fixed at boot, never grown).
+// contexts remain a separate kernel-heap allocation (fixed at boot, never grown).
 private var schedCtx: UnsafeMutablePointer<CPUContext>! = nil  // [smpMaxCpuCount()]
 private var schedCtxCpuCount: UInt32 = 0
 
@@ -2649,7 +2649,8 @@ func processCurrentAddressSpace() -> UInt {
 func processCurrentSlot() -> Int { currentProcessSlot() }
 
 /// Pack argv into a kernel buffer as NUL-separated strings ("a\0b\0c\0").
-/// Returns (buffer address, total length, argc). Heap-allocated; never freed.
+/// Returns (buffer address, total length, argc). Heap-allocated: the caller
+/// may release it with swiftos_kernel_free once the process is created.
 func packArgs(_ args: [StaticString]) -> (UInt, UInt, Int) {
     var total = 0
     for a in args { total += a.utf8CodeUnitCount + 1 }
@@ -2675,7 +2676,7 @@ private func allocSlot() -> Int {
     processSlotStorageUnlock(daif)
 
     let newCapacity = processNextSlotCapacity()
-    // VFS/futex tables still grow on the bump heap (small, once per capacity
+    // VFS/futex tables still grow on the kernel heap (small, once per capacity
     // step). Do that outside the process storage lock to preserve lock order
     // (never hold process storage while taking vfs/futex locks).
     if !vfsEnsureProcessCapacity(newCapacity) { return -1 }
