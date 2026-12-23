@@ -942,8 +942,7 @@ func processInit() {
     guard processInstallSlotStorage(capacity: kInitialProcessSlots),
           futexEnsureWaiterCapacity(kInitialProcessSlots),
           let s = swiftos_kernel_alloc(UInt(n) * UInt(cpuCount), 16) else {
-        uartPuts("panic: process context allocation failed\n")
-        while true {}
+        kpanic("process context allocation failed")
     }
     schedCtx = s.bindMemory(to: CPUContext.self, capacity: Int(cpuCount))
     schedCtxCpuCount = cpuCount
@@ -964,8 +963,7 @@ func processInit() {
         let context = UInt(bitPattern: schedCtx.advanced(by: Int(cpu)))
         if !smpSetProcessSchedulerContextForCpu(cpu, context) ||
            !smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot) {
-            uartPuts("panic: process scheduler per-CPU publication failed\n")
-            while true {}
+            kpanic("process scheduler per-CPU publication failed")
         }
         cpu += 1
     }
@@ -1046,16 +1044,14 @@ private func processAtomicStore(_ value: inout UInt64, _ newValue: UInt64) {
 
 private func processRunQueueLock(_ cpu: UInt32) -> UInt64 {
     if !processValidSchedulerCpu(cpu) {
-        uartPuts("panic: invalid EL0 run queue lock CPU\n")
-        while true {}
+        kpanic("invalid EL0 run queue lock CPU")
     }
     return withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockAcquire($0) }
 }
 
 private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64) {
     if !processValidSchedulerCpu(cpu) {
-        uartPuts("panic: invalid EL0 run queue unlock CPU\n")
-        while true {}
+        kpanic("invalid EL0 run queue unlock CPU")
     }
     withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockRelease($0, daif) }
 }
@@ -1106,8 +1102,7 @@ private func processCpuBit(_ cpu: UInt32) -> UInt64 {
 private func processCurrentCpuIndex() -> Int {
     let cpu = currentCpuId()
     if cpu >= UInt32(processSchedulerCpuSlots) {
-        uartPuts("panic: invalid process CPU index\n")
-        while true {}
+        kpanic("invalid process CPU index")
     }
     return Int(cpu)
 }
@@ -1405,8 +1400,7 @@ private func processStartSecondaryScheduler(cpu: UInt32) {
     smpStoreBarrier()
     cpu_sev()
     if !processWaitForSecondaryActive(cpu, active: true) {
-        uartPuts("panic: secondary EL0 scheduler did not start\n")
-        while true {}
+        kpanic("secondary EL0 scheduler did not start")
     }
 }
 
@@ -1417,8 +1411,7 @@ private func processStopSecondaryScheduler(cpu: UInt32) {
     smpStoreBarrier()
     cpu_sev()
     if !processWaitForSecondaryActive(cpu, active: false) {
-        uartPuts("panic: secondary EL0 scheduler did not stop\n")
-        while true {}
+        kpanic("secondary EL0 scheduler did not stop")
     }
     processAtomicStore(&processSecondarySchedulerRunMask, processSecondaryRunMask() & ~bit)
     processAtomicStore(&processSecondarySchedulerStopMask, processSecondaryStopMask() & ~bit)
@@ -1456,8 +1449,7 @@ func processSecondarySchedulerService() {
 private func processSchedulerCpuIndex() -> Int {
     let cpu = currentCpuId()
     if cpu >= schedCtxCpuCount || !processCpuCanSchedule(cpu) {
-        uartPuts("panic: EL0 process scheduler entered on inactive CPU\n")
-        while true {}
+        kpanic("EL0 process scheduler entered on inactive CPU")
     }
     return Int(cpu)
 }
@@ -1550,8 +1542,7 @@ private func removeProcessFromRunQueue(_ slot: Int) {
     if !processSlotValid(slot) || !pRunQueued[slot] { return }
     let cpu = pHomeCpu[slot]
     if !processValidSchedulerCpu(cpu) {
-        uartPuts("panic: invalid EL0 process run queue removal CPU\n")
-        while true {}
+        kpanic("invalid EL0 process run queue removal CPU")
     }
 
     let idx = Int(cpu)
@@ -1579,22 +1570,18 @@ private func removeProcessFromRunQueue(_ slot: Int) {
         cur = pRunNext[Int(cur)]
     }
     processRunQueueUnlock(cpu, daif)
-    uartPuts("panic: queued EL0 process missing from run queue\n")
-    while true {}
+    kpanic("queued EL0 process missing from run queue")
 }
 
 private func recordProcessDispatch(_ slot: Int, on cpu: UInt32) {
     if !processSlotValid(slot) || !processValidSchedulerCpu(cpu) {
-        uartPuts("panic: invalid EL0 process dispatch telemetry target\n")
-        while true {}
+        kpanic("invalid EL0 process dispatch telemetry target")
     }
     if !processCpuCanSchedule(cpu) {
-        uartPuts("panic: EL0 process dispatched on inactive CPU\n")
-        while true {}
+        kpanic("EL0 process dispatched on inactive CPU")
     }
     if pHomeCpu[slot] != cpu {
-        uartPuts("panic: EL0 process dispatch CPU mismatch\n")
-        while true {}
+        kpanic("EL0 process dispatch CPU mismatch")
     }
     pLastDispatchCpu[slot] = cpu
     pDispatchCount[slot] &+= 1
@@ -1604,16 +1591,13 @@ private func recordProcessDispatch(_ slot: Int, on cpu: UInt32) {
 
 private func recordProcessAddressSpaceActivation(_ slot: Int, on cpu: UInt32) {
     if !processSlotValid(slot) || !processValidSchedulerCpu(cpu) || pTtbr0[slot] == 0 {
-        uartPuts("panic: invalid address-space CPU mask target\n")
-        while true {}
+        kpanic("invalid address-space CPU mask target")
     }
     if !processCpuCanSchedule(cpu) {
-        uartPuts("panic: address space activated on inactive CPU\n")
-        while true {}
+        kpanic("address space activated on inactive CPU")
     }
     if pHomeCpu[slot] != cpu || pLastDispatchCpu[slot] != cpu {
-        uartPuts("panic: address-space CPU mask dispatch mismatch\n")
-        while true {}
+        kpanic("address-space CPU mask dispatch mismatch")
     }
     pAddressSpaceCpuMask[slot] |= UInt64(1) << Int(cpu)
     processAddressSpaceActivationCount[Int(cpu)] &+= 1
@@ -1858,12 +1842,10 @@ private func captureLastS5fRunAnyTelemetry(processCount: UInt64,
 
 private func markProcessReady(_ slot: Int, cpu: UInt32) {
     if !processSlotValid(slot) || !processValidSchedulerCpu(cpu) {
-        uartPuts("panic: invalid EL0 process run queue target\n")
-        while true {}
+        kpanic("invalid EL0 process run queue target")
     }
     if !processCpuCanSchedule(cpu) {
-        uartPuts("panic: EL0 process scheduled on inactive CPU\n")
-        while true {}
+        kpanic("EL0 process scheduled on inactive CPU")
     }
     pState[slot] = pReady
     pHomeCpu[slot] = cpu
@@ -1883,8 +1865,7 @@ private func markProcessReady(_ slot: Int, cpu: UInt32) {
         pRunNext[Int(tail)] = Int32(slot)
     } else {
         processRunQueueUnlock(cpu, daif)
-        uartPuts("panic: EL0 process run queue tail corrupted\n")
-        while true {}
+        kpanic("EL0 process run queue tail corrupted")
     }
     processRunQueueTail[idx] = Int32(slot)
     pRunQueued[slot] = true
@@ -1928,8 +1909,7 @@ private func pickReady() -> Int {
     processRunQueueUnlock(cpu, daif)
 
     if corrupted {
-        uartPuts("panic: EL0 process run queue corrupted\n")
-        while true {}
+        kpanic("EL0 process run queue corrupted")
     }
     return slot
 }
@@ -3140,8 +3120,7 @@ private func buildExecImage(_ image: UInt, _ size: UInt, packed: UInt, packedLen
 private func yieldToScheduler() {
     let current = currentProcessSlot()
     if current < 0 {
-        uartPuts("panic: yieldToScheduler without current process\n")
-        while true {}
+        kpanic("yieldToScheduler without current process")
     }
     let daif = irq_save()
     let schedulerContext = schedulerContextForCurrentCpu()
@@ -3208,8 +3187,7 @@ private func wakeParent(of slot: Int) {
 private func reapProcess(_ slot: Int) {
     if !processSlotValid(slot) { return }
     if !pSchedulerQuiesced[slot] {
-        uartPuts("panic: reapProcess before scheduler quiescence\n")
-        while true {}
+        kpanic("reapProcess before scheduler quiescence")
     }
     if pTtbr0[slot] != 0 {
         address_space_destroy(pTtbr0[slot])
@@ -3322,13 +3300,15 @@ private func schedule(until done: () -> Bool) {
 }
 
 /// Launch an ELF as a top-level process (child of the kernel) and run the
-/// scheduler until it exits; reap it and return its exit code.
-func processRunElf(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt, argc: Int) -> Int {
+/// scheduler until it exits; reap it and return its exit code. `onStart` runs once
+/// the process exists; a kernel that cannot create it panics instead.
+func processRunElf(_ image: UInt, _ size: UInt, packed: UInt, packedLen: UInt, argc: Int,
+                   onStart: () -> Void = {}) -> Int {
     let slot = createProcess(image, size, packed: packed, packedLen: packedLen, argc: argc, parent: -1)
     if slot < 0 {
-        uartPuts("panic: createProcess failed\n")
-        while true {}
+        kpanic("createProcess failed")
     }
+    onStart()
     schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
     let code = pExit[slot]
     lastReapedKilled = pKilled[slot]
@@ -3379,8 +3359,7 @@ func processRunPair(_ imageA: UInt, _ sizeA: UInt, _ pa: UInt, _ na: UInt, _ ca:
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: bHome)
     if a < 0 || b < 0 {
-        uartPuts("panic: createProcess (pair) failed\n")
-        while true {}
+        kpanic("createProcess (pair) failed")
     }
     schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
                       pState[b] == pZombie && pSchedulerQuiesced[b] })
@@ -3409,8 +3388,7 @@ func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: secondaryHome)
     if a < 0 || b < 0 {
-        uartPuts("panic: createProcess (S5b placement batch) failed\n")
-        while true {}
+        kpanic("createProcess (S5b placement batch) failed")
     }
     schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
                       pState[b] == pZombie && pSchedulerQuiesced[b] })
@@ -3422,8 +3400,7 @@ func processRunS5bPlacementBatch(_ image: UInt, _ size: UInt,
                           parent: -1, inherit: .all, inheritSpecsVA: 0,
                           inheritSpecCount: 0, homeCpu: cHome)
     if c < 0 {
-        uartPuts("panic: createProcess (S5b placement batch tail) failed\n")
-        while true {}
+        kpanic("createProcess (S5b placement batch tail) failed")
     }
     schedule(until: { pState[c] == pZombie && pSchedulerQuiesced[c] })
     smpLoadBarrier()
@@ -3463,8 +3440,7 @@ func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
                               parent: -1, inherit: .all, inheritSpecsVA: 0,
                               inheritSpecCount: 0, homeCpu: secondaryHome)
         if a < 0 || b < 0 {
-            uartPuts("panic: createProcess (S5c placement stress) failed\n")
-            while true {}
+            kpanic("createProcess (S5c placement stress) failed")
         }
 
         schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
@@ -3491,8 +3467,7 @@ func processRunS5cPlacementStress(_ image: UInt, _ size: UInt,
                               parent: -1, inherit: .all, inheritSpecsVA: 0,
                               inheritSpecCount: 0, homeCpu: primary)
         if c < 0 {
-            uartPuts("panic: createProcess (S5c placement stress tail) failed\n")
-            while true {}
+            kpanic("createProcess (S5c placement stress tail) failed")
         }
         schedule(until: { pState[c] == pZombie && pSchedulerQuiesced[c] })
         smpLoadBarrier()
@@ -3532,8 +3507,7 @@ func processRunS5dFanout(_ image: UInt, _ size: UInt,
                                     inheritSpecsVA: 0, inheritSpecCount: 0,
                                     homeCpu: primary)
     if primarySlot < 0 {
-        uartPuts("panic: createProcess (S5d fanout primary) failed\n")
-        while true {}
+        kpanic("createProcess (S5d fanout primary) failed")
     }
     s5dFanoutSlots[processCount] = primarySlot
     processCount += 1
@@ -3555,8 +3529,7 @@ func processRunS5dFanout(_ image: UInt, _ size: UInt,
                                      inheritSpecsVA: 0, inheritSpecCount: 0,
                                      homeCpu: cpu)
             if slot < 0 {
-                uartPuts("panic: createProcess (S5d fanout secondary) failed\n")
-                while true {}
+                kpanic("createProcess (S5d fanout secondary) failed")
             }
             s5dFanoutSlots[processCount] = slot
             processCount += 1
@@ -3648,8 +3621,7 @@ func processRunS5eThreadFanout(_ image: UInt, _ size: UInt,
                              inheritSpecsVA: 0, inheritSpecCount: 0,
                              homeCpu: primary)
     if slot < 0 {
-        uartPuts("panic: createProcess (S5e thread fanout) failed\n")
-        while true {}
+        kpanic("createProcess (S5e thread fanout) failed")
     }
 
     schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
@@ -3712,8 +3684,7 @@ func processRunS5fRunAnyPlacement(_ image: UInt, _ size: UInt,
                                  inheritSpecsVA: 0, inheritSpecCount: 0,
                                  homeCpu: unassignedCpu)
         if slot < 0 {
-            uartPuts("panic: createProcess (S5f run-any placement) failed\n")
-            while true {}
+            kpanic("createProcess (S5f run-any placement) failed")
         }
         s5fRunAnySlots[idx] = slot
         idx += 1
@@ -3851,8 +3822,7 @@ func processRunS5gDefaultPlacementCheck(_ image: UInt, _ size: UInt,
     let primary = currentCpuId()
     resetLastS5gDefaultPlacementTelemetry()
     if !processDefaultMultiCpuEl0 {
-        uartPuts("panic: S5g default placement check requires processEnableDefaultMultiCpuEl0\n")
-        while true {}
+        kpanic("S5g default placement check requires processEnableDefaultMultiCpuEl0")
     }
 
     var schedulerCpuMask = processCpuBit(primary)
@@ -3883,8 +3853,7 @@ func processRunS5gDefaultPlacementCheck(_ image: UInt, _ size: UInt,
                                  homeCpu: unassignedCpu)
         if slot < 0 {
             s5fRunAnyPlacementActive = false
-            uartPuts("panic: createProcess (S5g default placement) failed\n")
-            while true {}
+            kpanic("createProcess (S5g default placement) failed")
         }
         s5gDefaultPlacementSlots[idx] = slot
         idx += 1
@@ -4503,19 +4472,16 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
     let me = currentProcessSlot()
     guard processSlotValid(me) && pSignalFrameActive[me] else {
         processTerminateBySignal(SIGSEGV)
-        return
     }
 
     let sp = pSignalFrameSP[me]
     guard let src = userReadableBuffer(sp, UInt(signalFrameBytes)) else {
         processTerminateBySignal(SIGSEGV)
-        return
     }
     let words = UnsafeRawPointer(src).bindMemory(to: UInt.self,
                                                  capacity: signalFrameWords)
     guard words[0] == signalFrameMagic else {
         processTerminateBySignal(SIGSEGV)
-        return
     }
 
     var i = 0
@@ -4528,7 +4494,6 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
     guard userAddressIsValid(frame[trapFrameELRIndex]),
           userStackPointerIsValid(frame[trapFrameSPIndex]) else {
         processTerminateBySignal(SIGSEGV)
-        return
     }
     processSignalSetBlockedBits(me, pSignalFrameMask[me])
     clearSignalFrameState(me)
@@ -4556,7 +4521,7 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
         return 0
     }
     processSlotStorageUnlock(daif)
-    if slot == currentProcessSlot() { processTerminateBySignal(sig) } // never returns
+    if slot == currentProcessSlot() { processTerminateBySignal(sig) }
 
     if pState[slot] == pZombie { return 0 }
     if pState[slot] == pRunning { return Errno.busy.code } // avoid remote-CPU teardown
@@ -4985,8 +4950,7 @@ func processLogin(principal: UInt32, session: UInt32, caps: UInt64) -> Int {
 func processOnTick(fromEL0: Bool) {
     let cpu = currentCpuId()
     if !processCpuCanSchedule(cpu) {
-        uartPuts("panic: processOnTick entered on inactive scheduler CPU\n")
-        while true {}
+        kpanic("processOnTick entered on inactive scheduler CPU")
     }
 
     // Wake any sleepers whose deadline has passed. Runs first and unconditionally
@@ -5034,7 +4998,7 @@ func processOnTick(fromEL0: Bool) {
 /// SYS_exit: zombify the current process, wake a waiting parent, leave the CPU.
 /// When the main thread exits, the other threads end with it. When another thread
 /// does, only that thread ends.
-func processExit(_ code: Int) {
+func processExit(_ code: Int) -> Never {
     let me = currentProcessSlot()
     if !pIsThread[me] { processStopSiblingThreads(me) }
     vfsProcessCloseAll(slot: me)
@@ -5099,7 +5063,7 @@ func processPendingFatalSignal() -> Int {
 /// Fatal-signal termination of the current process (status 128+signo). In a thread
 /// it ends the whole process: the others may be waiting for this thread or for a lock
 /// it holds. The leader does it, because the parent waits for the leader's slot.
-func processTerminateBySignal(_ sig: Int) {
+func processTerminateBySignal(_ sig: Int) -> Never {
     let me = currentProcessSlot()
     if pIsThread[me] {
         let leader = pThreadLeader[me]

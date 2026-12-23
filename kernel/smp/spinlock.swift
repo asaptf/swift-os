@@ -210,6 +210,6 @@ func spinLockMisuseInject() -> Never {
         }
     }
     uartPuts("spinlock-misuse-test: misuse went unnoticed\n")
-    while true {}
+    while true { wfi() }
 }
 #endif

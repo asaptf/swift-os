@@ -41,8 +41,7 @@ private var consoleOwner = -1
 func ttyInit() {
     guard let e = swiftos_kernel_alloc(UInt(editCap), 16),
           let c = swiftos_kernel_alloc(UInt(cookedCap), 16) else {
-        uartPuts("panic: tty buffer allocation failed\n")
-        while true {}
+        kpanic("tty buffer allocation failed")
     }
     editBuf = e.bindMemory(to: UInt8.self, capacity: editCap)
     cookedBuf = c.bindMemory(to: UInt8.self, capacity: cookedCap)

@@ -55,8 +55,7 @@ private var schedulerReady = false
 private func schedulerCpuIndex() -> Int {
     let cpu = currentCpuId()
     if cpu != 0 || cpu >= smpMaxCpuCount() {
-        uartPuts("panic: kernel scheduler entered on non-owner CPU\n")
-        while true {}
+        kpanic("kernel scheduler entered on non-owner CPU")
     }
     return Int(cpu)
 }
@@ -65,8 +64,7 @@ func schedulerInit() {
     _ = schedulerCpuIndex()
     let bytes = UInt(MemoryLayout<CPUContext>.stride * maxThreads)
     guard let raw = swiftos_kernel_alloc(bytes, 16) else {
-        uartPuts("panic: scheduler context allocation failed\n")
-        while true {}
+        kpanic("scheduler context allocation failed")
     }
     contexts = raw.bindMemory(to: CPUContext.self, capacity: maxThreads)
     for i in 0..<maxThreads {

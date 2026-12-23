@@ -1120,8 +1120,7 @@ func vfsInit() {
     withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockReset($0) }
 
     guard let raw = swiftos_kernel_alloc(UInt(MemoryLayout<VNode>.stride * maxNodes), 16) else {
-        uartPuts("panic: vfs node table allocation failed\n")
-        while true {}
+        kpanic("vfs node table allocation failed")
     }
     nodes = raw.bindMemory(to: VNode.self, capacity: maxNodes)
     nodeCount = 0
@@ -1187,8 +1186,7 @@ func vfsInit() {
     vfsMountDataFs(root)
 
     if !vfsEnsureProcessCapacity(processSlotCapacityForSubsystems()) {
-        uartPuts("panic: vfs process-state allocation failed\n")
-        while true {}
+        kpanic("vfs process-state allocation failed")
     }
     for p in 0..<maxVFSProcesses {
         setCwdNode(p, root)

@@ -10,8 +10,7 @@ func userProcessStart() {
     let codePA = pmmAllocZeroedPage()
     let stackPA = pmmAllocZeroedPage()
     if codePA == 0 || stackPA == 0 {
-        uartPuts("panic: user process page allocation failed\n")
-        while true {}
+        kpanic("user process page allocation failed")
     }
 
     let codePage = UnsafeMutableRawPointer(bitPattern: codePA)!
@@ -20,12 +19,10 @@ func userProcessStart() {
 
     if vm_map_user_code_page(userTextVA, codePA) != 0 ||
         vm_map_user_data_page(userStackTopVA - 4096, stackPA) != 0 {
-        uartPuts("panic: user process mapping failed\n")
-        while true {}
+        kpanic("user process mapping failed")
     }
 
     uartPuts("M5 user: entering EL0\n")
     enter_el0(userTextVA, userStackTopVA)
-
-    while true {}
+    kpanic("enter_el0 returned")
 }

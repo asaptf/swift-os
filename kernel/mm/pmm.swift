@@ -53,8 +53,7 @@ func pmmInit() {
     let ramEnd = platform.ramBase + platform.ramSize
     let regionStart = (swiftos_image_end() + 4095) & ~UInt(4095)
     guard regionStart < ramEnd else {
-        uartPuts("panic: pmm_init found no free RAM\n")
-        while true {}
+        kpanic("pmm_init found no free RAM")
     }
 
     let pageCount = Int((ramEnd - regionStart) / PageAllocator.pageSize)
@@ -162,22 +161,19 @@ private func pmmReserveRange(_ allocator: inout PageAllocator, _ start: UInt, _ 
 /// changes — and then loudly, instead of corrupting the root filesystem.
 private func pmmCheckMetadataPlacement(_ start: UInt, _ end: UInt) {
     if ramdiskAvailable() && start < ramdiskBase + ramdiskSize && ramdiskBase < end {
-        uartPuts("panic: pmm_init metadata would overwrite the RAM base image\n")
-        while true {}
+        kpanic("pmm_init metadata would overwrite the RAM base image")
     }
     let m = platformEfiMemmap
     guard m.valid else { return }
     if start < m.map + m.size && m.map < end {
-        uartPuts("panic: pmm_init metadata would overwrite the UEFI memory map\n")
-        while true {}
+        kpanic("pmm_init metadata would overwrite the UEFI memory map")
     }
     var firmwareOverlap = false
     efiMemmapForEachReserved(m, from: start, to: end, load: pmmFrameLoad64) { _, _ in
         firmwareOverlap = true
     }
     if firmwareOverlap {
-        uartPuts("panic: pmm_init metadata would overwrite memory the firmware kept\n")
-        while true {}
+        kpanic("pmm_init metadata would overwrite memory the firmware kept")
     }
 }
 

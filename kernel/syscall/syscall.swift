@@ -143,7 +143,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         // A process launched via processRunElf (M6) unwinds back to the kernel;
         // the standalone M5 EL0 probe (no active process) keeps its old banner.
         if processIsActive() {
-            processExit(Int(bitPattern: frame[0])) // never returns
+            processExit(Int(bitPattern: frame[0]))
         }
         result = 0
         uartPuts("M5 OK: user open/read/write/close completed\n")

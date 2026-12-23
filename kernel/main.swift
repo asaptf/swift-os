@@ -42,8 +42,7 @@ private func enableMMU() {
     uartPuts("M3 probe: MMU enable returned\n")
 
     if mmu_is_enabled() == 0 {
-        uartPuts("panic: MMU did not enable\n")
-        while true {}
+        kpanic("MMU did not enable")
     }
 }
 
@@ -52,32 +51,27 @@ private func enableMMU() {
 private func runVirtualMemoryProbe() {
     let physicalPage = pmmAllocZeroedPage()
     if physicalPage == 0 {
-        uartPuts("panic: VM probe page allocation failed\n")
-        while true {}
+        kpanic("VM probe page allocation failed")
     }
     let rawPage = UnsafeMutableRawPointer(bitPattern: physicalPage)!
     let testVA: UInt = 0x8000_0000
     if vm_map_page(testVA, physicalPage, UInt32(VM_ATTR_NORMAL)) != 0 {
-        uartPuts("panic: vm_map_page failed\n")
-        while true {}
+        kpanic("vm_map_page failed")
     }
 
     if vm_translate(testVA) != physicalPage {
-        uartPuts("panic: vm_translate after map failed\n")
-        while true {}
+        kpanic("vm_translate after map failed")
     }
 
     let mapped = UnsafeMutableRawPointer(bitPattern: testVA)!
     mapped.storeBytes(of: UInt64(0xA11C_A7ED_0000_0003), as: UInt64.self)
     let stored = rawPage.load(as: UInt64.self)
     if stored != 0xA11C_A7ED_0000_0003 {
-        uartPuts("panic: mapped VA write did not reach PA\n")
-        while true {}
+        kpanic("mapped VA write did not reach PA")
     }
 
     if vm_unmap_page(testVA) != 0 || vm_translate(testVA) != 0 {
-        uartPuts("panic: vm_unmap_page failed\n")
-        while true {}
+        kpanic("vm_unmap_page failed")
     }
 
     uartPuts("M3 OK: MMU enabled and page map/unmap works\n")
@@ -89,23 +83,20 @@ private func runAddressSpaceProbe() {
     let as1 = address_space_create()
     let as2 = address_space_create()
     if as1 == 0 || as2 == 0 {
-        uartPuts("panic: address_space_create failed\n")
-        while true {}
+        kpanic("address_space_create failed")
     }
 
     let p1 = pmmAllocZeroedPage()
     let p2 = pmmAllocZeroedPage()
     if p1 == 0 || p2 == 0 {
-        uartPuts("panic: AS probe page allocation failed\n")
-        while true {}
+        kpanic("AS probe page allocation failed")
     }
 
     // Same virtual address, two address spaces, two physical frames.
     let va: UInt = 0x9000_0000
     if address_space_map(as1, va, p1, Int32(VM_PERM_USER_DATA)) != 0 ||
         address_space_map(as2, va, p2, Int32(VM_PERM_USER_DATA)) != 0 {
-        uartPuts("panic: address_space_map failed\n")
-        while true {}
+        kpanic("address_space_map failed")
     }
 
     UnsafeMutableRawPointer(bitPattern: p1)!.storeBytes(of: UInt64(0xA5A5_0001), as: UInt64.self)
@@ -118,12 +109,10 @@ private func runAddressSpaceProbe() {
     address_space_switch(mmu_kernel_ttbr0())
 
     if seenIn1 != 0xA5A5_0001 || seenIn2 != 0xB6B6_0002 {
-        uartPuts("panic: address space isolation broken\n")
-        while true {}
+        kpanic("address space isolation broken")
     }
     if address_space_translate(as1, va) != p1 || address_space_translate(as2, va) != p2 {
-        uartPuts("panic: address_space_translate mismatch\n")
-        while true {}
+        kpanic("address_space_translate mismatch")
     }
 
     uartPuts("M4.5 AS: per-process isolation OK\n")
@@ -149,8 +138,7 @@ private func runSchedulerDemo() {
     let a = threadCreate(kernelThreadEntry, 1)
     let b = threadCreate(kernelThreadEntry, 2)
     if a < 0 || b < 0 {
-        uartPuts("panic: threadCreate failed\n")
-        while true {}
+        kpanic("threadCreate failed")
     }
 
     // Hand the CPU to the new threads; control returns here once both finish.
@@ -159,8 +147,7 @@ private func runSchedulerDemo() {
     if schedAllThreadsDone() {
         klog(.info, "sched", "M4.5 sched: real context switch OK")
     } else {
-        uartPuts("panic: scheduler demo did not complete\n")
-        while true {}
+        kpanic("scheduler demo did not complete")
     }
 }
 
@@ -295,8 +282,7 @@ private func runS5eThreadFanoutDemo() -> Bool {
     let (packed, packedLen, argc) = packArgs(["threadsdemo"])
     let code = processRunS5eThreadFanout(img, sz, packed, packedLen, argc)
     if code != 0 {
-        uartPuts("panic: S5e thread fanout exited nonzero\n")
-        while true {}
+        kpanic("S5e thread fanout exited nonzero")
     }
     uartPuts("S5e OK: shared-address-space thread fanout completed\n")
     return true
@@ -343,8 +329,7 @@ private func runSmpRaceStressDemo() -> Bool {
     processRunS5fRunAnyPlacement(img, sz, packed, packedLen, argc)
     let afterFrames = pmmFreeCount()
     if afterFrames != beforeFrames {
-        uartPuts("panic: SMPRACE leaked frames during concurrent churn\n")
-        while true {}
+        kpanic("SMPRACE leaked frames during concurrent churn")
     }
     // Every concurrently-placed copy must have passed its own self-check. We read
     // the count from the kernel (not the console) because concurrent puts_raw from
@@ -352,8 +337,7 @@ private func runSmpRaceStressDemo() -> Bool {
     let copies = processLastS5fRunAnyProcessCount()
     let okCount = processLastS5fRunAnyExitOkCount()
     if okCount != copies {
-        uartPuts("panic: SMPRACE copy reported a failure under concurrent churn\n")
-        while true {}
+        kpanic("SMPRACE copy reported a failure under concurrent churn")
     }
     uartPuts("SMPRACE OK: concurrent EL0 churn completed copies=")
     uartPutUInt(copies)
@@ -1104,18 +1088,19 @@ private func runVirtioNetProbe() {
 }
 
 private func runInit() {
-    // We reached steady state — clear the consecutive-panic counter so an isolated
-    // later fault starts counting fresh instead of inheriting this boot's history.
-    panicLoopMarkHealthyBoot()
     uartPuts("swift-os M12c: starting swos-init\n")
     // Keep the system usable: when a session ends, start a fresh login rather
     // than leaving the VM idle. The image is (re)loaded each iteration because
     // the shell exec inside the session overwrites the shared ELF buffer.
+    //
+    // A started session is the healthy boot that clears the consecutive-panic
+    // counter. Any earlier, and a machine that cannot start one would reboot forever.
     while true {
         let (initImage, initSize) = loadProgramImage("/bin/swos-init")
         if initImage != 0 {
             let (p, n, argc) = packArgs(["swos-init"])
-            let code = processRunElf(initImage, initSize, packed: p, packedLen: n, argc: argc)
+            let code = processRunElf(initImage, initSize, packed: p, packedLen: n, argc: argc,
+                                     onStart: panicLoopMarkHealthyBoot)
             uartPuts("M12c: session ended, code ")
             uartPutUInt(UInt64(code))
             uartPuts("; restarting init\n")
@@ -1125,7 +1110,8 @@ private func runInit() {
         if login != 0 {
             uartPuts("M12c: /bin/swos-init missing; starting console-login\n")
             let (p, n, argc) = packArgs(["console-login"])
-            let code = processRunElf(login, loginSize, packed: p, packedLen: n, argc: argc)
+            let code = processRunElf(login, loginSize, packed: p, packedLen: n, argc: argc,
+                                     onStart: panicLoopMarkHealthyBoot)
             uartPuts("M12c: session ended, code ")
             uartPutUInt(UInt64(code))
             uartPuts("; restarting login\n")
@@ -1140,7 +1126,8 @@ private func runInit() {
             while true { wfi() }
         }
         let (p, n, argc) = packArgs(["sh"])
-        _ = processRunElf(image, size, packed: p, packedLen: n, argc: argc)
+        _ = processRunElf(image, size, packed: p, packedLen: n, argc: argc,
+                          onStart: panicLoopMarkHealthyBoot)
     }
 }
 
@@ -1319,8 +1306,6 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
     // FAR_EL1 (tests match that line).
     logEl0UserBacktrace(fp: faultFrame[29])
     processTerminateBySignal(sig)
-    // processTerminateBySignal does not return; guard against a future change.
-    while true {}
 }
 
 /// Kernel entry point, called from the boot stub. Must never return.
@@ -1362,8 +1347,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     if let raw = swiftos_kernel_alloc(32, 16) {
         raw.storeBytes(of: UInt64(0xC0DEFACE_CAFEBEEF), as: UInt64.self)
     } else {
-        uartPuts("panic: kernelAlloc failed\n")
-        while true {}
+        kpanic("kernelAlloc failed")
     }
     uartPuts("M1 probe: raw heap allocation ok\n")
 
@@ -1399,8 +1383,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
 
     let probe = HeapProbe(13, 29)
     if probe.sum() != 42 {
-        uartPuts("panic: Swift class heap probe failed\n")
-        while true {}
+        kpanic("Swift class heap probe failed")
     }
     retainedProbe = probe
     uartPuts("M1 probe: Swift class allocation ok\n")
@@ -1421,7 +1404,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     // current GICv2 driver cannot drive. Park here rather than fault on GIC init.
     uartPuts("swift-os M10.5: VirtualBox bring-up OK — kernel, UART, RAM, MMU\n")
     uartPuts("swift-os M10.5: GIC/timer/scheduler deferred (VBox is GICv3; see docs/VIRTUALBOX.md)\n")
-    while true {}
+    while true { wfi() }
 #endif
 
     uartPuts("swift-os M2: enabling GIC and generic timer\n")
@@ -1435,33 +1418,27 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     }
     klog(.info, "smp", "S0 OK: foundations ready", UInt64(currentCpuId()))
     if !smpAtomicSelfTest() {
-        uartPuts("panic: S0b atomic self-test failed\n")
-        while true {}
+        kpanic("S0b atomic self-test failed")
     }
     klog(.info, "smp", "S0b OK: atomics and barriers ready")
     if !smpEarlyInitCurrentCpu() || !smpPerCpuSelfTest() {
-        uartPuts("panic: S0d per-CPU self-test failed\n")
-        while true {}
+        kpanic("S0d per-CPU self-test failed")
     }
     klog(.info, "smp", "S0d OK: per-CPU state ready", UInt64(smpMaxCpuCount()))
     if !smpSecondaryParkSelfTest() {
-        uartPuts("panic: S0e secondary park mailbox self-test failed\n")
-        while true {}
+        kpanic("S0e secondary park mailbox self-test failed")
     }
     klog(.info, "smp", "S0e OK: secondary park mailbox ready")
     if !smpTopologySelfTest() {
-        uartPuts("panic: S0f CPU topology self-test failed\n")
-        while true {}
+        kpanic("S0f CPU topology self-test failed")
     }
     klog(.info, "smp", "S0f OK: CPU topology ready", UInt64(platform.cpuCount))
     if !smpPsciDiscoverySelfTest() {
-        uartPuts("panic: S0g PSCI discovery self-test failed\n")
-        while true {}
+        kpanic("S0g PSCI discovery self-test failed")
     }
     klog(.info, "smp", "S0g OK: PSCI discovery ready", UInt64(platform.cpuPsciEnableMask))
     if !smpBringupSecondaries() {
-        uartPuts("panic: S1 secondary CPU bring-up failed\n")
-        while true {}
+        kpanic("S1 secondary CPU bring-up failed")
     }
     klog(.info, "log", "L0 kernel logger active")
     klog(.info, "log", "level filtering active (min INFO)")
@@ -1482,68 +1459,55 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     klogClearSourceMinLevels()
     schedulerInit()
     if !kernelSchedulerOwnershipSelfTest() || !smpS2cKernelSchedulerReadinessSelfTest() {
-        uartPuts("panic: S2c kernel scheduler owner self-test failed\n")
-        while true {}
+        kpanic("S2c kernel scheduler owner self-test failed")
     }
     klog(.info, "smp", "S2c OK: kernel scheduler owner ready", UInt64(currentCpuId()) + 1)
     processInit()
     if !smpS2ReadinessSelfTest() {
-        uartPuts("panic: S2a scheduler readiness self-test failed\n")
-        while true {}
+        kpanic("S2a scheduler readiness self-test failed")
     }
     klog(.info, "smp", "S2a OK: scheduler owner ready", UInt64(currentCpuId()) + 1)
     if !processSchedulerContextSelfTest() {
-        uartPuts("panic: S2b process scheduler context self-test failed\n")
-        while true {}
+        kpanic("S2b process scheduler context self-test failed")
     }
     klog(.info, "smp", "S2b OK: process scheduler context scaffold ready", UInt64(smpMaxCpuCount()))
     if !processRunQueueScaffoldSelfTest() {
-        uartPuts("panic: S2d process run queue scaffold self-test failed\n")
-        while true {}
+        kpanic("S2d process run queue scaffold self-test failed")
     }
     klog(.info, "smp", "S2d OK: process run queue scaffold ready", UInt64(smpMaxCpuCount()))
     if !processDormantSchedulerCpusSelfTest() {
-        uartPuts("panic: S2e dormant process scheduler CPU self-test failed\n")
-        while true {}
+        kpanic("S2e dormant process scheduler CPU self-test failed")
     }
     klog(.info, "smp", "S2e OK: dormant process scheduler CPUs published", UInt64(smpMaxCpuCount()))
     if !processDispatchTelemetrySelfTest() {
-        uartPuts("panic: S2f process dispatch telemetry self-test failed\n")
-        while true {}
+        kpanic("S2f process dispatch telemetry self-test failed")
     }
     klog(.info, "smp", "S2f OK: process dispatch telemetry ready", UInt64(smpMaxCpuCount()))
     if !processSecondaryEl0GateSelfTest() {
-        uartPuts("panic: S2h secondary EL0 gate self-test failed\n")
-        while true {}
+        kpanic("S2h secondary EL0 gate self-test failed")
     }
     klog(.info, "smp", "S2h OK: secondary EL0 gate ready", UInt64(smpMaxCpuCount()))
     if !processAddressSpaceCpuMaskSelfTest() {
-        uartPuts("panic: S3a address-space CPU mask self-test failed\n")
-        while true {}
+        kpanic("S3a address-space CPU mask self-test failed")
     }
     klog(.info, "smp", "S3a OK: address-space CPU mask scaffold ready", UInt64(smpMaxCpuCount()))
     if !smpIpiSubstrateSelfTest() {
-        uartPuts("panic: S3b IPI substrate self-test failed\n")
-        while true {}
+        kpanic("S3b IPI substrate self-test failed")
     }
     klog(.info, "smp", "S3b OK: GIC SGI IPI substrate ready", UInt64(platform.cpuCount))
     if !smpTlbShootdownSelfTest() {
-        uartPuts("panic: S3c TLB shootdown self-test failed\n")
-        while true {}
+        kpanic("S3c TLB shootdown self-test failed")
     }
     klog(.info, "smp", "S3c OK: TLB shootdown IPI scaffold ready", UInt64(platform.cpuCount))
     if !processAddressSpaceTlbFlushFacadeSelfTest() {
-        uartPuts("panic: S3d address-space TLB flush facade self-test failed\n")
-        while true {}
+        kpanic("S3d address-space TLB flush facade self-test failed")
     }
     klog(.info, "smp", "S3d OK: address-space TLB flush facade ready", UInt64(smpMaxCpuCount()))
     if !pmmS4aConcurrencySelfTest() {
-        uartPuts("panic: S4a PMM lock boundary self-test failed\n")
-        while true {}
+        kpanic("S4a PMM lock boundary self-test failed")
     }
     if !smpPmmStressSelfTest() {
-        uartPuts("panic: S4a PMM SMP stress self-test failed\n")
-        while true {}
+        kpanic("S4a PMM SMP stress self-test failed")
     }
     klog(.info, "smp", "S4a OK: PMM lock boundary ready", UInt64(pmmS4aLockAcquireCount()))
     securityInit()
@@ -1569,32 +1533,27 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     }
     pkgStoreInit()      // P3: read active package-store generation, if present
     if !pkgStoreS4dReadinessSelfTest() {
-        uartPuts("panic: S4d package-store lock boundary self-test failed\n")
-        while true {}
+        kpanic("S4d package-store lock boundary self-test failed")
     }
     klog(.info, "smp", "S4d OK: package-store lock boundary ready", UInt64(pkgStoreS4dLockAcquireCount()))
     vfsInit()           // M11c: serves the read-only base from disk when present
     runFsyncProbeD2()   // D2: confirm the data-disk durable-sync path
     if !vfsS4bReadinessSelfTest() {
-        uartPuts("panic: S4b VFS lock boundary self-test failed\n")
-        while true {}
+        kpanic("S4b VFS lock boundary self-test failed")
     }
     klog(.info, "smp", "S4b OK: VFS lock boundary ready", UInt64(vfsS4bLockAcquireCount()))
     if !swiftos_heap_s4c_self_test() {
-        uartPuts("panic: S4c kernel heap lock boundary self-test failed\n")
-        while true {}
+        kpanic("S4c kernel heap lock boundary self-test failed")
     }
     klog(.info, "smp", "S4c OK: kernel heap lock boundary ready", UInt64(swiftos_heap_lock_acquire_count()))
     espProbe()          // U1g-4a: locate the ESP on the GPT boot disk (if attached on mmio)
     runVirtioNetProbe() // net-a: virtio-net + sans-IO ARP/ICMP against slirp
     if !netS4eReadinessSelfTest() {
-        uartPuts("panic: S4e network lock boundary self-test failed\n")
-        while true {}
+        kpanic("S4e network lock boundary self-test failed")
     }
     klog(.info, "smp", "S4e OK: network lock boundary ready", UInt64(netS4eLockAcquireCount()))
     if !smpPerCpuUtilizationSelfTest(platform.cpuCount) {
-        uartPuts("panic: S5a per-CPU utilization counter self-test failed\n")
-        while true {}
+        kpanic("S5a per-CPU utilization counter self-test failed")
     }
     klog(.info, "smp", "S5a OK: per-CPU utilization counters ready", UInt64(platform.cpuCount))
     usbProbe()          // USB M1: bring up the xHCI controller and detect attached devices
@@ -1651,8 +1610,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         // Opt-in full milestone sequence (FDT /chosen/bootargs selftest=1).
         runSchedulerDemo()
         if !smpS2cNoSecondaryKernelSchedulerExecution() {
-            uartPuts("panic: S2c secondary kernel scheduler execution guard failed\n")
-            while true {}
+            kpanic("S2c secondary kernel scheduler execution guard failed")
         }
         klog(.info, "smp", "S2c OK: no secondary kernel scheduler execution", UInt64(platform.cpuCount))
         runProcessDemo()
@@ -1663,8 +1621,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranConcurrentDemo = runConcurrentDemo()
         if ranConcurrentDemo {
             if !processCoprocPairDispatchTelemetrySelfTest() {
-                uartPuts("panic: S2g coproc dispatch telemetry guard failed\n")
-                while true {}
+                kpanic("S2g coproc dispatch telemetry guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S2h OK: coproc pair dispatched across scheduler CPUs", UInt64(platform.cpuCount))
@@ -1675,8 +1632,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5bPlacementDemo = runS5bPlacementDemo()
         if ranS5bPlacementDemo {
             if !processS5bPlacementTelemetrySelfTest() {
-                uartPuts("panic: S5b scheduler placement telemetry guard failed\n")
-                while true {}
+                kpanic("S5b scheduler placement telemetry guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5b OK: EL0 scheduler placed batch across CPUs", UInt64(platform.cpuCount))
@@ -1687,8 +1643,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5cPlacementStressDemo = runS5cPlacementStressDemo()
         if ranS5cPlacementStressDemo {
             if !processS5cPlacementStressSelfTest() {
-                uartPuts("panic: S5c scheduler placement stress guard failed\n")
-                while true {}
+                kpanic("S5c scheduler placement stress guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5c OK: repeated EL0 placement stress crossed CPUs", UInt64(platform.cpuCount))
@@ -1699,8 +1654,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5dFanoutDemo = runS5dFanoutDemo()
         if ranS5dFanoutDemo {
             if !processS5dFanoutSelfTest() {
-                uartPuts("panic: S5d scheduler fanout guard failed\n")
-                while true {}
+                kpanic("S5d scheduler fanout guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5d OK: EL0 fanout crossed scheduler CPUs", UInt64(platform.cpuCount))
@@ -1711,8 +1665,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5eThreadFanoutDemo = runS5eThreadFanoutDemo()
         if ranS5eThreadFanoutDemo {
             if !processS5eThreadFanoutSelfTest() {
-                uartPuts("panic: S5e thread fanout guard failed\n")
-                while true {}
+                kpanic("S5e thread fanout guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5e OK: shared-address-space threads crossed CPUs", UInt64(platform.cpuCount))
@@ -1723,8 +1676,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5fRunAnyPlacementDemo = runS5fRunAnyPlacementDemo()
         if ranS5fRunAnyPlacementDemo {
             if !processS5fRunAnyPlacementSelfTest() {
-                uartPuts("panic: S5f run-any placement guard failed\n")
-                while true {}
+                kpanic("S5f run-any placement guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5f OK: run-any placement covered scheduler CPUs", UInt64(platform.cpuCount))
@@ -1735,8 +1687,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranSmpRaceStressDemo = runSmpRaceStressDemo()
         if ranSmpRaceStressDemo {
             if !processS5fRunAnyPlacementSelfTest() {
-                uartPuts("panic: SMPRACE placement guard failed\n")
-                while true {}
+                kpanic("SMPRACE placement guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "SMPRACE OK: concurrent churn crossed scheduler CPUs", UInt64(platform.cpuCount))
@@ -1770,13 +1721,11 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         runOrphanReapDemo()
         runPsDemo()
         if !processMultiCpuSchedulerPostRunSelfTest() {
-            uartPuts("panic: S2 multi-CPU process scheduler post-run guard failed\n")
-            while true {}
+            kpanic("S2 multi-CPU process scheduler post-run guard failed")
         }
         klog(.info, "smp", "S2h OK: process scheduler quiesced after multi-CPU dispatch", UInt64(platform.cpuCount))
         if !processSecondaryEl0GateHeldSelfTest() {
-            uartPuts("panic: S2h secondary EL0 gate guard failed\n")
-            while true {}
+            kpanic("S2h secondary EL0 gate guard failed")
         }
         klog(.info, "smp", "S2h OK: secondary EL0 gate closed after restricted dispatch", UInt64(platform.cpuCount))
         // S5g: after the restricted gates have closed cleanly, permanently ungate
@@ -1784,8 +1733,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let ranS5gDefaultMultiCpu = runS5gDefaultMultiCpuEl0()
         if ranS5gDefaultMultiCpu {
             if !processS5gDefaultPlacementSelfTest() {
-                uartPuts("panic: S5g default multi-CPU EL0 placement guard failed\n")
-                while true {}
+                kpanic("S5g default multi-CPU EL0 placement guard failed")
             }
             if platform.cpuCount > 1 {
                 klog(.info, "smp", "S5g OK: default multi-CPU EL0 covered scheduler CPUs", UInt64(platform.cpuCount))
@@ -1794,52 +1742,42 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
             }
         }
         if !processAddressSpaceCpuMaskPostRunSelfTest() {
-            uartPuts("panic: S3a address-space CPU mask guard failed\n")
-            while true {}
+            kpanic("S3a address-space CPU mask guard failed")
         }
         klog(.info, "smp", "S3a OK: address-space CPU masks matched dispatch CPUs", UInt64(platform.cpuCount))
         if !smpS3bIpiSchedulerBoundarySelfTest() {
-            uartPuts("panic: S3b IPI scheduler boundary guard failed\n")
-            while true {}
+            kpanic("S3b IPI scheduler boundary guard failed")
         }
         klog(.info, "smp", "S3b OK: IPI delivery stayed scheduler-safe", UInt64(platform.cpuCount))
         if !smpS3cTlbShootdownSchedulerBoundarySelfTest() {
-            uartPuts("panic: S3c TLB shootdown scheduler boundary guard failed\n")
-            while true {}
+            kpanic("S3c TLB shootdown scheduler boundary guard failed")
         }
         klog(.info, "smp", "S3c OK: TLB shootdown path stayed scheduler-safe", UInt64(platform.cpuCount))
         if !processAddressSpaceTlbFlushPostRunSelfTest() {
-            uartPuts("panic: S3d address-space TLB flush facade guard failed\n")
-            while true {}
+            kpanic("S3d address-space TLB flush facade guard failed")
         }
         klog(.info, "smp", "S3d OK: address-space TLB flush matched dispatch CPUs", UInt64(platform.cpuCount))
         if !pmmS4aLockBoundaryHeldSelfTest() {
-            uartPuts("panic: S4a PMM lock boundary did not stay balanced\n")
-            while true {}
+            kpanic("S4a PMM lock boundary did not stay balanced")
         }
         if !smpS4aPmmStressSchedulerBoundarySelfTest() {
-            uartPuts("panic: S4a PMM stress scheduler boundary failed\n")
-            while true {}
+            kpanic("S4a PMM stress scheduler boundary failed")
         }
         klog(.info, "smp", "S4a OK: PMM lock boundary stayed balanced", UInt64(pmmS4aLockContentionCount()))
         if !vfsS4bLockBoundaryHeldSelfTest() {
-            uartPuts("panic: S4b VFS lock boundary did not stay balanced\n")
-            while true {}
+            kpanic("S4b VFS lock boundary did not stay balanced")
         }
         klog(.info, "smp", "S4b OK: VFS lock boundary stayed balanced", UInt64(vfsS4bLockContentionCount()))
         if !swiftos_heap_lock_boundary_self_test() {
-            uartPuts("panic: S4c kernel heap lock boundary did not stay balanced\n")
-            while true {}
+            kpanic("S4c kernel heap lock boundary did not stay balanced")
         }
         klog(.info, "smp", "S4c OK: kernel heap lock boundary stayed balanced", UInt64(swiftos_heap_lock_contention_count()))
         if !pkgStoreS4dLockBoundaryHeldSelfTest() {
-            uartPuts("panic: S4d package-store lock boundary did not stay balanced\n")
-            while true {}
+            kpanic("S4d package-store lock boundary did not stay balanced")
         }
         klog(.info, "smp", "S4d OK: package-store lock boundary stayed balanced", UInt64(pkgStoreS4dLockContentionCount()))
         if !netS4eLockBoundaryHeldSelfTest() {
-            uartPuts("panic: S4e network lock boundary did not stay balanced\n")
-            while true {}
+            kpanic("S4e network lock boundary did not stay balanced")
         }
         klog(.info, "smp", "S4e OK: network lock boundary stayed balanced", UInt64(netS4eLockContentionCount()))
         klogRing(.info, "log_export", "tail serialization ready")

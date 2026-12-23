@@ -104,7 +104,7 @@ private func signalDeliverUnblocked(_ me: Int, _ frame: UnsafeMutablePointer<UIn
         // its leader when one of the threads died of a signal.
         processSignalClearPending(me, SIGKILL)
         if processCurrentIsThread() { processExit(0) }
-        processTerminateBySignal(processPendingFatalSignal()) // never returns
+        processTerminateBySignal(processPendingFatalSignal())
     }
 
     for sig in 1..<signalCount where bits & (UInt64(1) << UInt64(sig)) != 0 {
@@ -113,13 +113,13 @@ private func signalDeliverUnblocked(_ me: Int, _ frame: UnsafeMutablePointer<UIn
             processSignalClearPending(me, sig)
         } else if handler == SIG_DFL {
             processSignalClearPending(me, sig)
-            processTerminateBySignal(sig) // never returns
+            processTerminateBySignal(sig)
         } else if !processSignalHandlerRunning(me, userSP: frame[trapFrameSPIndex]) {
             processSignalClearPending(me, sig)
             if !processInstallSignalFrame(sig: sig, handler: handler,
                                           restorer: processSignalRestorer(me, sig), frame: frame) {
                 // No usable stack or no trampoline: the handler cannot run, now or later.
-                processTerminateBySignal(SIGSEGV) // never returns
+                processTerminateBySignal(SIGSEGV)
             }
         }
     }

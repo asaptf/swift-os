@@ -263,17 +263,20 @@ granted context via `/bin/logtail-probe`.
 
 An unexpected EL1 exception prints `panic: unexpected EL1 exception`, then the
 `ESR_EL1`, `ELR_EL1`, `FAR_EL1`, `SCTLR_EL1`, and `CPACR_EL1` registers, and calls
-`panicReboot` (`kernel/power/power.swift`). That logs a panic record, prints
-`panic: rebooting in N s` once a second for 90 seconds, and resets through PSCI
-`SYSTEM_RESET`. A counter kept in RAM across the reset stops the loop: on the
+`panicReboot` (`kernel/power/power.swift`). That prints the latest 24 log entries
+(`log: recent`), logs a panic record, prints `panic: rebooting in N s` once a
+second for 90 seconds, and resets through PSCI `SYSTEM_RESET`. A counter kept in RAM across the reset stops the loop: on the
 third consecutive panic reboot it halts with
 `consecutive auto-reboots; halting to break the loop`. Without PSCI or a timebase
 it halts at once. Spinlock misuse and a system disk that stops answering
 (`panic: virtio-scsi: ...`, see [SYSTEM_DISK.md](SYSTEM_DISK.md#when-the-disk-stops-answering))
-reboot the same way. Other fatal checks print one `panic: ...` line and spin.
+reboot the same way. Every other fatal check calls `kpanic`
+(`kernel/log/log.swift`), which prints one `panic: ...` line and ends in
+`panicReboot` too.
 
-`kpanic` in `kernel/log/log.swift` would also dump the ring tail, but nothing
-calls it today, so no panic path prints `log: recent`. Panic logging must remain
+Only the first CPU to panic prints the log and counts down; another one that
+panics meanwhile prints its line and stops. If the panic path itself faults, it
+skips the log the second time and halts the third. Panic logging must remain
 allocation-free and defensive.
 
 For support handoff, include:

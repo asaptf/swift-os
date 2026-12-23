@@ -193,7 +193,7 @@ Useful logger foundation markers:
 | `source override allows error` | Source override table allowed an error record |
 | `sink indirection active` | Live log sink dispatch is active |
 | `sink capability hook active` | `capLogExport` hooks are compiled in |
-| `log: recent` | Ring-tail dump was rendered (`selftest=1` boots only) |
+| `log: recent` | Ring-tail dump was rendered (`selftest=1` boots and panics) |
 
 Acceptance coverage: `./tests/boot_test.sh`.
 
@@ -319,11 +319,13 @@ unexpected EL1 exception prints `panic: unexpected EL1 exception` and the
 kernel then prints `panic: rebooting in N s` once a second for 90 seconds and
 resets through PSCI. After three panic reboots in a row with no healthy boot in
 between, it halts instead (`consecutive auto-reboots; halting to break the
-loop`). Other fatal checks print a single `panic: ...` line and stop. No panic
-path dumps the log ring. A useful panic excerpt includes:
+loop`). Other fatal checks print a single `panic: ...` line instead of the
+registers and reboot the same way. Every panic prints the latest log entries
+(`log: recent`) before the countdown. A useful panic excerpt includes:
 
 - the first `panic` line;
-- the register dump lines that follow it;
+- the register dump lines that follow it, if any;
+- the `log: recent` entries;
 - the preceding boot or service markers;
 - the exact QEMU command and commit.
 
