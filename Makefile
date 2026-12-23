@@ -2723,6 +2723,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/spawn_self_exec_test.sh
 	$(RUNTEST) bash ./tests/cow_test.sh
 	$(RUNTEST) ./tests/tty_test.sh
+	$(RUNTEST) ./tests/uart_rx_test.sh
 	$(RUNTEST) ./tests/virtio_blk_test.sh
 	$(RUNTEST) ./tests/virtio_net_test.sh
 	$(RUNTEST) ./tests/netinfo_test.sh
@@ -3132,6 +3133,12 @@ datafs-fsync-test: build $(QEMU_DTB)
 # Needs the base image (which bakes in /bin/sqlite3).
 datafs-sqlite-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/datafs_sqlite_test.sh
+
+# Serial receive: a byte that lands during early boot or while the interrupt
+# handler is finishing must not leave the console deaf.
+.PHONY: uart-rx-test
+uart-rx-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/uart_rx_test.sh
 
 # D3 regression: autocommit create+insert on /data (no BEGIN EXCLUSIVE).
 # Guards SQLITE_READONLY_DBMOVED from unstable st_ino after the kstat identity fix.

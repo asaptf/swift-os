@@ -9771,3 +9771,41 @@ multi-CPU checks are unchanged, and nothing else reads the mask with one CPU.
 `tests/h5_acpi_test.sh` takes `SMP_CPUS` and checks the CPU count, PSCI mask and
 online count; `make h5-acpi-test` and `make test` run it with two CPUs and with
 one. The one-CPU run fails on the previous kernel.
+
+### Serial input stopped at random (2026-12-23)
+
+QEMU gates that type at the console failed at random: the echo stopped in the middle
+of a line and the test timed out later on something unrelated. Any serial console
+session could lose its input the same way until reboot.
+
+`uartHandleRx` drained the PL011 FIFO and then cleared the receive interrupt. A byte
+arriving between the last FIFO check and the clear lost its interrupt but stayed in
+the FIFO. In QEMU's model (`hw/char/pl011.c`, 11.1.4) that is final:
+
+- The interrupt is set only when a byte arrives and makes the FIFO count equal to the
+  trigger level, which is always 1. It does not mean "FIFO not empty".
+- We never set `LCR_H.FEN`, so the FIFO holds one byte. While it is occupied QEMU
+  accepts no more input, so no later byte can raise the interrupt either.
+
+A trace of a stall (`-trace pl011_read -trace pl011_write -trace pl011_fifo_rx_put
+-trace pl011_irq_state`) ends like this, with nothing after it:
+
+    pl011_read addr 0x018 value 0x00000090 reg FR                    <- empty
+    pl011_fifo_rx_put RX FIFO push char [0x78] 1/1 depth used
+    pl011_irq_state irq state 1
+    pl011_write addr 0x044 value 0x00000050 reg ICR                  <- cleared
+    pl011_irq_state irq state 0
+
+The handler now acknowledges first and drains second: a byte that arrives at any
+later point either is read by the loop or leaves the interrupt pending.
+
+`uartRxInit` had the same flaw in a wider window. It cleared all interrupts without
+reading the FIFO, so one key pressed at any time before it ran left the console deaf
+for the whole boot. It now drains the FIFO after the clear, and the early key reaches
+the first reader. No other driver is affected: the UART is the only device that
+interrupts, and virtio and xHCI are polled.
+
+`make uart-rx-test` (also in `make test`) queues a byte before QEMU starts, then
+writes 61 KB without pauses and checks that every line is echoed intact. The previous
+kernel fails both parts: the early byte every time, and the burst within the first
+few kilobytes.

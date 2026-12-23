@@ -82,9 +82,10 @@ func uartPutHex(_ value: UInt) {
 }
 
 /// Enable receive interrupts (RX + receive-timeout) and route the line through
-/// the GIC. Call after gicInit(). TX stays polled.
+/// the GIC. Call after gicInit() and ttyInit(). TX stays polled.
 func uartRxInit() {
     mmio_write32(uart0Base + uartICR, 0x7FF)          // clear any stale interrupts
+    uartHandleRx() // keys pressed during boot: their interrupt was just cleared
     mmio_write32(uart0Base + uartIMSC, intRX | intRT) // unmask RX + RX-timeout
     gicEnableInterrupt(uartIrqId)
 }
@@ -100,12 +101,17 @@ func uartTryReadByte() -> Int {
 }
 
 /// Drain the RX FIFO into the tty line discipline. Called from the IRQ handler.
+///
+/// Acknowledge before draining, never after. A byte that arrives between the last
+/// FIFO check and a later acknowledge would lose its interrupt while staying in the
+/// FIFO. The PL011 signals arrival, not "FIFO not empty", so nothing would announce
+/// that byte again, and with the FIFO full no further byte could arrive either.
 func uartHandleRx() {
+    mmio_write32(uart0Base + uartICR, intRX | intRT)
     while (mmio_read32(uart0Base + uartFR) & frRXFE) == 0 {
         let byte = UInt8(mmio_read32(uart0Base + uartDR) & 0xFF)
         ttyOnInput(byte)
     }
-    mmio_write32(uart0Base + uartICR, intRX | intRT)  // acknowledge at the UART
 }
 
 func uartPutUInt(_ value: UInt64) {
