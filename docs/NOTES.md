@@ -9808,10 +9808,18 @@ would have filled the node table.
 - `tmpfsdemo` runs in the reclaim self-test (`tests/boot_test.sh`): the old kernel
   loses 1,466,720 heap bytes in five rounds, the new one none. It also outlasts the
   node table, and uses deleted files and directories that are still held.
-- Over SSH, one command cost 6.3 KB of heap on the old kernel and costs 1.2 KB now.
-- Still lost: the 1 KiB buffer of every closed pipe (`releasePipeRef`), which is that
-  remaining 1.2 KB; and at each runtime unmount the slots and names of the volume's
-  files.
+- Over SSH, one command cost 6.3 KB of heap on the old kernel and 1.2 KB with this
+  change. The rest was the pipe below.
+- Still lost: at each runtime unmount, the slots and names of the volume's files.
+
+### A closed pipe frees its buffer (2026-12-23)
+
+`releasePipeRef` cleared the pipe's slot after the last close and forgot the 1 KiB
+buffer, a 1,280-byte block, once per pipe. sshd opens one per remote command. The
+buffer is now freed there, and when `pipe` or `socketpair` fails halfway. Reads and
+writes check the slot under the VFS lock before each use, so none can reach a freed
+buffer. `fdopsdemo` now runs in the reclaim self-test too: the old kernel loses
+12,800 bytes in five rounds of two pipes, the new one none.
 
 ### sbrk reuses the pages of a shrunk heap (2026-12-23)
 

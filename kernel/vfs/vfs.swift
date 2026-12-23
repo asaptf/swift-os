@@ -2965,9 +2965,12 @@ private func releasePipeRef(_ p: Int, read: Bool) {
     } else {
         if pipes[p].writeRefs > 0 { pipes[p].writeRefs -= 1 }
     }
-    if pipes[p].readRefs == 0 && pipes[p].writeRefs == 0 {
-        pipes[p] = Pipe()
-    }
+    if pipes[p].readRefs == 0 && pipes[p].writeRefs == 0 { freePipe(p) }
+}
+
+private func freePipe(_ p: Int) {
+    swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: pipes[p].bufPtr))
+    pipes[p] = Pipe()
 }
 
 private func allocPipe() -> Int {
@@ -4007,7 +4010,11 @@ func vfsPipe(fdsVA: UInt) -> Int {
     if p == -1 { return Errno.noMem.code }
     let rd = allocDescription()
     let wr = allocDescription()
-    if rd == -1 || wr == -1 { return Errno.noSpace.code }
+    if rd == -1 || wr == -1 {
+        if rd != -1 { openDescriptions[rd] = OpenDescription() }
+        freePipe(p)
+        return Errno.noSpace.code
+    }
 
     openDescriptions[rd].kind = .pipe
     openDescriptions[rd].pipe = p
@@ -4143,8 +4150,8 @@ func vfsSocketpair(fdsVA: UInt, flags: Int) -> Int {
     func fail(_ code: Int) -> Int {
         if d0 >= 0 && d0 < maxOpenDescriptions { openDescriptions[d0] = OpenDescription() }
         if d1 >= 0 && d1 < maxOpenDescriptions { openDescriptions[d1] = OpenDescription() }
-        if p01 >= 0 && p01 < maxPipes { pipes[p01] = Pipe() }
-        if p10 >= 0 && p10 < maxPipes { pipes[p10] = Pipe() }
+        if p01 >= 0 && p01 < maxPipes { freePipe(p01) }
+        if p10 >= 0 && p10 < maxPipes { freePipe(p10) }
         if fd0 >= 0 { setFDEntry(proc, fd0, HandleEntry()) }
         if fd1 >= 0 { setFDEntry(proc, fd1, HandleEntry()) }
         return code
