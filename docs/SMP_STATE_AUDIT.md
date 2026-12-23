@@ -606,8 +606,8 @@ manifest entries left behind after globals move or disappear.
   in the slot of the leader (`processOffAddressSpaceLock`): the user page tables, the
   break, the mmap cursor, both VMA tables, the resident count and `pThreadCpuMask`. The
   memory syscalls, file and COW faults, the write check of user buffers and `fork` take
-  it. `exec` does not, and frees the address space even if other threads still run in
-  it. `fileDemandFaults` is counted atomically.
+  it. `exec` does not need it: it stops the other threads before it replaces the address
+  space. `fileDemandFaults` is counted atomically.
 - A process slot changes owner only under the process-slot lock. `allocSlot` claims it
   there (unused, but not quiesced), and a reap frees it there as its last step.
 - Program loading is not protected: `elfBuf`, `elfBufPages` and the page count of the

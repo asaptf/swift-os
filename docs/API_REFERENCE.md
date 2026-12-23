@@ -216,7 +216,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 18 | `getcwd` | `buf`, `size` | length or negative error |
 | 19 | `sbrk` | `incr` | previous break, or `(void *)-1` through wrappers |
 | 20 | `fork` | none | child pid in parent, 0 in child, or negative error |
-| 21 | `execve` | `path`, `argv`, `envp` | no return on success; copies argv/envp to the new stack; negative error |
+| 21 | `execve` | `path`, `argv`, `envp` | no return on success; copies argv/envp to the new stack; negative error. The other threads of the process end; `-EINVAL` if the caller is not the main thread |
 | 22 | `psinfo` | `buffer`, `capacity` | total process count or negative error |
 | 23 | `dup` | `fd` | new fd or negative error |
 | 24 | `dup2` | `oldfd`, `newfd` | new fd or negative error |

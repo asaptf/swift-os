@@ -185,6 +185,8 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         result = (cols == 0 || rows == 0) ? 0 : Int((rows << 16) | cols)
     } else if number == sysFork {
         result = processFork(frame)
+    } else if number == sysExecve && processCurrentIsThread() {
+        result = Errno.invalid.code // only the main thread may, see processExec
     } else if number == sysExecve {
         let ex = execResolve(frame[0])
         if ex.addr == 0 {

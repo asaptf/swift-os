@@ -4678,7 +4678,8 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
 
 /// execve(path, argv, envp): replace the current process image and return from
 /// this syscall directly into the new EL0 entry point, with argv/envp copied
-/// onto the new user stack.
+/// onto the new user stack. The caller must be the main thread: the parent waits for
+/// its slot, and the new image keeps its pid. The other threads end.
 func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
                  argc: Int, envPacked: UInt, envPackedLen: UInt, envc: Int,
                  setuid: Bool = false, setuidOwner: UInt32 = 0,
@@ -4692,6 +4693,12 @@ func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
                                                 envPackedLen: envPackedLen,
                                                 envc: envc)
     if ttbr0 == 0 { return Errno.noMem.code } // ENOMEM / invalid image during bring-up
+    // Read it now: other processes may load an image while this one waits below.
+    let residentPages = Int(elfLastLoadPages()) + userStackPages
+
+    // From here on exec cannot fail. The other threads run in the old address space, so
+    // they have to end before it is freed.
+    processStopSiblingThreads(me)
 
     // The old image is fully replaced; reclaim its frames once we are no longer
     // running on its tables. The kernel stack is reused across exec, so it is
@@ -4709,7 +4716,7 @@ func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
     clearSignalFrameState(me)
     // New image replaces the resident set (old pages are dropped with the old
     // address space); accumulated CPU time and the start tick survive the exec.
-    pResPages[me] = Int(elfLastLoadPages()) + userStackPages
+    pResPages[me] = residentPages
     // POSIX: close-on-exec descriptors are dropped across exec. ash relocates
     // its saved fds above 10 with F_DUPFD_CLOEXEC and relies on this.
     vfsCloseCloexec(slot: me)

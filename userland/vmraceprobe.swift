@@ -20,6 +20,9 @@
 //              when its parent gets to know of its death.
 //   slots      four threads fork, and then create threads, at the same time. Every
 //              new process and thread must get an id of its own and run.
+//   exec       a process with computing threads replaces its image. The threads must
+//              have ended when the new image starts. An exec by a thread other than
+//              the main one must fail and change nothing.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -553,17 +556,98 @@ private func slots() -> Bool {
     return true
 }
 
+// ---- exec --------------------------------------------------------------------
+
+/// Replace this image with `vmraceprobe image <fd>`. Returns the error if that fails.
+private func execImage(_ fd: Int32) -> Int32 {
+    func chars(_ s: StaticString) -> UnsafeMutablePointer<CChar> {
+        UnsafeMutableRawPointer(mutating: s.utf8Start).assumingMemoryBound(to: CChar.self)
+    }
+    var digit: (CChar, CChar) = (CChar(0x30 + fd), 0)
+    return withUnsafeMutableBytes(of: &digit) { raw -> Int32 in
+        let number = raw.baseAddress!.assumingMemoryBound(to: CChar.self)
+        var argv: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?,
+                   UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?)
+            = (chars("vmraceprobe"), chars("image"), number, nil)
+        return withUnsafeMutableBytes(of: &argv) {
+            swiftos_execv(chars("/bin/vmraceprobe"),
+                          $0.baseAddress!.assumingMemoryBound(to: UnsafeMutablePointer<CChar>?.self))
+        }
+    }
+}
+
+/// The new image: the threads of the old one, whose ids are in the pipe, must be gone.
+private func image(_ fd: Int32) -> Bool {
+    var ids: (Int32, Int32, Int32, Int32) = (0, 0, 0, 0)
+    return withUnsafeMutableBytes(of: &ids) { raw -> Bool in
+        let id = raw.baseAddress!.assumingMemoryBound(to: Int32.self)
+        if swiftos_read(fd, id, UInt(raw.count)) != raw.count { return false }
+        for t in 0..<workers where id[t] <= 0 || swiftos_kill(id[t], 0) == 0 {
+            say("vmraceprobe: a thread outlived the image it ran in\n")
+            return false
+        }
+        return true
+    }
+}
+
+@_cdecl("vmraceprobe_exec_worker")
+func execWorker(_ arg: UInt) {
+    if execImage(0) == -22 { swiftos_atomic_store(&ran, 1) } // EINVAL
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func execOverThreads() -> Bool {
+    let last = 5
+    for r in 0...last {
+        var fds: (Int32, Int32) = (-1, -1)
+        if !openPipe(&fds) { return false }
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 {
+            if r == last { // exec by a thread that is not the main one
+                if !startThread(execWorker, 0) { return false }
+                waitDone(1)
+                return swiftos_atomic_load(&ran) == 1
+            }
+            let started = withUnsafeMutableBytes(of: &newIds) { raw -> Bool in
+                let id = raw.baseAddress!.assumingMemoryBound(to: Int32.self)
+                for t in 0..<workers {
+                    id[t] = startThreadId(killWorker, 0)
+                    if id[t] <= 0 { return false }
+                }
+                while swiftos_atomic_load(&arrived) < UInt32(workers) { swiftos_nanosleep(0, 1_000_000) }
+                return swiftos_write(fds.1, id, UInt(raw.count)) == raw.count
+            }
+            if !started { say("vmraceprobe: cannot start threads\n"); return false }
+            _ = execImage(fds.0)
+            say("vmraceprobe: exec failed\n")
+            return false
+        }
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) != pid || status != 0 {
+            say(r == last ? "vmraceprobe: exec by a thread was not refused with EINVAL\n" : "vmraceprobe: exec over threads failed\n")
+            return false
+        }
+        _ = swiftos_close(fds.0)
+        _ = swiftos_close(fds.1)
+    }
+    return true
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
+    if argc == 3, let fd = argv?[2] { return image(Int32(fd[0]) - 0x30) ? 0 : 1 }
     let parent = swiftos_getpid()
     var ok = false
     var name: StaticString = "?"
     switch argc == 2 ? argv?[1]?[0] ?? 0 : 0 {
     case 0x61: name = "ARENA"; ok = arena()
     case 0x63: name = "COW"; ok = cow()
+    case 0x65: name = "EXEC"; ok = execOverThreads()
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
     default:
@@ -572,7 +656,7 @@ func main(_ argc: Int32,
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec\n")
             return 2
         }
     }

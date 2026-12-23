@@ -5,8 +5,8 @@ Newest notes at the top of each section.
 
 ## Races around process slots (2026-12-23)
 
-`process.swift` assumed that only one CPU at a time works on a process
-slot. `/bin/vmraceprobe` reproduces it on the old kernel (`slots`).
+Two places in `process.swift` assumed that only one CPU at a time works on a process
+slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `exec`).
 
 - **Two CPUs got the same free slot.** `allocSlot` looked for one under the lock but did
   not mark it, so two threads that forked or created threads at the same time shared it.
@@ -16,8 +16,15 @@ slot. `/bin/vmraceprobe` reproduces it on the old kernel (`slots`).
   scan already skipped it and no new state was needed. The other end had the same
   problem: a reap marked the slot unused and then went on clearing it. Now that comes
   last and happens under the lock.
+- **`exec` freed the address space under the other threads.** It now stops them first,
+  after the new image has been built, so a failed `exec` leaves them alone. This did not
+  need several CPUs.
+- **`exec` by a thread that is not the main one is refused with EINVAL.** POSIX lets the
+  new image take over the pid of the process. Here the main thread would have to do that
+  for the caller. It never worked (the thread got an image that its parent could not
+  wait for), and nothing uses it: programs fork first, and the child has one thread.
 
-**Gates.** The mode is part of `make vm-race-test`.
+**Gates.** Both modes are part of `make vm-race-test`.
 
 **Still open.**
 
@@ -131,7 +138,6 @@ address-space lock is taken.
   against the Arm ARM. QEMU cannot show a violation.
 - `kill` of a process without threads still changes the slot from outside, and fails
   with EBUSY when the process is running on another CPU.
-- `exec` in a process with threads frees the address space while they still run.
 
 ## Futex wake-ups that went to another process (2026-12-23)
 
