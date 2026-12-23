@@ -304,8 +304,11 @@ struct NetTest {
         check(e.dataAvailable, "payload delivered")
         check(c.outCount >= 1 && c.outSegment(c.outCount - 1).ack == 1006, "ACK advanced by 5")
         var rb = [UInt8](repeating: 0, count: 16)
-        let rn = rb.withUnsafeMutableBytes { c.read($0.baseAddress!, 16) }
+        let rn = rb.withUnsafeMutableBytes { rb in
+            c.read(16) { src, n in rb.baseAddress!.copyMemory(from: src, byteCount: n); return n }
+        }
         check(rn == 5, "read 5 delivered bytes")
+        check(c.read(16) { _, n in n } == 0, "delivered bytes are consumed")
         var dmatch = true
         for i in 0..<5 where rb[i] != hello[i] { dmatch = false }
         check(dmatch, "delivered bytes match")
@@ -316,7 +319,7 @@ struct NetTest {
 
         // --- 15. app send + ACK drains the send buffer --------------------
         let world: [UInt8] = Array("world".utf8)
-        let sent = world.withUnsafeBytes { c.appSend($0.baseAddress!, 5, now: 0) }
+        let sent = send(&c, world, now: 0)
         check(sent == 5, "appSend accepted 5 bytes")
         check(c.outCount == 1, "one data segment emitted")
         let ds = c.outSegment(0)
@@ -340,7 +343,7 @@ struct NetTest {
         check(we.established && w.canAcceptSend(), "fresh TCP connection is writable")
         let space0 = w.sendSpace()
         let filler = [UInt8](repeating: 0x51, count: space0 + 17)
-        let filled = filler.withUnsafeBytes { w.appSend($0.baseAddress!, filler.count, now: 10) }
+        let filled = send(&w, filler, now: 10)
         check(filled == space0, "appSend caps at available send space")
         check(w.sendSpace() == 0 && !w.canAcceptSend(), "full send buffer is not writable")
         w.clearOut()
@@ -351,7 +354,7 @@ struct NetTest {
 
         // --- 16. RTO retransmit -------------------------------------------
         let xyz: [UInt8] = Array("xyz".utf8)
-        _ = xyz.withUnsafeBytes { c.appSend($0.baseAddress!, 3, now: 2000) }
+        _ = send(&c, xyz, now: 2000)
         c.clearOut()
         c.tick(now: 2200)                                  // > rtoTicks (100)
         check(c.outCount == 1, "retransmitted after the RTO fired")
@@ -1316,10 +1319,18 @@ struct NetTest {
         return (c, first)
     }
 
+    /// Queue as many of `bytes` as fit.
+    static func send(_ c: inout TCPConnection, _ bytes: [UInt8], now: UInt64) -> Int {
+        c.appSend(bytes.count, now: now) { dst, n in
+            bytes.withUnsafeBytes { dst.copyMemory(from: $0.baseAddress!, byteCount: n) }
+            return n
+        }
+    }
+
     /// Queue `n` bytes of a repeating 0...250 pattern.
     static func sendBytes(_ c: inout TCPConnection, _ n: Int, now: UInt64) {
         let bytes = (0..<n).map { UInt8($0 % 251) }
-        let sent = bytes.withUnsafeBytes { c.appSend($0.baseAddress!, n, now: now) }
+        let sent = send(&c, bytes, now: now)
         check(sent == n, "send buffer accepts \(n) bytes")
     }
 

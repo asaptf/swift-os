@@ -260,14 +260,15 @@ struct TCPConnection {
     }
 
     // ---- application I/O ----
-    /// Queue `len` bytes to send and emit as much as the window allows. Returns
-    /// the number of bytes accepted into the send buffer.
-    mutating func appSend(_ src: UnsafeRawPointer, _ len: Int, now: UInt64) -> Int {
+    /// Queue up to `len` bytes to send and emit as much as the window allows. `fill`
+    /// puts them in the send buffer: it gets the free space and its size, and returns
+    /// how many bytes it wrote. Returns the number of bytes accepted.
+    mutating func appSend(_ len: Int, now: UInt64, fill: (UnsafeMutableRawPointer, Int) -> Int) -> Int {
         guard state == .established || state == .closeWait else { return 0 }
         let space = tcpSndCap - sndCount
-        let n = len > space ? space : len
-        var i = 0
-        while i < n { sndBuf[sndCount + i] = src.load(fromByteOffset: i, as: UInt8.self); i += 1 }
+        let room = len > space ? space : len
+        let used = sndCount
+        let n = room > 0 ? sndBuf.withUnsafeMutableBytes { fill($0.baseAddress! + used, room) } : 0
         sndCount += n
         pumpSend(now: now)
         return n
@@ -322,14 +323,15 @@ struct TCPConnection {
         finQueued = false
     }
 
-    /// Copy delivered in-order bytes to `dst` (capacity `cap`). Returns the count.
+    /// Pass up to `cap` delivered in-order bytes to `take`, which returns how many it
+    /// copied. Those are consumed. Returns the count.
     /// With `peek`, the bytes are copied but NOT consumed (MSG_PEEK) — a later
     /// read returns the same bytes. nginx's `listen ssl` peeks the first byte to
     /// detect TLS, so peek support is required for the HTTPS server.
-    mutating func read(_ dst: UnsafeMutableRawPointer, _ cap: Int, peek: Bool = false) -> Int {
-        let n = rcvCount > cap ? cap : rcvCount
-        var i = 0
-        while i < n { dst.storeBytes(of: rcvBuf[i], toByteOffset: i, as: UInt8.self); i += 1 }
+    mutating func read(_ cap: Int, peek: Bool = false, take: (UnsafeRawPointer, Int) -> Int) -> Int {
+        let ready = rcvCount > cap ? cap : rcvCount
+        if ready <= 0 { return 0 }
+        let n = rcvBuf.withUnsafeBytes { take($0.baseAddress!, ready) }
         if peek { return n }
         // Shift the remainder to the front.
         var j = n

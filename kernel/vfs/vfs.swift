@@ -2943,17 +2943,28 @@ private func pipeSpace(_ p: Int) -> Int {
     pipes[p].cap - pipeCount(p) - 1
 }
 
-private func pipePush(_ p: Int, _ byte: UInt8) {
-    let b = UnsafeMutablePointer<UInt8>(bitPattern: pipes[p].bufPtr)!
-    b[pipes[p].tail] = byte
-    pipes[p].tail = (pipes[p].tail + 1) % pipes[p].cap
+/// Move buffered bytes of a pipe to the user. Returns how many, 0 if the pipe is empty,
+/// or EFAULT. Bytes that could not be copied stay in the pipe.
+private func pipeRead(_ p: Int, to user: UserBuffer) -> Int {
+    let pipe = pipes[p]
+    let ready = min(user.count, pipeCount(p))
+    if ready == 0 { return 0 }
+    let copied = user.copyOut(0, fromRing: UnsafeMutablePointer(bitPattern: pipe.bufPtr)!,
+                              capacity: pipe.cap, head: pipe.head, ready)
+    pipes[p].head = (pipe.head + copied) % pipe.cap
+    return copied > 0 ? copied : Errno.fault.code
 }
 
-private func pipePop(_ p: Int) -> UInt8 {
-    let b = UnsafeMutablePointer<UInt8>(bitPattern: pipes[p].bufPtr)!
-    let byte = b[pipes[p].head]
-    pipes[p].head = (pipes[p].head + 1) % pipes[p].cap
-    return byte
+/// Move bytes of the user, from `offset` on, into a pipe. Returns how many, 0 if the
+/// pipe is full, or EFAULT.
+private func pipeWrite(_ p: Int, from user: UserBuffer, at offset: Int) -> Int {
+    let pipe = pipes[p]
+    let room = min(user.count - offset, pipeSpace(p))
+    if room == 0 { return 0 }
+    let copied = user.copyIn(offset, toRing: UnsafeMutablePointer(bitPattern: pipe.bufPtr)!,
+                             capacity: pipe.cap, tail: pipe.tail, room)
+    pipes[p].tail = (pipe.tail + copied) % pipe.cap
+    return copied > 0 ? copied : Errno.fault.code
 }
 
 private func releasePipeRef(_ p: Int, read: Bool) {
@@ -3355,6 +3366,47 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     return fd
 }
 
+// The most that one step of readThroughKernelBuffer or writeThroughKernelBuffer moves:
+// whole datafs blocks, and with an unaligned start still one request to the disk (64 KiB).
+private let userStagingSize = 60 * 1024
+
+/// Read `want` bytes for the user with code that needs a kernel pointer, such as a disk
+/// driver. `fill` gets a position, a buffer and a length, and returns the number of bytes
+/// or an errno. Returns the number of bytes, or an errno if there are none.
+private func readThroughKernelBuffer(to user: UserBuffer, _ want: Int,
+                                     _ fill: (Int, UnsafeMutableRawPointer, Int) -> Int) -> Int {
+    let size = min(want, userStagingSize)
+    guard let buf = swiftos_kernel_alloc(UInt(size), 16) else { return Errno.noMem.code }
+    defer { swiftos_kernel_free(buf) }
+    var done = 0
+    while done < want {
+        let got = fill(done, buf, min(size, want - done))
+        if got <= 0 { return done > 0 ? done : got }
+        let copied = user.copyOut(done, from: buf, got)
+        done += copied
+        if copied < got { return done > 0 ? done : Errno.fault.code }
+    }
+    return done
+}
+
+/// The other direction: `drain` stores bytes of the user and returns how many, or an errno.
+private func writeThroughKernelBuffer(from user: UserBuffer,
+                                      _ drain: (Int, UnsafeRawPointer, Int) -> Int) -> Int {
+    let size = min(user.count, userStagingSize)
+    guard let buf = swiftos_kernel_alloc(UInt(size), 16) else { return Errno.noMem.code }
+    defer { swiftos_kernel_free(buf) }
+    var done = 0
+    while done < user.count {
+        let got = user.copyIn(done, to: buf, min(size, user.count - done))
+        if got == 0 { return done > 0 ? done : Errno.fault.code }
+        let stored = drain(done, buf, got)
+        if stored <= 0 { return done > 0 ? done : stored }
+        done += stored
+        if stored < got { break }
+    }
+    return done
+}
+
 func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
     if count == 0 { return 0 }
     let proc = currentVFSProcess()
@@ -3366,10 +3418,9 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
     defer { releaseBorrowedDescription(d) }
     guard entry.rights.contains(.read) else { return Errno.badFD.code }
 
-    if entry.kind == .tty {
-        return ttyRead(buffer: buffer, count: count)
-    }
-    guard let dst = userWritableBuffer(buffer, count) else { return Errno.invalid.code }
+    guard let user = UserBuffer(writable: buffer, count) else { return Errno.invalid.code }
+
+    if entry.kind == .tty { return ttyRead(to: user) }
 
     if entry.kind == .socket {
         if socketIsTCP(file.node) {
@@ -3377,8 +3428,7 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
                 netPump()
                 if !socketPollReadable(file.node) { return Errno.again.code }
             }
-            return tcpRecv(file.node, dst: UnsafeMutableRawPointer(dst), cap: Int(count),
-                           timeoutMs: socketRecvTimeoutMs)
+            return tcpRecv(file.node, to: user, timeoutMs: socketRecvTimeoutMs)
         }
         return Errno.invalid.code   // UDP: use recvfrom
     }
@@ -3393,11 +3443,8 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
                 vfsUnlock(daif)
                 return Errno.invalid.code
             }
-            while copied < Int(count) && pipeCount(p) > 0 {
-                dst[copied] = pipePop(p)
-                copied += 1
-            }
-            let done = copied > 0 || pipes[p].writeRefs == 0
+            copied = pipeRead(p, to: user)
+            let done = copied != 0 || pipes[p].writeRefs == 0
             if !done && (file.flags & oNonblock) != 0 {
                 vfsUnlock(daif)
                 return Errno.again.code
@@ -3417,8 +3464,8 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
         while copied == 0 {
             let daif = vfsLock()
             if !ptyValid(p) { vfsUnlock(daif); return Errno.invalid.code }
-            while copied < Int(count) && ptyOutCount(p) > 0 { dst[copied] = ptyOutPop(p); copied += 1 }
-            let done = copied > 0 || ptySlaveRefs(p) == 0
+            copied = ptyOutRead(p, to: user)
+            let done = copied != 0 || ptySlaveRefs(p) == 0
             if !done && (file.flags & oNonblock) != 0 { vfsUnlock(daif); return Errno.again.code }
             // A pending signal (e.g. SIGINT raised on this PTY) interrupts the
             // blocking read so syscall return can deliver it.
@@ -3437,14 +3484,8 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
         while copied == 0 {
             let daif = vfsLock()
             if !ptyValid(p) { vfsUnlock(daif); return Errno.invalid.code }
-            let canonical = (ptySlaveLflag(p) & ttyICANON) != 0
-            while copied < Int(count) && ptyCookedCount(p) > 0 {
-                let byte = ptyCookedPop(p)
-                dst[copied] = byte
-                copied += 1
-                if canonical && byte == 0x0A { break } // one line per read
-            }
-            let done = copied > 0 || ptyMasterRefs(p) == 0
+            copied = ptyCookedRead(p, to: user)
+            let done = copied != 0 || ptyMasterRefs(p) == 0
             if !done && (file.flags & oNonblock) != 0 { vfsUnlock(daif); return Errno.again.code }
             if !done && signalPendingForCurrent() { vfsUnlock(daif); return Errno.intr.code }
             vfsUnlock(daif)
@@ -3465,17 +3506,14 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
                 return Errno.invalid.code
             }
             if eventCounters[ev].counter > 0 {
-                let value: UInt64
-                if (eventCounters[ev].flags & eventFlagSemaphore) != 0 {
-                    value = 1
-                    eventCounters[ev].counter -= 1
-                } else {
-                    value = eventCounters[ev].counter
-                    eventCounters[ev].counter = 0
+                let isSemaphore = (eventCounters[ev].flags & eventFlagSemaphore) != 0
+                let value = isSemaphore ? 1 : eventCounters[ev].counter
+                let copied = withUnsafeBytes(of: value.littleEndian) {
+                    user.copyOut(0, from: $0.baseAddress!, 8)
                 }
-                storeLe64(dst, 0, value)
+                if copied == 8 { eventCounters[ev].counter -= value }
                 vfsUnlock(daif)
-                return 8
+                return copied == 8 ? 8 : Errno.fault.code
             }
             if (file.flags & oNonblock) != 0 {
                 vfsUnlock(daif)
@@ -3500,28 +3538,26 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
     } else if nodes[node].isDir {
         result = Errno.isDir.code
     } else if nodes[node].special != 0 {
-        if nodes[node].special == 2 { // /dev/zero: count zero bytes
-            var z = 0
-            while z < Int(count) { dst[z] = 0; z += 1 }
-            result = Int(count)
+        if nodes[node].special == 2 { // /dev/zero: the kernel buffer starts out zeroed
+            result = readThroughKernelBuffer(to: user, user.count) { _, _, length in length }
         } else if nodes[node].special == 3 { // /dev/urandom, /dev/random
-            let got = virtioRngRead(dst, Int(count))
-            result = got > 0 ? got : 0
+            result = readThroughKernelBuffer(to: user, user.count) { _, buf, length in
+                max(0, virtioRngRead(buf.assumingMemoryBound(to: UInt8.self), length))
+            }
         } // /dev/null: result stays 0 (EOF)
     } else if nodes[node].dataFs {
         // Persistent /data file: read from the data disk by inode. Done under the
         // VFS lock (synchronous polled block I/O on the single EL0 CPU).
         let avail = nodes[node].dataLen - current.offset
         if avail > 0 {
-            let want = min(Int(count), avail)
-            let got = datafsRead(nodes[node].dfsVolume, nodes[node].dfsInode, current.offset,
-                                 UnsafeMutableRawPointer(dst), want)
-            if got > 0 {
-                current.offset += got
+            result = readThroughKernelBuffer(to: user, min(user.count, avail)) { done, buf, length in
+                let got = datafsRead(nodes[node].dfsVolume, nodes[node].dfsInode,
+                                     current.offset + done, buf, length)
+                return got < 0 ? Errno.invalid.code : got
+            }
+            if result > 0 {
+                current.offset += result
                 openDescriptions[d] = current
-                result = got
-            } else if got < 0 {
-                result = Errno.invalid.code
             }
         }
     } else if nodes[node].onDisk {
@@ -3529,7 +3565,7 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
         // read without holding the VFS lock.
         let avail = nodes[node].dataLen - current.offset
         if avail > 0 {
-            let want = min(Int(count), avail)
+            let want = min(user.count, avail)
             diskImage = nodes[node].diskImage
             diskOffset = nodes[node].diskOffset + current.offset
             diskWant = want
@@ -3538,21 +3574,30 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
             result = want
         }
     } else {
-        let src = UnsafePointer<UInt8>(bitPattern: nodes[node].dataPtr)!
-        var copied = 0
-        while copied < Int(count) && current.offset < nodes[node].dataLen {
-            dst[copied] = src[current.offset]
-            copied += 1
-            current.offset += 1
+        let avail = nodes[node].dataLen - current.offset
+        if avail > 0 {
+            let src = UnsafeRawPointer(bitPattern: nodes[node].dataPtr)!
+            let copied = user.copyOut(0, from: src + current.offset, min(user.count, avail))
+            current.offset += copied
+            openDescriptions[d] = current
+            result = copied > 0 ? copied : Errno.fault.code
         }
-        openDescriptions[d] = current
-        result = copied
     }
     vfsUnlock(daif)
     if diskWant > 0 {
-        let off = UInt64(diskOffset)
-        let rc = vfsImageReadRange(diskImage, off, UnsafeMutableRawPointer(dst), UInt32(diskWant))
-        if rc != 0 { return Errno.invalid.code }
+        result = readThroughKernelBuffer(to: user, diskWant) { done, buf, length in
+            let rc = vfsImageReadRange(diskImage, UInt64(diskOffset + done), buf, UInt32(length))
+            return rc == 0 ? length : Errno.invalid.code
+        }
+        if result < diskWant {
+            // Give back the part of the offset that was not read, unless another thread
+            // has moved it since: it must never end up before the start of the file.
+            let daif = vfsLock()
+            if openDescriptions[d].offset == current.offset {
+                openDescriptions[d].offset -= diskWant - max(result, 0)
+            }
+            vfsUnlock(daif)
+        }
     }
     return result
 }
@@ -3616,13 +3661,12 @@ func vfsRecvPeek(fd: Int, buffer: UInt, count: UInt) -> Int {
     defer { releaseBorrowedDescription(d) }
     guard entry.rights.contains(.read) else { return Errno.badFD.code }
     guard entry.kind == .socket, socketIsTCP(file.node) else { return Errno.invalid.code }
-    guard let dst = userWritableBuffer(buffer, count) else { return Errno.invalid.code }
+    guard let user = UserBuffer(writable: buffer, count) else { return Errno.invalid.code }
     if (file.flags & oNonblock) != 0 {
         netPump()
         if !socketPollReadable(file.node) { return Errno.again.code }
     }
-    return tcpRecv(file.node, dst: UnsafeMutableRawPointer(dst), cap: Int(count),
-                   timeoutMs: socketRecvTimeoutMs, peek: true)
+    return tcpRecv(file.node, to: user, timeoutMs: socketRecvTimeoutMs, peek: true)
 }
 
 func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
@@ -3635,12 +3679,13 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
     let file = borrowed.desc
     defer { releaseBorrowedDescription(d) }
     guard entry.rights.contains(.write) else { return Errno.badFD.code }
-    guard let src = userReadableBuffer(buffer, count) else { return Errno.invalid.code }
+    guard let user = UserBuffer(readable: buffer, count) else { return Errno.invalid.code }
 
     if entry.kind == .tty {
-        var w = 0
-        while w < Int(count) { uartPutc(src[w]); w += 1 }
-        return Int(count)
+        return user.forEachPiece { bytes, length in
+            for i in 0..<length { uartPutc(bytes[i]) }
+            return length
+        }
     }
 
     if entry.kind == .socket {
@@ -3649,8 +3694,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             enable_irq()
             while written < Int(count) {
                 netPump()
-                let n = tcpSend(file.node, src: UnsafeRawPointer(src + written),
-                                len: Int(count) - written)
+                let n = tcpSend(file.node, from: user, at: written)
                 if n > 0 {
                     written += n
                     continue
@@ -3680,10 +3724,12 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
                 vfsUnlock(daif)
                 return written > 0 ? written : Errno.pipe.code
             }
-            while written < Int(count) && pipeSpace(p) > 0 {
-                pipePush(p, src[written])
-                written += 1
+            let moved = pipeWrite(p, from: user, at: written)
+            if moved < 0 {
+                vfsUnlock(daif)
+                return written > 0 ? written : moved
             }
+            written += moved
             let done = written >= Int(count)
             if !done && (file.flags & oNonblock) != 0 {
                 vfsUnlock(daif)
@@ -3704,10 +3750,12 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
         let p = file.pty
         let daif = vfsLock()
         if !ptyValid(p) { vfsUnlock(daif); return Errno.invalid.code }
-        var w = 0
-        while w < Int(count) { ptyInput(p, src[w]); w += 1 }
+        let written = user.forEachPiece { bytes, length in
+            for i in 0..<length { ptyInput(p, bytes[i]) }
+            return length
+        }
         vfsUnlock(daif)
-        return Int(count)
+        return written
     }
 
     if entry.kind == .ptySlave {
@@ -3719,17 +3767,16 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             let daif = vfsLock()
             if !ptyValid(p) { vfsUnlock(daif); return Errno.invalid.code }
             if ptyMasterRefs(p) == 0 { vfsUnlock(daif); return written > 0 ? written : Errno.pipe.code }
-            while written < Int(count) {
-                let byte = src[written]
-                if byte == 0x0A {
-                    if ptyOutSpace(p) < 2 { break }
-                    ptyOutPush(p, 0x0D); ptyOutPush(p, 0x0A)
-                } else {
-                    if ptyOutSpace(p) < 1 { break }
-                    ptyOutPush(p, byte)
+            let moved = user.forEachPiece(from: written) { bytes, length in
+                for i in 0..<length {
+                    if ptyOutSpace(p) < (bytes[i] == 0x0A ? 2 : 1) { return i }
+                    if bytes[i] == 0x0A { ptyOutPush(p, 0x0D) }
+                    ptyOutPush(p, bytes[i])
                 }
-                written += 1
+                return length
             }
+            if moved < 0 { vfsUnlock(daif); return written > 0 ? written : moved }
+            written += moved
             let done = written >= Int(count)
             if !done && (file.flags & oNonblock) != 0 { vfsUnlock(daif); return written > 0 ? written : Errno.again.code }
             vfsUnlock(daif)
@@ -3742,7 +3789,11 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
 
     if entry.kind == .event {
         if count < 8 { return Errno.invalid.code }
-        let value = le64(src, 0)
+        var raw: UInt64 = 0
+        if withUnsafeMutableBytes(of: &raw, { user.copyIn(0, to: $0.baseAddress!, 8) }) < 8 {
+            return Errno.fault.code
+        }
+        let value = UInt64(littleEndian: raw)
         if value == UInt64.max { return Errno.invalid.code }
         let ev = file.node
         enable_irq()
@@ -3780,8 +3831,9 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
         result = Int(count)   // /dev/null and /dev/zero: discard writes
     } else if nodes[node].dataFs {
         // Persistent /data file: write through to the data disk by inode.
-        let w = datafsWrite(nodes[node].dfsVolume, nodes[node].dfsInode, current.offset,
-                            UnsafeRawPointer(src), Int(count))
+        let w = writeThroughKernelBuffer(from: user) { done, buf, length in
+            datafsWrite(nodes[node].dfsVolume, nodes[node].dfsInode, current.offset + done, buf, length)
+        }
         if w > 0 {
             current.offset += w
             nodes[node].dataLen = datafsInodeSize(nodes[node].dfsVolume, nodes[node].dfsInode)
@@ -3802,17 +3854,15 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
     } else if !ensureTmpFileCapacity(node, current.offset + Int(count)) {
         result = Errno.noSpace.code
     } else {
-        let dst = UnsafeMutablePointer<UInt8>(bitPattern: nodes[node].dataPtr)!
-        var w = 0
-        while w < Int(count) && current.offset < nodes[node].dataCap {
-            dst[current.offset] = src[w]
-            current.offset += 1
-            if current.offset > nodes[node].dataLen { nodes[node].dataLen = current.offset }
-            w += 1
+        let dst = UnsafeMutableRawPointer(bitPattern: nodes[node].dataPtr)!
+        let copied = user.copyIn(0, to: dst + current.offset, user.count)
+        if copied > 0 {
+            current.offset += copied
+            nodes[node].dataLen = max(nodes[node].dataLen, current.offset)
+            nodes[node].mtime = rtcNow()
+            openDescriptions[d] = current
         }
-        if w > 0 { nodes[node].mtime = rtcNow() }
-        openDescriptions[d] = current
-        result = w
+        result = copied > 0 ? copied : Errno.fault.code
     }
     vfsUnlock(daif)
     return result

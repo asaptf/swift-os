@@ -1287,9 +1287,9 @@ func socketConnect(_ s: Int, dstIP: IPv4, dstPort: UInt16, timeoutMs: Int) -> In
     }
 }
 
-/// Receive stream bytes from connection `c` into `dst` (cap). Blocks (pumping)
+/// Receive stream bytes from connection `c` into `user`. Blocks (pumping)
 /// until data arrives; returns 0 at EOF (peer closed) or a negative errno.
-func tcpRecv(_ c: Int, dst: UnsafeMutableRawPointer, cap: Int, timeoutMs: Int, peek: Bool = false) -> Int {
+func tcpRecv(_ c: Int, to user: UserBuffer, timeoutMs: Int, peek: Bool = false) -> Int {
     let start = systemTicks
     let ticks = UInt64((timeoutMs + 9) / 10)
     enable_irq()
@@ -1300,7 +1300,16 @@ func tcpRecv(_ c: Int, dst: UnsafeMutableRawPointer, cap: Int, timeoutMs: Int, p
             netUnlock(daif)
             return Errno.invalid.code
         }
-        let n = tcpConns[c].read(dst, cap, peek: peek)
+        var faulted = false
+        let n = tcpConns[c].read(user.count, peek: peek) { src, length in
+            let copied = user.copyOut(0, from: src, length)
+            faulted = copied == 0
+            return copied
+        }
+        if faulted {
+            netUnlock(daif)
+            return Errno.fault.code
+        }
         if n > 0 {
             if !peek {
                 tcpConns[c].advertiseReadWindow()
@@ -1321,15 +1330,20 @@ func tcpRecv(_ c: Int, dst: UnsafeMutableRawPointer, cap: Int, timeoutMs: Int, p
     }
 }
 
-/// Send stream bytes on connection `c`. Returns bytes accepted.
-func tcpSend(_ c: Int, src: UnsafeRawPointer, len: Int) -> Int {
+/// Send the bytes of `user` from `offset` on over connection `c`. Returns bytes accepted.
+func tcpSend(_ c: Int, from user: UserBuffer, at offset: Int) -> Int {
     let daif = netLock()
     defer { netUnlock(daif) }
     if !socketValidLocked(c) || sockProto[c] != sockProtoTCP { return Errno.invalid.code }
     let now = systemTicks
-    let n = tcpConns[c].appSend(src, len, now: now)
+    var faulted = false
+    let n = tcpConns[c].appSend(user.count - offset, now: now) { dst, length in
+        let copied = user.copyIn(offset, to: dst, length)
+        faulted = copied == 0
+        return copied
+    }
     tcpDrain(c, now)
-    return n
+    return faulted ? Errno.fault.code : n
 }
 
 /// Poll readiness (the caller pumps the NIC first). A listener is readable when

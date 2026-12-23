@@ -67,10 +67,11 @@ private func cookedPush(_ byte: UInt8) {
     cookedTail = next
 }
 
-private func cookedPop() -> UInt8 {
-    let byte = cookedBuf[cookedHead]
-    cookedHead = (cookedHead + 1) % cookedCap
-    return byte
+/// How many of the `count` bytes at `head` of a ring buffer one canonical read returns:
+/// those up to and including the first newline.
+func ttyLineLength(_ ring: UnsafeMutablePointer<UInt8>, capacity: Int, head: Int, _ count: Int) -> Int {
+    for i in 0..<count where ring[(head + i) % capacity] == 0x0A { return i + 1 }
+    return count
 }
 
 @inline(__always)
@@ -194,10 +195,7 @@ func ttyOnInput(_ byte: UInt8) {
 /// The full trap frame (exceptions.S) makes it safe to unmask IRQs inside a
 /// syscall, so we simply enable interrupts and wait: the UART IRQ fills the
 /// cooked buffer, and a signal such as Ctrl-C ends the wait with -EINTR.
-func ttyRead(buffer: UInt, count: UInt) -> Int {
-    if count == 0 { return 0 }
-    guard let dst = userWritableBuffer(buffer, count) else { return Errno.invalid.code }
-
+func ttyRead(to user: UserBuffer) -> Int {
     if consoleOwner < 0 { consoleOwner = processMemLeader(processCurrentSlot()) }
 
     enable_irq()
@@ -206,12 +204,11 @@ func ttyRead(buffer: UInt, count: UInt) -> Int {
         processWaitForTick()
     }
 
-    var n = 0
-    while n < Int(count) && cookedCount() > 0 {
-        let byte = cookedPop()
-        dst[n] = byte
-        n += 1
-        if (lflag & ttyICANON) != 0 && byte == 0x0A { break } // one line per read
+    var ready = min(user.count, cookedCount())
+    if (lflag & ttyICANON) != 0 { // one line per read
+        ready = ttyLineLength(cookedBuf, capacity: cookedCap, head: cookedHead, ready)
     }
-    return n
+    let copied = user.copyOut(0, fromRing: cookedBuf, capacity: cookedCap, head: cookedHead, ready)
+    cookedHead = (cookedHead + copied) % cookedCap
+    return copied > 0 || ready == 0 ? copied : Errno.fault.code
 }

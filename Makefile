@@ -608,6 +608,7 @@ USER_PASSWD_ELF := $(BUILD)/passwd.elf
 USER_SLEEPPROBE_ELF := $(BUILD)/sleepprobe.elf
 USER_TRAPRACEPROBE_ELF := $(BUILD)/trapraceprobe.elf
 USER_VMRACEPROBE_ELF := $(BUILD)/vmraceprobe.elf
+USER_USERCOPYPROBE_ELF := $(BUILD)/usercopyprobe.elf
 USER_SIMDPROBE_ELF := $(BUILD)/simdprobe.elf
 USER_PTYPROBE_ELF := $(BUILD)/ptyprobe.elf
 USER_CELLSTATPROBE_ELF := $(BUILD)/cellstatprobe.elf
@@ -823,6 +824,7 @@ BASE_EXEC_ELFS := \
 	$(USER_SLEEPPROBE_ELF) \
 	$(USER_TRAPRACEPROBE_ELF) \
 	$(USER_VMRACEPROBE_ELF) \
+	$(USER_USERCOPYPROBE_ELF) \
 	$(USER_SIMDPROBE_ELF) \
 	$(USER_PTYPROBE_ELF) \
 	$(USER_CELLSTATPROBE_ELF) \
@@ -1074,6 +1076,9 @@ $(BUILD)/user_trapraceprobe.o: userland/trapraceprobe.swift userland/lib/swift_u
 
 $(BUILD)/user_vmraceprobe.o: userland/vmraceprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/vmraceprobe.swift -o $@
+
+$(BUILD)/user_usercopyprobe.o: userland/usercopyprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/usercopyprobe.swift -o $@
 
 # LM1b: built with +neon to exercise the int8 SIMD path under NEON codegen.
 $(BUILD)/user_simdprobe.o: userland/simdprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
@@ -1534,6 +1539,9 @@ $(USER_TRAPRACEPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUI
 
 $(USER_VMRACEPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_vmraceprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_vmraceprobe.o -o $@
+
+$(USER_USERCOPYPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_usercopyprobe.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_usercopyprobe.o -o $@
 
 $(USER_SIMDPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_simdprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_simdprobe.o $(SWIFT_UNICODE_DATA) -o $@
@@ -2924,6 +2932,8 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/threads_test.sh
 	$(RUNTEST) ./tests/mmap_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmap_test.sh
+	$(RUNTEST) ./tests/user_copy_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/user_copy_test.sh
 	$(RUNTEST) ./tests/vm_race_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/vm_race_test.sh
 	$(RUNTEST) ./tests/vi_test.sh
@@ -3460,6 +3470,12 @@ futex-test: build $(QEMU_DTB_SMP4) base-image
 vm-race-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/vm_race_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/vm_race_test.sh
+
+# User memory that another thread unmaps, protects or forks while a syscall copies it.
+.PHONY: user-copy-test
+user-copy-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/user_copy_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/user_copy_test.sh
 
 # Guard: malloc lock depth must not ride compiler/emulated TLS (busybox first-malloc).
 .PHONY: malloc-lock-tls-test
@@ -4673,6 +4689,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_SLEEPPROBE_ELF) $(BASE_ROOT)/bin/sleepprobe
 	cp $(USER_TRAPRACEPROBE_ELF) $(BASE_ROOT)/bin/trapraceprobe
 	cp $(USER_VMRACEPROBE_ELF) $(BASE_ROOT)/bin/vmraceprobe
+	cp $(USER_USERCOPYPROBE_ELF) $(BASE_ROOT)/bin/usercopyprobe
 	cp $(USER_SIMDPROBE_ELF) $(BASE_ROOT)/bin/simdprobe
 	cp $(USER_CELLSTATPROBE_ELF) $(BASE_ROOT)/bin/cellstatprobe
 	cp $(USER_MOUNTPROBE_ELF) $(BASE_ROOT)/bin/mountprobe

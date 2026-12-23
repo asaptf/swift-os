@@ -3,6 +3,45 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## User memory that goes away during a syscall (2026-12-23)
+
+The kernel checked a user buffer and then used it through a plain pointer. If another
+thread unmapped or protected the buffer in between, or forked so that it became
+copy-on-write again, the kernel took the fault and panicked. Any program could do that.
+A `read()` that sleeps on an empty pipe is enough, also on one CPU.
+
+- **Two copy routines may fault.** `user_copy_in` and `user_copy_out` (`user_copy.S`)
+  are the only code whose faults on user addresses the kernel survives. `el1_sync_entry`
+  ends such a copy early, and it returns how many bytes are left. A fault anywhere else,
+  or on the kernel side of the copy, is still a panic.
+- **Why assembly.** The compiler turns a Swift copy loop into a call to `memcpy`, so
+  there is no range of Swift code that the exception vector could recognise. The
+  routines also need `ldtr` and `sttr`, which apply the permissions of EL0.
+- **`UserBuffer` has no pointer.** It holds an address and a length, and its functions
+  copy. After a refused access the rest of that page is copied with the address space
+  locked, copy-on-write resolved first. Nothing can change then, so a second refusal is
+  final and the copy never loops.
+- **What a syscall returns.** A buffer that is invalid from the start still gives
+  EINVAL. One that goes away during the call gives EFAULT, or a short count if some
+  bytes were copied. Bytes that did not reach the user stay in the pipe, pty, tty or
+  socket, and the file offset does not move past them.
+- **Device data takes a detour.** Block, datafs and random reads, and datafs writes, go
+  through a kernel buffer of up to 60 KiB, because the drivers need a pointer that stays.
+- **`packUserArgv` has a limit.** `exec` and `spawn` measured the arguments, allocated a
+  buffer and copied them without a limit. Another thread could make a string longer in
+  between and overwrite the kernel heap.
+
+Lock order: `vfs`, `net`, `address-space`, then the rest as before. `net` is new in this
+list, because the TCP code copies while it holds the net lock.
+
+**Gates.** `make user-copy-test` runs all modes of `/bin/usercopyprobe` on one CPU and on
+four. `make user-access-test` covers the retry on the host. A boot self-test copies from
+an unmapped address.
+
+**Still open.** Only `read`, `write`, `recv` with `MSG_PEEK` and the terminal are
+converted. Paths, argv strings, `poll`, IPC, `recvfrom`, stat buffers, the futex word and
+the package and update syscalls still use pointers and can still panic.
+
 ## Races around process slots (2026-12-23)
 
 Three places in `process.swift` assumed that only one CPU at a time works on a process
@@ -143,8 +182,6 @@ address-space lock is taken.
 
 **Still open.**
 
-- The kernel reads and writes user memory directly. If another thread unmaps or
-  write-protects the buffer after it was checked, the kernel takes the fault and panics.
 - A COW copy replaces the frame of a valid entry without break-before-make. As far as
   we know, Arm allows that when the old and the new mapping are both read-only and the
   two frames hold the same bytes, which is the case here. That still has to be checked

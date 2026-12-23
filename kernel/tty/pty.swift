@@ -67,10 +67,19 @@ private func ptyCookedPush(_ p: Int, _ byte: UInt8) {
     ptys[p].cookedTail = next
 }
 
-func ptyCookedPop(_ p: Int) -> UInt8 {
-    let byte = ptyBuf(ptys[p].cookedPtr)[ptys[p].cookedHead]
-    ptys[p].cookedHead = (ptys[p].cookedHead + 1) % ptyCookedCap
-    return byte
+/// Slave read: move buffered input to the user, at most one line in canonical mode.
+/// Returns the number of bytes, 0 if there is no input, or EFAULT.
+func ptyCookedRead(_ p: Int, to user: UserBuffer) -> Int {
+    let ring = ptyBuf(ptys[p].cookedPtr)
+    let head = ptys[p].cookedHead
+    var ready = min(user.count, ptyCookedCount(p))
+    if (ptys[p].lflag & ttyICANON) != 0 {
+        ready = ttyLineLength(ring, capacity: ptyCookedCap, head: head, ready)
+    }
+    if ready == 0 { return 0 }
+    let copied = user.copyOut(0, fromRing: ring, capacity: ptyCookedCap, head: head, ready)
+    ptys[p].cookedHead = (head + copied) % ptyCookedCap
+    return copied > 0 ? copied : Errno.fault.code
 }
 
 // --- output ring (master-readable) --------------------------------------------
@@ -88,10 +97,15 @@ func ptyOutPush(_ p: Int, _ byte: UInt8) {
     ptys[p].outTail = next
 }
 
-func ptyOutPop(_ p: Int) -> UInt8 {
-    let byte = ptyBuf(ptys[p].outPtr)[ptys[p].outHead]
-    ptys[p].outHead = (ptys[p].outHead + 1) % ptyOutCap
-    return byte
+/// Master read: move buffered output to the user. Returns the number of bytes, 0 if
+/// there is no output, or EFAULT.
+func ptyOutRead(_ p: Int, to user: UserBuffer) -> Int {
+    let head = ptys[p].outHead
+    let ready = min(user.count, ptyOutCount(p))
+    if ready == 0 { return 0 }
+    let copied = user.copyOut(0, fromRing: ptyBuf(ptys[p].outPtr), capacity: ptyOutCap, head: head, ready)
+    ptys[p].outHead = (head + copied) % ptyOutCap
+    return copied > 0 ? copied : Errno.fault.code
 }
 
 // --- validity / lifecycle -----------------------------------------------------

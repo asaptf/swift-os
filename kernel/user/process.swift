@@ -250,10 +250,10 @@ func processMemLeader(_ slot: Int) -> Int {
 // page tables, pBrk, pMmapTop, the VMAs and pResPages against the other threads of
 // the process, which may be in a memory syscall or a page fault on another CPU.
 //
-// Order: vfs, address-space, then package store, block device, process slots, heap,
-// PMM. The vfs lock comes first because vfs code checks user buffers while it holds
-// it. So look up whatever needs the vfs lock before taking this one. Nothing under it
-// may yield, or wait for another CPU to take an interrupt.
+// Order: vfs, net, address-space, then package store, block device, process slots,
+// heap, PMM. The vfs and net locks come first because their code copies to and from user
+// memory while it holds them. So look up whatever needs those locks before taking this
+// one. Nothing under it may yield, or wait for another CPU to take an interrupt.
 private func processAddressSpaceLockPointer(_ leader: Int) -> UnsafeMutablePointer<SpinLock> {
     processSlotElemPtr(processOffAddressSpaceLock, leader)
 }
