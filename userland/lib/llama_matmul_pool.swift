@@ -19,6 +19,11 @@
 private let matmulPoolMaxWorkers = 8
 private let matmulPoolStackBytes = 64 * 1024
 
+// Jobs with fewer multiply-adds than this run on the calling thread alone. Handing one
+// out costs a futex wake per sibling and one or more to join, which takes longer than
+// the arithmetic it would save.
+private let matmulPoolMinWork = 16 * 1024
+
 // ---- job buffers (shared address space; one active matmul) -----------------
 
 private var poolWorkerCount: Int = 0
@@ -120,6 +125,10 @@ private func poolPutUInt(_ v: UInt) {
     swiftos_putc(UInt8(0x30 + (v % 10)))
 }
 
+private func runsSerially(_ n: Int32, _ d: Int32) -> Bool {
+    !poolStarted || poolWorkerCount <= 1 || d <= 1 || Int(n) * Int(d) < matmulPoolMinWork
+}
+
 private func runJobChunk(_ worker: Int) {
     let (start, end) = jobRange(worker)
     if start >= end { return }
@@ -197,7 +206,7 @@ func llamaMatmulF32Parallel(_ xout: UnsafeMutablePointer<Float>,
                             _ xin: UnsafePointer<Float>,
                             _ wt: UnsafePointer<Float>,
                             _ n: Int32, _ d: Int32) {
-    if !poolStarted || poolWorkerCount <= 1 || d <= 1 {
+    if runsSerially(n, d) {
         llamaMatmulF32Rows(xout, xin, wt, Int(n), 0, Int(d))
         return
     }
@@ -215,7 +224,7 @@ func llamaQMatmulParallel(_ xout: UnsafeMutablePointer<Float>,
                           _ xq: UnsafePointer<Int8>, _ xs: UnsafePointer<Float>,
                           _ wq: UnsafePointer<Int8>, _ ws: UnsafePointer<Float>,
                           _ n: Int32, _ d: Int32, _ gs: Int32) {
-    if !poolStarted || poolWorkerCount <= 1 || d <= 1 {
+    if runsSerially(n, d) {
         llamaQMatmulRows(xout, xq, xs, wq, ws, Int(n), Int(gs), 0, Int(d))
         return
     }
