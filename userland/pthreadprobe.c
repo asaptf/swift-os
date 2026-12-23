@@ -4,6 +4,8 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
@@ -41,6 +43,49 @@ static void *worker(void *arg) {
     if (r != 0) { return (void *)(intptr_t)-32; }
     void *specific = pthread_getspecific(worker_key);
     return specific == arg ? (void *)(id + 100) : (void *)(intptr_t)-40;
+}
+
+static pthread_t seen_self[2];
+static pid_t seen_tid[2]; // kernel ids (getpid() in a thread); set after seen_self
+
+static void *early(void *arg) {
+    intptr_t id = (intptr_t)arg;
+    seen_self[id & 1] = pthread_self();
+    __atomic_store_n(&seen_tid[id & 1], getpid(), __ATOMIC_RELEASE);
+    return (void *)id;
+}
+
+// A thread that exits before it is joined frees its kernel id, and a later thread
+// gets that id. Both must keep their own handle and return value. Thread b is
+// created again until it really has a's kernel id, which also proves a is gone.
+static int check_exit_before_join(void) {
+    const struct timespec pause = { 0, 10 * 1000 * 1000 };
+    for (int round = 0; round < 6; round++) {
+        intptr_t want_a = 200 + round * 2, want_b = want_a + 1;
+        pthread_t a, b;
+        void *ra = 0, *rb = 0;
+        seen_tid[0] = 0;
+        if (pthread_create(&a, 0, early, (void *)want_a) != 0) { return 1; }
+        int reused = 0;
+        for (int tries = 0; tries < 500 && !reused; tries++) {
+            (void)nanosleep(&pause, 0);
+            if (pthread_create(&b, 0, early, (void *)want_b) != 0) { return 2; }
+            if (pthread_equal(a, b)) { return 3; }
+            if (pthread_join(b, &rb) != 0 || (intptr_t)rb != want_b) { return 4; }
+            if (!pthread_equal(seen_self[1], b)) { return 5; }
+            pid_t tid_a = __atomic_load_n(&seen_tid[0], __ATOMIC_ACQUIRE);
+            reused = tid_a != 0 && seen_tid[1] == tid_a;
+        }
+        if (!reused) { return 6; }
+        if (!pthread_equal(seen_self[0], a)) { return 7; }
+        if (round & 1) {
+            if (pthread_detach(a) != 0) { return 8; }
+        } else {
+            if (pthread_join(a, &ra) != 0 || (intptr_t)ra != want_a) { return 9; }
+        }
+        if (pthread_join(a, 0) != ESRCH) { return 10; }
+    }
+    return 0;
 }
 
 int main(void) {
@@ -120,6 +165,13 @@ int main(void) {
         printf("pthreadprobe: cleanup failed\n");
         return 1;
     }
+
+    int reuse = check_exit_before_join();
+    if (reuse != 0) {
+        printf("pthreadprobe: exit before join failed, step %d\n", reuse);
+        return 1;
+    }
+    printf("pthreadprobe: exit before join OK\n");
 
     printf("pthreadprobe: once=%d\n", once_count);
     printf("pthreadprobe: worker returns=%ld,%ld\n", (long)(intptr_t)r0, (long)(intptr_t)r1);

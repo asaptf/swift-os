@@ -2743,6 +2743,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_resource_stress_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/malloc_lock_tls_test.sh
+	$(RUNTEST) ./tests/pthread_test.sh
 	SMP_CPUS=1 SMP_DTB=$(QEMU_DTB) $(RUNTEST) ./tests/saturation_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_race_stress_test.sh
 	SMP_CPUS=1 SMP_DTB=$(QEMU_DTB) $(RUNTEST) ./tests/edge_stress_test.sh

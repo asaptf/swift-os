@@ -805,11 +805,12 @@ static void futex_unlock_word(unsigned int *word) {
  * __swos_tls_setup installs at tpidr_el0 (layout owned by newlib_syscalls.c):
  *   [0..7]  self/dtv pointer
  *   [8..11] malloc lock recursion depth (this slot)
- *   [12..15] reserved
+ *   [12..15] pthread_t of a created thread, 0 in the main thread
  * crt0 / pthread_trampoline set tpidr_el0 before any malloc can run. */
 static unsigned int malloc_heap_lock;
 
 #define SWOS_TCB_MALLOC_DEPTH_OFF 8
+#define SWOS_TCB_PTHREAD_OFF 12
 
 /* Fallback for a process with no TLS block: the kernel enters EL0 with
  * tpidr_el0 = 0 (user_entry.S) and __swos_init_tls silently skips setup when the
@@ -886,7 +887,8 @@ struct compat_pthread_mutex_record {
 
 struct compat_pthread_record {
     unsigned int used;
-    unsigned int tid;
+    pthread_t handle;   // what pthread_create returned; never reused
+    unsigned int tid;   // kernel id; the new thread waits until it is set
     unsigned int done;
     unsigned int detached;
     unsigned int joining;
@@ -1016,13 +1018,27 @@ static void compat_short_sleep(void) {
     (void)nanosleep(&ts, 0);
 }
 
-static struct compat_pthread_record *pthread_find_locked(pthread_t tid) {
-    for (int i = 0; i < COMPAT_PTHREAD_MAX_THREADS; i++) {
-        if (pthread_records[i].used && pthread_records[i].tid == (unsigned int)tid) {
-            return &pthread_records[i];
-        }
-    }
-    return 0;
+/* A pthread_t must stay unique until the thread is joined, but the kernel gives
+ * the id of an exited thread to the next one it creates. So a created thread gets
+ * its own handle: the top bit (no kernel id has it), a serial number, and the
+ * index of its record. The thread keeps it in its TCB, so pthread_self needs no
+ * lock and is safe in a signal handler. The main thread has no record; its
+ * pthread_t is its kernel id. */
+#define COMPAT_PTHREAD_HANDLE_BIT 0x80000000u
+static unsigned int pthread_handle_serial;
+
+static pthread_t pthread_new_handle_locked(int index) {
+    unsigned int serial = pthread_handle_serial++;
+    return (pthread_t)(COMPAT_PTHREAD_HANDLE_BIT |
+                       ((serial * COMPAT_PTHREAD_MAX_THREADS + (unsigned int)index) &
+                        ~COMPAT_PTHREAD_HANDLE_BIT));
+}
+
+static struct compat_pthread_record *pthread_find_locked(pthread_t thread) {
+    if (!((unsigned int)thread & COMPAT_PTHREAD_HANDLE_BIT)) { return 0; }
+    struct compat_pthread_record *rec =
+        &pthread_records[(unsigned int)thread % COMPAT_PTHREAD_MAX_THREADS];
+    return rec->used && rec->handle == thread ? rec : 0;
 }
 
 static int pthread_name_store(char dst[COMPAT_PTHREAD_NAME_MAX], const char *name) {
@@ -1228,6 +1244,7 @@ static void pthread_trampoline(unsigned long arg) {
     // depth slot) and heap locks become no-ops — intermittent _malloc_r SIGSEGV.
     if (!rec->tls_block) { pthread_exit(0); }
     __swos_tls_setup(rec->tls_block);
+    *(pthread_t *)((unsigned char *)rec->tls_block + SWOS_TCB_PTHREAD_OFF) = rec->handle;
     void *retval = rec->start(rec->arg);
     pthread_exit(retval);
 }
@@ -1880,11 +1897,13 @@ W int pthread_create(pthread_t *pthread, const pthread_attr_t *attr,
             rec = &pthread_records[i];
             memset(rec, 0, sizeof(*rec));
             rec->used = 1;
+            rec->handle = pthread_new_handle_locked(i);
             break;
         }
     }
     futex_unlock_word(&pthread_global_lock);
     if (!rec) { return EAGAIN; }
+    pthread_t handle = rec->handle;
 
     if (!stack) {
         stack = mmap(0, stack_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -1940,7 +1959,7 @@ W int pthread_create(pthread_t *pthread, const pthread_attr_t *attr,
     }
     atomic_store_u32(&rec->tid, (unsigned int)tid);
     (void)futex_raw(&rec->tid, COMPAT_FUTEX_WAKE, UINT_MAX);
-    *pthread = (pthread_t)tid;
+    *pthread = handle; // not rec->handle: a detached thread may be gone already
     return 0;
 }
 
@@ -1980,15 +1999,14 @@ W int pthread_detach(pthread_t pthread) {
     }
     rec->detached = 1;
     int done = rec->done != 0;
-    int unmap_stack = done && pthread != pthread_self();
     futex_unlock_word(&pthread_global_lock);
-    if (done) { pthread_release_record(rec, unmap_stack); }
+    if (done) { pthread_release_record(rec, 1); }
     return 0;
 }
 
 W void pthread_exit(void *value_ptr) {
     pthread_run_key_destructors();
-    pthread_t self = pthread_current_tid();
+    pthread_t self = pthread_self();
     futex_lock_word(&pthread_global_lock);
     struct compat_pthread_record *rec = pthread_find_locked(self);
     if (rec) {
@@ -2005,7 +2023,12 @@ W void pthread_exit(void *value_ptr) {
     for (;;) {}
 }
 
-W pthread_t pthread_self(void) { return pthread_current_tid(); }
+W pthread_t pthread_self(void) {
+    unsigned char *tp;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp));
+    pthread_t self = tp ? *(pthread_t *)(tp + SWOS_TCB_PTHREAD_OFF) : 0;
+    return self ? self : pthread_current_tid();
+}
 W int pthread_equal(pthread_t t1, pthread_t t2) { return t1 == t2; }
 W int pthread_setname_np(pthread_t thread, const char *name) {
     pthread_t self = pthread_current_tid();

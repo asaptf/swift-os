@@ -85,6 +85,7 @@ clean="$(sed 's/\r//' "$LOG")"
 ok=1
 for marker in \
   "pthreadprobe: trylock busy OK" \
+  "pthreadprobe: exit before join OK" \
   "pthreadprobe: once=1" \
   "pthreadprobe: worker returns=101,102" \
   "pthreadprobe: counter=2000" \

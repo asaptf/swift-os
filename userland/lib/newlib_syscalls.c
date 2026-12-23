@@ -210,11 +210,11 @@ unsigned long __swos_tls_blocksize(void) {
 // the current thread and point tpidr_el0 at it: [16B TCB][.tdata copy][zeroed
 // .tbss]. Used for both the main thread (static block) and created threads.
 //
-// TCB layout (must stay in sync with stubs.c SWOS_TCB_MALLOC_DEPTH_OFF):
+// TCB layout (must stay in sync with stubs.c SWOS_TCB_*_OFF):
 //   [0..7]   self/dtv pointer (variant I)
 //   [8..11]  malloc lock recursion depth — allocation-free per-thread slot so
 //            __malloc_lock never touches compiler TLS / libgcc emutls
-//   [12..15] reserved
+//   [12..15] pthread_t of a created thread, 0 in the main thread (stubs.c)
 void __swos_tls_setup(void *blk) {
     unsigned long filesz = (unsigned long)(__tdata_end - __tdata_start);
     unsigned long memsz  = (unsigned long)(__tbss_end - __tdata_start);
@@ -224,6 +224,7 @@ void __swos_tls_setup(void *blk) {
     for (; i < memsz; i++) { tp[16 + i] = 0; }
     *(void **)tp = (void *)tp;   // TCB self/dtv slot (variant I)
     *(unsigned int *)(tp + 8) = 0;  // malloc lock depth (stubs.c)
+    *(unsigned int *)(tp + 12) = 0; // pthread_t (stubs.c)
     __asm__ volatile("msr tpidr_el0, %0" :: "r"(tp) : "memory");
 }
 

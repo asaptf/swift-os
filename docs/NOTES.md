@@ -10050,3 +10050,24 @@ Two neighbouring gaps, both confirmed in `tests/net_test.swift` first:
 The `connect-*` scenarios of `make tcp-close-loss-test` run `/bin/tcpget` against the
 scripted peer for all three. A plain RST still ends an attempt in SYN_SENT without
 checking that it acknowledges our SYN.
+
+### pthread_join returned another thread's result (2026-12-23)
+
+`malloc_lock_tls_test` failed in about 28% of the probe's runs with `worker 1 ret 4`:
+the join of the second worker got the fourth worker's return value. A `pthread_t`
+was the kernel's thread id, which is a process slot number, and the kernel gives the
+slot of an exited thread to the next one. If a thread exited before it was joined and
+another one was created meanwhile, two records had the same id. The later thread
+wrote its result into the earlier record, and nobody marked its own record done, so
+a join on it would have waited forever.
+
+`pthread_create` now returns a handle of its own (top bit, serial number, record
+index). The thread keeps it in its TCB, so `pthread_self` returns the same value
+without a lock and stays safe in signal handlers. The main thread's `pthread_t` is
+still its process id. Mutex owners still use kernel ids: an
+owner is always a live thread.
+
+`pthreadprobe` lets a thread exit, creates others until one has its kernel id, and
+then joins or detaches the first; the old library fails there every time. `pthread_test.sh` is now part of
+`make test`. Every program linked with `userland/compat/stubs.c` has to be rebuilt to
+get the fix (busybox, nginx, sqlite, node and the other ports).
