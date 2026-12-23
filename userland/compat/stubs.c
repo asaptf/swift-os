@@ -147,6 +147,8 @@ static long sys4(long n, long a0, long a1, long a2, long a3) {
 #define SYS_SIGRETURN 76
 #define SYS_SOCKETPAIR 78
 #define SYS_GET_WINSIZE 117
+#define SYS_SIGPROCMASK 120
+#define SYS_SIGSUSPEND 121
 
 static int sysret(long r) {
     if (r < 0) { errno = (int)-r; return -1; }
@@ -2292,14 +2294,27 @@ W ssize_t pwritev(int fd, const struct iovec *iov, int iovcnt, off_t offset) {
     (void)ignored;
     return r;
 }
+// ppoll and pselect put `mask` in place for the time of the call. Unlike sigsuspend
+// this is not atomic: a signal that arrives just before the poll does not end it.
+static const sigset_t *mask_swap(const sigset_t *mask, sigset_t *saved) {
+    return mask && sigprocmask(SIG_SETMASK, mask, saved) == 0 ? saved : NULL;
+}
+static int mask_restore(const sigset_t *saved, int result) {
+    int saved_errno = errno;
+    if (saved) { (void)sigprocmask(SIG_SETMASK, saved, NULL); }
+    errno = saved_errno;
+    return result;
+}
+
 W int ppoll(void *fds, unsigned long n, const void *ts, const void *sig) {
-    (void)sig;
     int timeout = -1;
     if (ts) {
         const long *p = (const long *)ts;
         timeout = (int)(p[0] * 1000 + p[1] / 1000000);
     }
-    return poll(fds, n, timeout);
+    sigset_t saved;
+    const sigset_t *restore = mask_swap((const sigset_t *)sig, &saved);
+    return mask_restore(restore, poll(fds, n, timeout));
 }
 
 #define COMPAT_POLLIN  0x001
@@ -2409,9 +2424,10 @@ W int select(int nfds, fd_set *readfds, fd_set *writefds,
 W int pselect(int nfds, fd_set *readfds, fd_set *writefds,
               fd_set *exceptfds, const struct timespec *timeout,
               const sigset_t *sigmask) {
-    (void)sigmask;
     int timeout_ms = select_timeout_ms_from_timespec(timeout);
-    return select_common(nfds, readfds, writefds, exceptfds, timeout_ms);
+    sigset_t saved;
+    const sigset_t *restore = mask_swap(sigmask, &saved);
+    return mask_restore(restore, select_common(nfds, readfds, writefds, exceptfds, timeout_ms));
 }
 
 // ---- networking -----------------------------------------------------------
@@ -3219,7 +3235,8 @@ W char *ttyname(int fd) {
     return buf;
 }
 
-// signals: route to our minimal kernel disposition (syscall 9); masks are no-ops.
+// signals: dispositions and masks live in the kernel. sa_mask is only recorded: a
+// second signal waits until the running handler is done anyway.
 #define SWIFTOS_NSIG 64
 static void (*swiftos_signal_handlers[SWIFTOS_NSIG])(int);
 static void (*swiftos_siginfo_handlers[SWIFTOS_NSIG])(int, siginfo_t *, void *);
@@ -3273,12 +3290,16 @@ W void (*signal(int sig, void (*handler)(int)))(int) {
     return old.sa_handler;
 }
 W int raise(int sig) { return kill(getpid(), sig); }
+// The kernel takes newlib's values for `how` and its bit layout (bit = signal number).
+_Static_assert(SIG_SETMASK == 0 && SIG_BLOCK == 1 && SIG_UNBLOCK == 2, "sigprocmask ABI");
 W int sigprocmask(int how, const sigset_t *set, sigset_t *old) {
     if (set && how != SIG_BLOCK && how != SIG_UNBLOCK && how != SIG_SETMASK) {
         errno = EINVAL;
         return -1;
     }
-    if (old) { memset(old, 0, sizeof(*old)); }
+    long r = sys3(SYS_SIGPROCMASK, set ? how : SIG_BLOCK, set ? (long)*set : 0, 0);
+    if (r < 0) { errno = (int)-r; return -1; }
+    if (old) { *old = (sigset_t)r; }
     return 0;
 }
 W int pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
@@ -3289,7 +3310,7 @@ W int pthread_sigmask(int how, const sigset_t *set, sigset_t *old) {
     }
     return errno ? errno : EINVAL;
 }
-W int sigsuspend(const sigset_t *mask) { (void)mask; errno = EINTR; return -1; }
+W int sigsuspend(const sigset_t *mask) { return sysret(sys3(SYS_SIGSUSPEND, (long)*mask, 0, 0)); }
 
 // fnmatch / glob: minimal pattern matcher; glob is unsupported.
 #define FNM_NOMATCH 1
