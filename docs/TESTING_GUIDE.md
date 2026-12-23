@@ -425,6 +425,10 @@ Notes:
 
 - `/bin/httpd` and `/bin/llmd` both bind guest TCP 8080; run one service at a
   time.
+- Give every simultaneous client its own forwarded host port, with
+  `hostfwd_lanes` from `tests/lib/hostfwd_lanes.sh`. On macOS two clients that
+  connect to the same forwarded port at the same moment can lose one before QEMU
+  sees it (`curl` exits with 7, 55 or 56).
 - Some IPv6 end-to-end tests need QEMU IPv6 `hostfwd` (binding `[::1]`). The
   harness probes that capability; when it is absent (common on Darwin and on
   Linux hosts without usable IPv6), those tests fall back to the IPv6

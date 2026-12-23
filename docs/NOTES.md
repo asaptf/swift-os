@@ -9860,3 +9860,32 @@ volumes (bitmap sector, inode sector plus one data block, flush plus single
 bitmap and inode errors) and compares every return code. Then
 `tests/datafs_check.swift` checks on the host that every block a file points at is
 marked used and has one owner. A third boot checks the failed format.
+
+### Simultaneous connections lost in front of QEMU (2026-12-23)
+
+`tests/httpd_test.sh` failed at random on macOS: of two `curl` requests started
+together, one got no page and exited with 7, 55 or 56 (refused, send failure,
+reset). The guest is not involved. libslirp calls `listen(fd, 1)` on every forwarded
+host port (`tcpx_listen`, 4.9.8), and macOS resets a connection that arrives while
+another one is still waiting to be accepted. QEMU accepts once per main-loop pass, so
+two clients on one port race for that single place.
+
+Evidence, from pairs of simultaneous requests against one booted guest, with
+`-object filter-dump`. The only difference between the rows is the backlog, changed
+by interposing `listen()` in QEMU:
+
+| Backlog | Failed requests | SYNs that reached the guest | `httpd: 200` lines | RSTs on the guest's link |
+|---|---|---|---|---|
+| 1 (libslirp) | 6 of 240 | 234 | 234 | 0 |
+| 128 | 0 of 240 | 240 | 240 | 0 |
+
+Without QEMU, a host program that listens with a backlog of 1 loses a connection the
+same way; with 2 it does not. With the backlog raised, bursts of 8 simultaneous
+requests were all served on one CPU and on four (120 of 120 each).
+
+`tests/lib/hostfwd_lanes.sh` forwards several host ports to one guest port, one per
+simultaneous client. Nothing queues on the host and the guest still gets the SYNs
+together. `httpd_test.sh` sends 10 such pairs and requires every request to succeed;
+`net_zero_copy_throughput_test.sh`, which had the same flaw, uses 8 ports.
+`httpd_load_test.sh` still shares one port: it overloads the server on purpose and
+does not expect every request to win.
