@@ -52,7 +52,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true;
+trap 'stop_qemu; exec 3>&-;
       rm -f "$CORRUPT" "$STORE_A" "$STORE_B" "$STORE_FB" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Build a corrupt copy of the base image: flip a byte inside the SIGNED entry

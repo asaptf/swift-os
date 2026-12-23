@@ -10,7 +10,7 @@ DISK="$ROOT/build/base.img"
 LOG="$(mktemp)"
 INFIFO="$(mktemp -u)"
 mkfifo "$INFIFO"
-trap 'exec 3>&- 2>/dev/null || true; pkill -x qemu-system-aarch64 2>/dev/null || true; rm -f "$LOG" "$INFIFO"' EXIT
+trap 'exec 3>&-; pkill -x qemu-system-aarch64 2>/dev/null || true; rm -f "$LOG" "$INFIFO"' EXIT
 
 pkill -x qemu-system-aarch64 2>/dev/null || true
 sleep 0.5

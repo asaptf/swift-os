@@ -24,7 +24,7 @@ stop_all() {
   if [[ -f "$PIDFILE" ]]; then kill "$(cat "$PIDFILE")" 2>/dev/null || true; fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 python3 "$ROOT/tests/npm_registry_server.py" "$REG_PORT" >/dev/null 2>&1 &
 REGPID=$!; sleep 0.3

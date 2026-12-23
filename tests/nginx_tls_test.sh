@@ -39,7 +39,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-cleanup() { stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$BODY" "$PIDFILE" "$INFIFO"; }
+cleanup() { stop_qemu; exec 3>&-; rm -f "$LOG" "$BODY" "$PIDFILE" "$INFIFO"; }
 trap cleanup EXIT
 
 dtb_args=()

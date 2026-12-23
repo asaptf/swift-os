@@ -50,7 +50,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
   QP=""
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
 }
 cleanup() { stop_qemu; rm -rf "$WORK" "$PIDFILE"; }
 trap cleanup EXIT

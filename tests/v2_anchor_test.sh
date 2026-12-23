@@ -54,7 +54,7 @@ stop_qemu() {
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; sleep 0.2; kill -9 "$pid" 2>/dev/null || true; fi
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
-  QP=""; exec 3>&- 2>/dev/null || true
+  QP=""; exec 3>&-
 }
 cleanup() { stop_qemu; rm -rf "$WORK" "$PIDFILE"; }
 trap cleanup EXIT

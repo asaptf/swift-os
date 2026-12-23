@@ -57,7 +57,7 @@ stop_all() {
   [[ -n "$SPID" ]] && kill "$SPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null; rm -rf "$WORK"; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -rf "$WORK"; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Self-signed cert for the mock's TLS (the client does not verify it).
 if ! "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \

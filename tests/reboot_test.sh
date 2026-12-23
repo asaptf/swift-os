@@ -53,7 +53,7 @@ stop_qemu() {
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
   QP=""
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -rf "$WORK"' EXIT
 
 dtb_args=()
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")

@@ -43,7 +43,7 @@ dtb_args=()
 LOG=""; INFIFO=""; PIDFILE=""; QP=""; DATA_IMG=""; WORK=""
 
 cleanup_attempt() {
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   if [[ -n "$PIDFILE" && -f "$PIDFILE" ]]; then
     local pid; pid="$(cat "$PIDFILE" 2>/dev/null || true)"
     [[ -n "$pid" ]] && { kill "$pid" 2>/dev/null || true; sleep 0.2; kill -9 "$pid" 2>/dev/null || true; }

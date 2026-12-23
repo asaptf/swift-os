@@ -38,7 +38,7 @@ mkfifo "$IN"
 QP=""
 cleanup() {
     [[ -n "$QP" ]] && kill "$QP" 2>/dev/null
-    exec 3>&- 2>/dev/null || true
+    exec 3>&-
     rm -f "$LOG" "$IN" "$WORK_DISK"
 }
 trap cleanup EXIT

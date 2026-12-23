@@ -38,7 +38,7 @@ stop_all() {
   [[ -n "$PYPID" ]] && kill "$PYPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$HOST_CLIENT_LOG" "$HOST_SERVER_LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$HOST_CLIENT_LOG" "$HOST_SERVER_LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 dtb_args=()
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")

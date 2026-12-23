@@ -46,7 +46,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$FRESH" "$WORK" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$FRESH" "$WORK" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 "$ROOT/scripts/make-disk.sh" "$FRESH" >/dev/null \
   || { echo "FAIL: could not create a fresh disk image (run 'make disk')" >&2; exit 2; }

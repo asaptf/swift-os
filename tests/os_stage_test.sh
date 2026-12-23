@@ -51,7 +51,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$STORE" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$STORE" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Active slot A valid (base.img), slot B a same-size placeholder; anti-rollback
 # floor baked at 10 so a lower-version stage is refused.

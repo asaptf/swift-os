@@ -57,7 +57,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$META_IMG" "$DATA_IMG" "$WRONGKEY_IMG" "$ATTACKER_SEED" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$META_IMG" "$DATA_IMG" "$WRONGKEY_IMG" "$ATTACKER_SEED" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Build the two corrupted copies. Case A flips a byte inside the entry table
 # (signed); case B flips the first payload byte of etc/motd (hashed, unsigned

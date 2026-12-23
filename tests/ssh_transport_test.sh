@@ -55,7 +55,7 @@ stop_all() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$SSHD_LOG" "$PIDFILE" "$INFIFO"; rm -rf "$HOSTDIR"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$SSHD_LOG" "$PIDFILE" "$INFIFO"; rm -rf "$HOSTDIR"' EXIT
 
 await() {
   local marker="$1" max="${2:-30}" n=0

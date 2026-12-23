@@ -48,7 +48,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$PIDFILE" "$INFIFO" "$QMP"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO" "$QMP"' EXIT
 
 await() {  # await MARKER [MAXSEC]
   local marker="$1" max="${2:-40}" n=0

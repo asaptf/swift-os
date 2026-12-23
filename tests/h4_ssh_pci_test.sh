@@ -62,7 +62,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-cleanup() { stop_qemu; exec 3>&- 2>/dev/null || true
+cleanup() { stop_qemu; exec 3>&-
   rm -f "$LOG" "$SSHOUT" "$SSHERR" "$KEY_ALLOW" "$KNOWN_HOSTS" "$PIDFILE" "$INFIFO"; }
 trap cleanup EXIT
 

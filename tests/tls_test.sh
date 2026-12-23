@@ -60,7 +60,7 @@ stop_all() {
   [[ -n "$SPID" ]] && kill "$SPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null; rm -rf "$CERTDIR"; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -rf "$CERTDIR"; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Throwaway self-signed cert (ECDSA P-256). The client ignores it; openssl still
 # needs *a* cert/key pair to serve.

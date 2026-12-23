@@ -20,7 +20,7 @@ cleanup() {
     local p; p="$(cat "$PIDFILE" 2>/dev/null || true)"
     [[ -n "$p" ]] && kill -9 "$p" 2>/dev/null || true
   fi
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   rm -f "$PIDFILE" "$INFIFO"
 }
 trap cleanup EXIT

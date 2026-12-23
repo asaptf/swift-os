@@ -53,7 +53,7 @@ stop_qemu() {
 }
 cleanup() {
   stop_qemu
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   rm -f "$LOG" "$PIDFILE" "$INFIFO" "$SELFTEST_DTB"
 }
 trap cleanup EXIT

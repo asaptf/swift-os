@@ -39,7 +39,7 @@ stop_all() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$PIDFILE" "$INFIFO" "$REGLOG"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO" "$REGLOG"' EXIT
 
 if [[ "$USE_REGISTRY" == "1" ]]; then
   command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 not found" >&2; exit 2; }

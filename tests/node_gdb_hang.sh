@@ -13,7 +13,7 @@ EVAL_JS="${EVAL_JS:-require('fs').writeSync(1,'HANGMARK\\n')}"
 LOG=/tmp/ngh_serial.log; GOUT=/tmp/ngh_gdb.log; : >"$LOG"; : >"$GOUT"
 PIDFILE=$(mktemp -t ngh-pid.XXXXXX); INFIFO=$(mktemp -u -t ngh-in.XXXXXX); mkfifo "$INFIFO"
 QP=""
-cleanup(){ [ -f "$PIDFILE" ] && { p=$(cat "$PIDFILE" 2>/dev/null); [ -n "$p" ] && kill -9 "$p" 2>/dev/null; }; exec 3>&- 2>/dev/null; rm -f "$PIDFILE" "$INFIFO"; }
+cleanup(){ [ -f "$PIDFILE" ] && { p=$(cat "$PIDFILE" 2>/dev/null); [ -n "$p" ] && kill -9 "$p" 2>/dev/null; }; exec 3>&-; rm -f "$PIDFILE" "$INFIFO"; }
 trap cleanup EXIT
 await(){ local m="$1" mx="${2:-30}" n=0; while (( n<mx*10 )); do grep -qF "$m" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 send(){ local s="$1" i; for ((i=0;i<${#s};i++)); do printf '%s' "${s:i:1}" >&3; sleep 0.012; done; printf '\n' >&3; sleep 0.1; }

@@ -67,7 +67,7 @@ cleanup() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
   [[ -n "$SRVPID" ]] && kill "$SRVPID" 2>/dev/null || true
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   rm -rf "$WORK"
 }
 trap cleanup EXIT

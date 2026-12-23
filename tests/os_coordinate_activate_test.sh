@@ -42,7 +42,7 @@ STORE="$(mktemp -t swiftos-osca-store.XXXXXX)"
 LOG="$(mktemp -t swiftos-osca-log.XXXXXX)"
 INFIFO="$(mktemp -u -t swiftos-osca-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
-stop_qemu() { [[ -n "$QP" ]] && { kill "$QP" 2>/dev/null; wait "$QP" 2>/dev/null; }; QP=""; exec 3>&- 2>/dev/null || true; }
+stop_qemu() { [[ -n "$QP" ]] && { kill "$QP" 2>/dev/null; wait "$QP" 2>/dev/null; }; QP=""; exec 3>&-; }
 trap 'stop_qemu; rm -f "$WORK" "$STORE" "$LOG" "$INFIFO"' EXIT
 export MTOOLS_SKIP_CHECK=1
 

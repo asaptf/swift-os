@@ -46,7 +46,7 @@ stop_all() {
   [[ -n "$SPID" ]] && kill "$SPID" 2>/dev/null||true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null||true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null; rm -rf "$W" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -rf "$W" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Trusted root = the mock's own self-signed TLS cert: CA:TRUE + IP:10.0.2.2 SAN, P-256.
 "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \

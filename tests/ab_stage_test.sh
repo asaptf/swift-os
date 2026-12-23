@@ -54,7 +54,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$STORE" "$BADB" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$STORE" "$BADB" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 # Build slot B: a same-size copy of base.img with one SIGNED byte flipped (entry
 # 0's kind field, as in signed_image_test) so it fails verification until staged

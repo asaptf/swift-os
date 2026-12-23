@@ -53,7 +53,7 @@ stop_all() {
   [[ -n "$NCPID" ]] && kill "$NCPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$PCAP" "$PIDFILE" "$PYRESP" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$PCAP" "$PIDFILE" "$PYRESP" "$INFIFO"' EXIT
 
 cat > "$PYRESP" <<'PY'
 import socket

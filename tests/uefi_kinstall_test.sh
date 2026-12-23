@@ -68,7 +68,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true; QP=""
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$FRESH" "$WORK" "$SLOTA" "$SLOTB" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$FRESH" "$WORK" "$SLOTA" "$SLOTB" "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 export MTOOLS_SKIP_CHECK=1
 
 "$ROOT/scripts/make-disk.sh" "$FRESH" >/dev/null \

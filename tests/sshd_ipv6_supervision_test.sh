@@ -85,7 +85,7 @@ stop_qemu() {
 }
 cleanup() {
   stop_qemu
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   rm -rf "$WORK"
 }
 trap cleanup EXIT

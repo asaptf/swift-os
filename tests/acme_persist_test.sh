@@ -54,7 +54,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true; QP=""
 }
-trap 'stop_qemu; [[ -n "$SPID" ]] && kill "$SPID" 2>/dev/null; exec 3>&- 2>/dev/null; rm -rf "$WORK" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; [[ -n "$SPID" ]] && kill "$SPID" 2>/dev/null; exec 3>&-; rm -rf "$WORK" "$PIDFILE" "$INFIFO"' EXIT
 
 # Fresh stamped data disk (persists across both boots since it is the same file).
 dd if=/dev/zero of="$DATA_IMG" bs=1048576 count=16 2>/dev/null

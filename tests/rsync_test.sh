@@ -74,7 +74,7 @@ stop_all() {
   [[ -n "$HTTPPID" ]] && kill "$HTTPPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-cleanup() { stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$HTTPLOG" "$PIDFILE" "$INFIFO"; }
+cleanup() { stop_all; exec 3>&-; rm -f "$LOG" "$HTTPLOG" "$PIDFILE" "$INFIFO"; }
 trap cleanup EXIT
 
 drive_fail() {

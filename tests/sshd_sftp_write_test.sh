@@ -74,7 +74,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$SRC" "$DL_ROUND" "$DL_RENAMED" "$OUT1" "$ERR1" "$OUT2" "$ERR2" "$BATCH1" "$BATCH2" "$KEY_ALLOW" "$KNOWN_HOSTS" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$SRC" "$DL_ROUND" "$DL_RENAMED" "$OUT1" "$ERR1" "$OUT2" "$ERR2" "$BATCH1" "$BATCH2" "$KEY_ALLOW" "$KNOWN_HOSTS" "$PIDFILE" "$INFIFO"' EXIT
 
 qemu_args=("$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot
   -pidfile "$PIDFILE"

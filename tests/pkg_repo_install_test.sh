@@ -64,7 +64,7 @@ stop_all() {
 }
 cleanup() {
   stop_all
-  exec 3>&- 2>/dev/null || true
+  exec 3>&-
   rm -rf "$HTTPROOT"
   rm -f "$LOG" "$HTTPLOG" "$PIDFILE" "$INFIFO"
 }

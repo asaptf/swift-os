@@ -45,7 +45,7 @@ cleanup() {
     [[ -n "$pid" ]] && { kill "$pid" 2>/dev/null || true; sleep 0.2; kill -9 "$pid" 2>/dev/null || true; }
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
-  exec 3>&- 2>/dev/null || true; rm -rf "$WORK"
+  exec 3>&-; rm -rf "$WORK"
 }
 trap cleanup EXIT
 

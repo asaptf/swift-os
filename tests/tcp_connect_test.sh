@@ -43,7 +43,7 @@ stop_all() {
   [[ -n "$NCPID" ]] && kill "$NCPID" 2>/dev/null || true
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_all; exec 3>&- 2>/dev/null || true; rm -f "$LOG" "$PCAP" "$PIDFILE" "$INFIFO"' EXIT
+trap 'stop_all; exec 3>&-; rm -f "$LOG" "$PCAP" "$PIDFILE" "$INFIFO"' EXIT
 
 await() {
   local marker="$1" max="${2:-30}" n=0
