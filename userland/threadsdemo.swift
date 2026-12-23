@@ -8,6 +8,10 @@
 //   - thread_create (syscall 46): a sibling EL0 thread sharing TTBR0;
 //   - futex (syscall 47): WAIT/WAKE used both for the lock and for the join.
 //
+// `threadsdemo spin` never ends: the workers compute in user mode while the main
+// thread waits for them on the join futex. tests/console_ctrlc_test.sh stops it with
+// Ctrl-C while the workers run on other CPUs.
+//
 // The lock is the classic 3-state futex mutex (Drepper, "Futexes Are Tricky"):
 //   0 = unlocked, 1 = locked (no known waiters), 2 = locked (possible waiters).
 // Atomic CAS/swap come from the C bridge (LL/SC the Swift layer can't express).
@@ -77,13 +81,22 @@ func worker(_ arg: UInt) {
     swiftos_thread_exit()
 }
 
+@_cdecl("threadsdemo_spinner")
+func spinner(_ arg: UInt) {
+    withUnsafeMutablePointer(to: &counter) { p in
+        let cell = UnsafeMutableRawPointer(p).assumingMemoryBound(to: UInt32.self)
+        while true { _ = swiftos_atomic_add(cell, 1) }
+    }
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
-    _ = argc; _ = argv; _ = envp
+    _ = envp
+    let spin = argc >= 2 && argv?[1]?[0] == 0x73 // "spin"
 
-    let entry = UInt(bitPattern: unsafeBitCast(worker as (@convention(c) (UInt) -> Void),
+    let entry = UInt(bitPattern: unsafeBitCast((spin ? spinner : worker) as (@convention(c) (UInt) -> Void),
                                                to: UnsafeRawPointer.self))
 
     let top0 = stack0.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
@@ -95,6 +108,8 @@ func main(_ argc: Int32,
         swiftos_puts("threadsdemo: thread_create failed\n")
         return 1
     }
+
+    if spin { swiftos_puts("threadsdemo: spinning\n") }
 
     // Join: wait until both workers have signalled completion.
     withUnsafeMutablePointer(to: &doneCount) { p in
