@@ -31,6 +31,24 @@ uses READ/WRITE(16) and SYNCHRONIZE CACHE(10), with no hotplug. Wire layouts wer
 [virtio-scsi definitions](https://github.com/qemu/qemu/blob/master/include/standard-headers/linux/virtio_scsi.h)
 and [device implementation](https://github.com/qemu/qemu/blob/master/hw/scsi/virtio-scsi.c).
 
+### When the disk stops answering
+
+Each request has 10 seconds to complete. After that the driver resets the
+controller, waits until the device confirms the reset (from then on it no longer
+owns the DMA buffers), rebuilds the queues and sends the same request again, up
+to 5 times. A host storage stall of up to about a minute therefore delays
+requests but fails none. The caller never sees the timeout, so an interrupted
+`write` or `fsync` returns only once the device has completed it. Requests are
+polled with the VFS lock held: file access stops for the whole machine during a
+stall.
+
+If the disk still does not answer, or the controller does not come back from a
+reset, the kernel prints `panic: virtio-scsi: ...` and reboots after the usual
+90-second countdown. It does not return I/O errors, because the base image,
+`/data` and the update store are all on this disk: a server without it still
+accepts connections but cannot serve a page or start a program. An error the disk
+itself reports (bad sector, rejected command) is still returned as an I/O error.
+
 ## Build and retain signing material
 
 Use the normal pinned toolchain and build newlib/busybox first. Retain the image
@@ -137,6 +155,12 @@ new base content, confirms, rejects version replay, and reboots again.
 with `/data` retained. The normal probe creates 300 files to cross the old inode
 limit. `TEST_LEGACY=1` starts with an empty historical 256-inode volume and checks
 that the same OS update preserves its layout and files. Evidence is retained under `build/system-disk-test-*`.
+
+`make virtio-scsi-recovery-test` boots the same kind of disk with the HTTPS site
+running and throttles it from the QEMU monitor: writes for longer than the
+request timeout, then all I/O for good. The first stall must be survived without a reboot,
+including a write that was in progress; the second must panic, reboot and serve
+the site again.
 
 The single-CPU UEFI test uses the FDT path because the pre-existing ACPI PSCI
 self-test requires multiple CPUs:

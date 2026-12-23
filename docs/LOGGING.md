@@ -268,7 +268,9 @@ An unexpected EL1 exception prints `panic: unexpected EL1 exception`, then the
 `SYSTEM_RESET`. A counter kept in RAM across the reset stops the loop: on the
 third consecutive panic reboot it halts with
 `consecutive auto-reboots; halting to break the loop`. Without PSCI or a timebase
-it halts at once. Other fatal checks print one `panic: ...` line and spin.
+it halts at once. Spinlock misuse and a system disk that stops answering
+(`panic: virtio-scsi: ...`, see [SYSTEM_DISK.md](SYSTEM_DISK.md#when-the-disk-stops-answering))
+reboot the same way. Other fatal checks print one `panic: ...` line and spin.
 
 `kpanic` in `kernel/log/log.swift` would also dump the ring tail, but nothing
 calls it today, so no panic path prints `log: recent`. Panic logging must remain

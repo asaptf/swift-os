@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Site plus SSH, both supervised: the production profile without the services the
+# storage tests do not need (llmd wants a model the test fixtures leave out).
+nginx-supervised
+sshd-supervised

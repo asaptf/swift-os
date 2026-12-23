@@ -55,6 +55,7 @@ signatures appear, start with the earliest one in the serial log or test output.
 | `pkg: catalog updated` missing | Repository fetch, signature, URL, or network issue | `make package-repo-install-test` | Served repository root and `/bin/pkg` output |
 | `llmd: generation ... rejected` without later verified generation | Model bundle manifest or payload mismatch | `make model`, `make base-image`, `./tests/llm_serve_test.sh` | `/models/stories15M` listing and serial log |
 | `panic` | Kernel fatal path | Keep the first panic line and the register dump that follows; an EL1 fault reboots by itself after a 90-second countdown | 80 lines before and after the panic |
+| `virtio-scsi: request timed out` | The host's storage stalled; the driver resets the controller and retries for about a minute, then panics and reboots | Look for `virtio-scsi: disk answering again` or `panic: virtio-scsi` after it; see [SYSTEM_DISK.md](SYSTEM_DISK.md#when-the-disk-stops-answering) | Serial log and the provider's storage status |
 | One smoke test flakes once | Host timing, stale artifact, or one-shot service timing | Rerun the same test once, then run the narrow prerequisite | Both test outputs |
 
 ## Build Problems

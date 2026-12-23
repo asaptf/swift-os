@@ -4856,10 +4856,18 @@ gpt-test: $(BUILD)/gpt_test
 	$(BUILD)/gpt_test
 
 system-disk-fixture: build uefi updatestore $(BUILD)/systemdisk $(BUILD)/systemdiskprobe.elf $(BUILD)/datafs_legacy_fixture $(SYSPACK) $(SSHKEY)
-	tests/system_disk_fixture.sh
+	SYSTEM_TEST_SERVICES="$(SYSTEM_TEST_SERVICES)" tests/system_disk_fixture.sh
 
 system-disk-test: gpt-test system-disk-fixture
 	tests/system_disk_test.sh
+
+# The system disk stops answering for longer than the driver's request timeout:
+# the kernel must reset the controller and carry on, or panic and reboot if the
+# disk stays dead. Rebuilds the system-disk fixture with the site supervised.
+.PHONY: virtio-scsi-recovery-test
+virtio-scsi-recovery-test:
+	$(MAKE) system-disk-fixture SYSTEM_TEST_SERVICES=fixtures/swos/services-site
+	$(RUNTEST) ./tests/virtio_scsi_recovery_test.sh
 
 $(BUILD)/datafs_legacy_fixture: tests/datafs_legacy_fixture.swift
 	$(HOST_SWIFTC) -parse-as-library $< -o $@

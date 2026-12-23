@@ -9704,3 +9704,53 @@ high zone today, so ordinary processes gain the low zone's growth from under
 256 MiB to about 1 GiB; letting anonymous user memory use the high zone is a
 separate change. `make efi-memmap-test` covers
 the parser on the host.
+
+### virtio-scsi recovers from a request timeout (2026-12-23)
+
+Found while diagnosing the 2026-12-22 swiftos.tech outage (whose cause was the
+kernel heap leak, not this). `scsiCommand` waited 10 s for a completion and then
+reset the controller and left `scsiReady = false` until reboot. One host storage
+stall therefore cost the machine its only disk while it stayed up: nginx finished
+TLS and dropped every request, sshd could not be started again, and nothing
+rebooted the box.
+
+A request that gets no completion (or a malformed one) now resets the controller,
+waits for the device to confirm the reset, rebuilds all three queues and sends the
+same request again, up to 5 times. Rules the code depends on:
+
+- The rings, header and data buffer are not touched between the timeout and the
+  confirmed reset (status reads 0), since the device may still write to them. That
+  wait is bounded too; if the reset is never confirmed the buffers are never reused
+  and the kernel panics.
+- Repeating is safe because every command the driver issues is idempotent and only
+  one is outstanding. The retry happens before any later command is sent, so write
+  order is unchanged.
+- The caller never sees a timeout. A write or `SYNCHRONIZE CACHE` whose completion
+  was lost is reported done only after a repeat completed, so `fsync` on /data
+  stays honest. Writes completed before the reset are covered by the next flush:
+  a controller reset does not drop the disk's write cache.
+- The first command after a reset gets a UNIT ATTENTION and was not executed.
+  Only discovery used to repeat those; reads and writes returned an I/O error.
+
+**A disk that stays dead panics and reboots; it does not return I/O errors.** The
+base image, /data and the update store share this disk, so with I/O errors the
+kernel, network stack and running processes survive and nothing useful works: the
+outcome above. datafs also ignores some metadata write failures, so errors could
+leave it half-updated in memory while the machine stays up. A panic loses only what
+was never reported durable, is visible from outside, and restarts the device from
+firmware. Waiting about a minute first matters because a reboot cannot fix a stall
+on the host's side. The same applies during boot discovery, where the panic-loop
+guard halts after three attempts.
+
+Cost: requests are polled with the VFS lock held and IRQs masked on that CPU, so a
+stall freezes file access everywhere for up to that minute (it was 10 s). Moving
+to interrupt-driven completion is separate work. virtio-blk still waits for
+completions without any limit.
+
+`make virtio-scsi-recovery-test` boots the Hetzner storage layout with the HTTPS
+site supervised and throttles the disk to 1 byte/s from the QEMU monitor. (At
+100 bytes/s a one-sector request takes about 5 s and never reaches the timeout.)
+It stalls writes in the middle of a write+fsync probe and requires the probe to
+succeed and the site, program loading and /data to work without a reboot; then it
+stalls all I/O for good and requires the named panic, the reboot, a working site and
+the data from the first part. The previous driver fails the first part.
