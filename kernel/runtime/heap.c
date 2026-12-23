@@ -290,8 +290,7 @@ void free(void *ptr) {
 }
 
 void __stack_chk_fail(void) {
-    for (;;) {
-    }
+    swiftos_kernel_stack_smashed();
 }
 
 bool swift_stdlib_isStackAllocationSafe(uintptr_t byte_count, uintptr_t alignment) {

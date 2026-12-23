@@ -1176,7 +1176,7 @@ func exceptionHandler() {
     // A kernel-level fault is unrecoverable, but a headless server should not be
     // left wedged forever: count down (visible on the console) and auto-reboot so
     // it returns to service. panicReboot never returns. See kernel/power/power.swift.
-    panicReboot(seconds: 90)
+    panicReboot(seconds: panicRebootDelay)
 }
 
 @_cdecl("irq_handler")
@@ -1373,8 +1373,9 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     // healthy-boot marker (panicLoopMarkHealthyBoot in runInit) and any interactive
     // stage — so the panic-loop guard must bound the consecutive reboots and halt
     // rather than cycle forever. Never compiled into a production kernel.
-    uartPuts("panic-loop-test: injecting an early panic\n")
-    panicReboot(seconds: 0)
+    // More records than a panic prints, so the test can tell the newest from the oldest.
+    for i in 1...40 { klogRing(.info, "panic-loop-test", "filler", UInt64(i)) }
+    kpanic("panic-loop-test: injecting an early panic", rebootAfter: 0)
 #endif
 
 #if SPINLOCK_MISUSE_INJECT

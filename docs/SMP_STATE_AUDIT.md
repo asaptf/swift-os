@@ -311,6 +311,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/pkg/store.swift:pkgStreamVersion`
 - `kernel/pkg/store.swift:pkgStreamVersionLen`
 - `kernel/pkg/store.swift:pkgStreamWritten`
+- `kernel/power/power.swift:panicEntries`
+- `kernel/power/power.swift:panicOwner`
 - `kernel/runtime/heap.c:__stack_chk_guard`
 - `kernel/runtime/heap.c:heap_cursor`
 - `kernel/runtime/heap.c:heap_free_blocks`

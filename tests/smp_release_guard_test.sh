@@ -285,7 +285,7 @@ for needle in \
   'smpAtomicStore(word, 0)' \
   'irq_restore(daif)' \
   'func spinLockAssertHeld' \
-  'panicReboot(seconds: 90)'; do
+  'panicReboot(seconds: panicRebootDelay)'; do
   if ! grep -Fq -- "$needle" "$ROOT/kernel/smp/spinlock.swift"; then
     echo "FAIL: shared kernel SpinLock missing $needle." >&2
     exit 1

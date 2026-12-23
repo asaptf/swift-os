@@ -91,7 +91,7 @@ private func scsiGiveUp(_ reason: StaticString) -> Never {
     uartPuts(reason)
     uartPuts("\n")
     klog(.panic, "storage", reason)
-    panicReboot(seconds: 90)
+    panicReboot(seconds: panicRebootDelay)
 }
 
 /// Run one command to completion, recovering the controller if it stops answering.

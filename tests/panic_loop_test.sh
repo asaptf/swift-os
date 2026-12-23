@@ -78,10 +78,24 @@ sleep 2
 stop_qemu; QP=""
 clean="$(sed 's/\r//' "$LOG")"
 
-injections="$(grep -cF 'panic-loop-test: injecting an early panic' <<<"$clean")"
+injections="$(grep -c '^panic: panic-loop-test: injecting an early panic' <<<"$clean")"
 if [[ "$injections" -ne "$LIMIT" ]]; then
   echo "FAIL: expected exactly $LIMIT panic injections before the halt, saw $injections" >&2
   grep -F 'panic-loop-test' <<<"$clean" >&2 || true
+  exit 1
+fi
+
+# Every panic prints the end of the log ring: the newest records and the reason,
+# not the oldest. The injector logs 40 fillers first, more than a panic prints.
+for want in '[P] panic: panic-loop-test: injecting an early panic' \
+            '[I] panic-loop-test: filler detail=40'; do
+  if ! grep -qF "$want" <<<"$clean"; then
+    echo "FAIL: the panic did not print this log record: $want" >&2
+    exit 1
+  fi
+done
+if grep -q 'panic-loop-test: filler detail=1$' <<<"$clean"; then
+  echo "FAIL: the panic printed the oldest log records instead of the newest" >&2
   exit 1
 fi
 
@@ -92,5 +106,5 @@ if grep -qF "starting swos-init" <<<"$clean"; then
   exit 1
 fi
 
-echo "PASS: panic auto-reboot loop bounded to $LIMIT then halted (cookie survived the warm reset)"
+echo "PASS: panic auto-reboot loop bounded to $LIMIT then halted (cookie survived the warm reset), log tail printed"
 exit 0

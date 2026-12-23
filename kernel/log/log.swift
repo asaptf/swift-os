@@ -8,8 +8,8 @@
 // export, and shipping to a central collector for AI-assisted bug analysis.
 //
 // L0 was additive only (existing banners untouched).
-// L1 adds an in-memory ring (overwrite) + logDumpRecent + automatic tail
-// dump from kpanic paths.
+// L1 adds an in-memory ring (overwrite) + logDumpRecent; every panic prints its
+// tail (see panicReboot in kernel/power/power.swift).
 // L2 adds global min-level filtering (default .info so debug is quiet;
 // .panic always goes through). Ring only stores what passes the current filter.
 // L3 (this slice) adds basic structured detail (UInt64, 0=none) to LogEntry and
@@ -103,7 +103,9 @@ private struct LogSink {
 private var currentLogSink = LogSink()
 
 private func currentLogContext() -> (pid: Int32, principal: UInt32) {
-    (Int32(truncatingIfNeeded: processCurrentPid()), processCurrentPrincipal())
+    // The process accessors panic on a CPU they do not know, and a panic logs.
+    if currentCpuId() >= smpMaxCpuCount() { return (0, 1) }
+    return (Int32(truncatingIfNeeded: processCurrentPid()), processCurrentPrincipal())
 }
 
 private func staticStringsEqual(_ a: StaticString, _ b: StaticString) -> Bool {
@@ -475,24 +477,14 @@ func klogInfo(_ source: StaticString, _ message: StaticString) {
     klog(.info, source, message)
 }
 
-/// A panic-flavoured log that also provides a safe halting point.
-/// Callers are still expected to dump additional diagnostics (ESR, etc.)
-/// and then loop. The Never return helps the type checker in sites that
-/// truly never continue.
-///
-/// L1: this path now also dumps the recent ring tail (after emitting the
-/// panic line) so that the last events leading to the failure are visible
-/// even if the console was quiet or wrapped.
-func kpanic(_ message: StaticString) -> Never {
+/// The kernel cannot go on: say why, keep the reason in the log ring, and reboot
+/// through `panicReboot`, which also prints the latest log entries. Every fatal
+/// check ends here. A caller with more to say than one line (a register dump, a
+/// lock's name) prints it itself and calls `panicReboot`.
+func kpanic(_ message: StaticString, rebootAfter seconds: UInt64 = panicRebootDelay) -> Never {
+    disable_irq()
     uartPuts("panic: ")
     uartPuts(message)
     uartPuts("\n")
-
-    let ctx = currentLogContext()
-    let entry = LogEntry(tick: timerGetTicks(), level: .panic, source: "panic",
-                         message: message, detail: 0, pid: ctx.pid, principal: ctx.principal)
-    ringStore(entry)
-    logDumpRecent(24)
-
-    while true {}
+    panicReboot(seconds: seconds, reason: message)
 }

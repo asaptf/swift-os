@@ -145,10 +145,47 @@ func panicLoopMarkHealthyBoot() {
     panicCookieWrite(magic: 0, count: 0)   // invalidate the magic
 }
 
-/// Panic auto-reboot: print a per-second countdown to the console, then reset.
-/// Called from the EL1 fault handler so a wedged server recovers on its own.
+/// Seconds between a panic and the reset: long enough to read the reason off a
+/// console that keeps no history.
+let panicRebootDelay: UInt64 = 90
+
+/// How many log entries a panic prints.
+private let panicLogTail = 24
+
+/// The CPU handling a panic, plus one; 0 while the kernel is healthy.
+private var panicOwner: UInt64 = 0
+/// Times the owner has entered the panic path. Only the owner writes it.
+private var panicEntries = 0
+
+/// Claim the panic for this CPU. Returns true on its first entry, false when the
+/// panic path itself faulted and came back. Does not return on any other CPU: one
+/// countdown is enough, and a second would count as another reboot. Nor does it
+/// return if the panic path keeps faulting.
+private func panicClaim() -> Bool {
+    disable_irq() // a tick must not switch away from the countdown
+    let me = UInt64(currentCpuId()) &+ 1
+    var owner: UInt64 = 0
+    let claimed = withUnsafeMutablePointer(to: &panicOwner) {
+        smpAtomicCompareExchange($0, expected: &owner, desired: me)
+    }
+    if !claimed && owner != me { while true { wfi() } }
+    panicEntries += 1
+    if panicEntries > 2 { while true { wfi() } }
+    return claimed
+}
+
+/// Panic auto-reboot: print the latest log entries and a per-second countdown to
+/// the console, then reset, so a wedged server recovers on its own. Every panic
+/// ends here, whether through `kpanic` or after printing its own details.
 /// Never returns (it resets, or halts if PSCI is unavailable).
-func panicReboot(seconds: UInt64) -> Never {
+func panicReboot(seconds: UInt64, reason: StaticString? = nil) -> Never {
+    if panicClaim() {
+        // Other CPUs may still be logging. If a half-written entry faults here, the
+        // second entry skips the dump and reboots all the same.
+        if let reason { klogRing(.panic, "panic", reason) }
+        logDumpRecent(panicLogTail)
+    }
+
     // Loop guard: bump the consecutive-panic counter (persisted across the reset).
     // Once we have auto-rebooted from a panic this many times without a healthy
     // boot in between, stop cycling and halt for an operator instead of looping.
@@ -204,5 +241,12 @@ func kernelHeapPanic(_ badFree: UInt32, _ detail: UInt) -> Never {
         uartPutUInt(UInt64(detail))
     }
     uartPuts("\n")
-    panicReboot(seconds: 90)
+    panicReboot(seconds: panicRebootDelay)
+}
+
+/// A function's stack canary was overwritten. Called by compiler-generated code
+/// through __stack_chk_fail in kernel/runtime/heap.c.
+@_cdecl("swiftos_kernel_stack_smashed")
+func kernelStackSmashed() -> Never {
+    kpanic("kernel stack smashed")
 }

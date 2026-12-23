@@ -169,7 +169,7 @@ private func spinLockFail(_ lock: UnsafeMutablePointer<SpinLock>, _ what: Static
     spinLockPutHolder(holder)
     uartPuts(")\n")
     klog(.panic, "spinlock", "spinlock misuse", holder)
-    panicReboot(seconds: 90)
+    panicReboot(seconds: panicRebootDelay)
 }
 
 @inline(never)
