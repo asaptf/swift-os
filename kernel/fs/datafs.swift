@@ -37,6 +37,11 @@
 // Two orderings keep a failed call from corrupting other files: a block is marked
 // used on disk before anything points at it, and is marked free only after the
 // last pointer to it is gone. The worst outcome is a block that stays marked used.
+//
+// Deleted open files: a file deleted while a descriptor is open loses its name but
+// keeps its inode and blocks until the last close. On disk its parent becomes
+// DFS_NO_PARENT, so if the machine stops before that close, the next mount finds and
+// frees it. No directory has that number, so older kernels ignore such an inode.
 
 private let DFS_BS = 4096
 private let DFS_INODE_SIZE = 128
@@ -73,6 +78,8 @@ private let DI_MODE = 8      // u32 permission bits
 private let DI_INDEX = 12    // u32 index-block number (0 = none)
 private let DI_MTIME = 16    // u64 Unix seconds
 private let DI_NAME = 24     // inline name bytes
+
+private let DFS_NO_PARENT: UInt16 = 0xFFFF // a deleted file that is still open
 
 private let DFS_T_FREE: UInt8 = 0
 private let DFS_T_FILE: UInt8 = 1
@@ -611,6 +618,41 @@ func datafsRemove(_ vol: Int, _ ino: Int) -> (gone: Bool, ok: Bool) {
     if ok { ok = dfsFreePointers(vol, from: 0) }
     if !dfsFreeBlock(vol, index) { ok = false }
     return (true, ok)
+}
+
+// Take away an open file's name; the caller frees the inode with datafsRemove on the
+// last close. One sector is written, so the file has its name or it does not. False
+// on a disk error: the file then keeps its name.
+func datafsDetach(_ vol: Int, _ ino: Int) -> Bool {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || ino <= 0 || !dfsLoadInode(vol, ino) { return false }
+    dfsSetU16(dfsVolumes[vol].inoPtr, DI_PARENT, DFS_NO_PARENT)
+    dfsSetU8(dfsVolumes[vol].inoPtr, DI_NAMELEN, 0)
+    return dfsStoreInode(vol, ino)
+}
+
+// Free the files that were deleted but still open when the machine last stopped.
+// Called once after a mount, before any file is opened. Returns how many were freed;
+// after a disk error the rest stay for the next mount, invisible until then.
+func datafsFreeDetached(_ vol: Int) -> Int {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted { return 0 }
+    // Read the inode table a block at a time, to keep the mount of a clean volume fast.
+    let table = dfsVolumes[vol].idxPtr
+    let perBlock = DFS_BS / DFS_INODE_SIZE
+    var freed = 0
+    var ino = 0
+    var loaded = false
+    while ino < dfsVolumes[vol].inodeCount {
+        if ino % perBlock == 0 || !loaded {
+            loaded = dfsReadAt(vol, dfsInodeOff(vol, ino - ino % perBlock), table, DFS_BS)
+        }
+        let at = ino % perBlock * DFS_INODE_SIZE
+        if loaded && dfsU8(table, at + DI_TYPE) == DFS_T_FILE && dfsU16(table, at + DI_PARENT) == DFS_NO_PARENT {
+            if datafsRemove(vol, ino).gone { freed += 1 }
+            loaded = false // datafsRemove used the same buffer
+        }
+        ino += 1
+    }
+    return freed
 }
 
 // Free every data block listed in the loaded index block (idxPtr) from entry

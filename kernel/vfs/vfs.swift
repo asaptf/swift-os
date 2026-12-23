@@ -58,6 +58,7 @@ private struct VNode {
     var dataFs = false      // contents persist on a writable datafs volume (D1)
     var dfsInode = -1       // datafs inode number when dataFs
     var dfsVolume = 0       // datafs volume slot when dataFs (V0: always 0 = /data)
+    var removed = false     // unlinked, but a descriptor or a cwd may still name it
     var special = 0         // device node: 0 none, 1 = /dev/null, 2 = /dev/zero
     var owner: UInt32 = 1   // owning principal (M13c); 1 = root/boot principal
     var mode: UInt32 = 0    // permission bits (M13c); 0 = unset → use heuristic
@@ -1466,7 +1467,8 @@ private func resolveParent(_ path: UnsafePointer<UInt8>,
     }
     leafStart = lastStart
     leafLen = lastLen
-    return lastLen > 0 ? cur : -1
+    // Nothing can be created in a removed directory (still reachable as a cwd).
+    return lastLen > 0 && !nodes[cur].removed ? cur : -1
 }
 
 private func isDescendant(_ node: Int, of ancestor: Int) -> Bool {
@@ -1535,10 +1537,13 @@ private func retainDescription(_ d: Int) {
     }
 }
 
-private func releaseDescription(_ d: Int) {
-    if d < 0 || d >= maxOpenDescriptions || !openDescriptions[d].inUse { return }
+// Drop one reference; the last one closes the object. False only if closing a
+// deleted datafs file could not free it on disk.
+@discardableResult
+private func releaseDescription(_ d: Int) -> Bool {
+    if d < 0 || d >= maxOpenDescriptions || !openDescriptions[d].inUse { return true }
     openDescriptions[d].refCount -= 1
-    if openDescriptions[d].refCount > 0 { return }
+    if openDescriptions[d].refCount > 0 { return true }
 
     let desc = openDescriptions[d]
     if desc.kind == .socket { socketClose(desc.node) }
@@ -1588,6 +1593,7 @@ private func releaseDescription(_ d: Int) {
     if desc.kind == .ptyMaster { ptyReleaseEnd(desc.pty, master: true) }
     if desc.kind == .ptySlave { ptyReleaseEnd(desc.pty, master: false) }
     openDescriptions[d] = OpenDescription()
+    return desc.kind == .file ? freeIfLastClose(desc.node) : true
 }
 
 private func borrowDescriptionForFD(_ proc: Int, _ fd: Int,
@@ -2106,14 +2112,15 @@ func handleDuplicate(_ proc: Int, _ fd: Int, mask: Rights) -> Int {
 }
 
 /// Close the handle at `(proc, fd)`, dropping its reference to the underlying
-/// object. vfsClose is the current-process view of this.
+/// object. vfsClose is the current-process view of this. EIO means that freeing a
+/// deleted file failed; the descriptor is closed all the same.
 func handleClose(_ proc: Int, _ fd: Int) -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
     guard fd >= 0 && fd < maxFDs && fdEntry(proc, fd).inUse else { return Errno.badFD.code }
-    releaseDescription(fdEntry(proc, fd).object)
+    let freed = releaseDescription(fdEntry(proc, fd).object)
     setFDEntry(proc, fd, HandleEntry())
-    return 0
+    return freed ? 0 : Errno.io.code
 }
 
 // ---- tmpfs node helpers ---------------------------------------------------
@@ -2195,19 +2202,50 @@ private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
 }
 
 // Remove a file or empty directory from disk and from the tree. The tree follows
-// the disk: the name disappears once the inode is free there, even if freeing its
-// blocks then failed. Returns 0, EIO if any disk write failed, or EBUSY for the
-// root of a mounted volume.
+// the disk: the name disappears once it is gone there, even if freeing the blocks
+// then failed. An open datafs file only loses its name here; freeIfLastClose does
+// the rest. Returns 0, EIO if any disk write failed, EBUSY for the root of a mounted
+// volume, or ENOENT for a directory already removed (a cwd can still name it).
 private func removeNode(_ parent: Int, _ node: Int) -> Int {
+    if nodes[node].removed { return Errno.noEntry.code }
     var ok = true
     if nodes[node].dataFs {
-        if nodes[node].dfsInode == datafsRootInode() { return Errno.busy.code } // a mountpoint
-        let removal = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode)
-        if !removal.gone { return Errno.io.code }
-        ok = removal.ok
+        let vol = nodes[node].dfsVolume, ino = nodes[node].dfsInode
+        if ino == datafsRootInode() { return Errno.busy.code } // a mountpoint
+        if !nodes[node].isDir && nodeIsOpen(node) {
+            if !datafsDetach(vol, ino) { return Errno.io.code }
+        } else {
+            let removal = datafsRemove(vol, ino)
+            if !removal.gone { return Errno.io.code }
+            ok = removal.ok
+            nodes[node].dfsInode = -1 // another file may get this inode now
+        }
     }
     _ = unlinkChild(parent, node)
+    nodes[node].removed = true
     return ok ? 0 : Errno.io.code
+}
+
+// Whether any open description refers to `node`. That covers every way to hold a
+// file: dup, fork, spawn and a handle inside an IPC message all keep a reference to
+// the description. Computed on demand, like mountSubtreeBusy, so it cannot drift.
+private func nodeIsOpen(_ node: Int) -> Bool {
+    for d in 0..<maxOpenDescriptions where openDescriptions[d].inUse {
+        if openDescriptions[d].kind == .file && openDescriptions[d].node == node { return true }
+    }
+    return false
+}
+
+// A description of `node` was closed: if the file has no name and this was its last
+// one, free its inode and blocks. False if a disk write failed: the inode is then
+// freed at the next mount, or some blocks stay marked used (see datafsRemove).
+private func freeIfLastClose(_ node: Int) -> Bool {
+    if node < 0 || node >= nodeCount || !nodes[node].removed || nodes[node].dfsInode < 0 ||
+       nodeIsOpen(node) { return true }
+    let ok = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode).ok
+    nodes[node].dfsInode = -1
+    if !ok { klog(.warn, "datafs", "freeing a deleted file failed", UInt64(node)) }
+    return ok
 }
 
 // Truncate a datafs file and keep the mirrored length equal to the one on disk,
@@ -2223,6 +2261,12 @@ private func truncateDataFsNode(_ node: Int, _ length: Int) -> Int {
         nodes[node].dataLen = datafsInodeSize(vol, ino)
     }
     return rc
+}
+
+// Mount step: free the files that were deleted but open at the last power loss.
+private func freeDetachedFiles(_ vol: Int) {
+    let n = datafsFreeDetached(vol)
+    if n > 0 { klog(.info, "datafs", "freed deleted files left open at shutdown", UInt64(n)) }
 }
 
 // Build mirror VNodes for every datafs inode whose parent is `parentInode`,
@@ -2322,6 +2366,7 @@ private func vfsMountDataFs(_ root: Int) {
     nodes[data].dfsInode = datafsRootInode()
     nodes[data].dfsVolume = 0
     nodes[data].mode = 0o755
+    freeDetachedFiles(0)
     datafsMirror(0, data, datafsRootInode())
     uartPuts("D1 OK: datafs mounted at /data\n")
 
@@ -2482,6 +2527,7 @@ private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
     nodes[mp].dfsInode = datafsRootInode()
     nodes[mp].dfsVolume = vol
     nodes[mp].mode = 0o755
+    if !readOnly { freeDetachedFiles(vol) }
     datafsMirror(vol, mp, datafsRootInode())
     // Report the volume's stable identity (UUID halves + label length).
     uartPuts("V2 vol: uuid=")
@@ -5054,7 +5100,7 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
     let src = resolve(oldPath)
-    if src <= 0 { return Errno.noEntry.code }
+    if src <= 0 || nodes[src].removed { return Errno.noEntry.code }
     if !confinedAllows(src) { return Errno.access.code }
 
     var nls = 0, nll = 0
@@ -5108,7 +5154,7 @@ func vfsChmod(path pathVA: UInt, mode: UInt) -> Int {
     if !confinedAllows(node) { return Errno.access.code }
     if nodes[node].readOnly { return Errno.readOnly.code }
     let bits = UInt32(mode & 0o7777)
-    if nodes[node].dataFs && !datafsSetMode(nodes[node].dfsVolume, nodes[node].dfsInode, bits) {
+    if nodes[node].dataFs && !nodes[node].removed && !datafsSetMode(nodes[node].dfsVolume, nodes[node].dfsInode, bits) {
         return Errno.io.code
     }
     nodes[node].mode = bits
