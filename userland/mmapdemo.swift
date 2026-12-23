@@ -359,7 +359,6 @@ private func sharedFileFaults() -> Bool {
 
     faultStop = true
     startFaultRound()
-    swiftos_nanosleep(0, 100_000_000) // the threads must be gone before the process exits
     if ok { say("mmapdemo: FAULTS-OK threads share fresh file pages\n") }
     return ok
 }

@@ -9,6 +9,7 @@
 #
 # Then /bin/threadsdemo crash: a fault in one thread must end the whole process with
 # SIGSEGV, although a second thread computes and the main thread waits on a futex.
+# And /bin/threadsdemo leave: when main returns, the threads that still compute end too.
 # SMP_CPUS selects the CPU count (default 1).
 
 set -u
@@ -107,7 +108,11 @@ for round in 1 2 3; do
   send_line "/bin/threadsdemo crash; echo CRASH-$round-RC=\$?"
   await "CRASH-$round-RC=139" 30 || drive_fail "a fault in one thread did not end the process with SIGSEGV"
 done
-# Nothing of the crashed processes may be left behind.
+for round in 1 2 3; do
+  send_line "/bin/threadsdemo leave; echo LEAVE-$round-RC=\$?"
+  await "LEAVE-$round-RC=7" 30 || drive_fail "the process did not end when main returned"
+done
+# Nothing of those processes may be left behind.
 send_line 'ps; echo PS-DONE-""2'
 await "PS-DONE-2" 30 || drive_fail "ps did not finish"
 send_line 'exit'
@@ -121,11 +126,11 @@ ok=1
 grep -qF "threadsdemo: counter=" "$LOG" || { echo "FAIL: no threadsdemo output" >&2; ok=0; }
 grep -qF "threadsdemo: counter=4000" "$LOG" || { echo "FAIL: counter != 4000 (race or join bug)" >&2; ok=0; }
 
-sed 's/\r//' "$LOG" | sed -n '/CRASH-3-RC=139/,/PS-DONE-2/p' | grep -v 'CRASH-\|echo ' | grep -q threadsdemo \
-  && { echo "FAIL: threads of a crashed process are still there" >&2; ok=0; }
+sed 's/\r//' "$LOG" | sed -n '/LEAVE-3-RC=7/,/PS-DONE-2/p' | grep -v 'LEAVE-\|echo ' | grep -q threadsdemo \
+  && { echo "FAIL: threads of a finished process are still there" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000; a crashing thread ends the process (-smp $SMP_CPU_COUNT)"
+  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000; a crash or main returning ends all threads (-smp $SMP_CPU_COUNT)"
   exit 0
 fi
 echo "--- serial (threadsdemo region) ---" >&2

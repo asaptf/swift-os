@@ -1205,7 +1205,7 @@ diagnostic fixtures than stable application interfaces.
 
 | Command | Synopsis | Purpose | Acceptance coverage |
 | --- | --- | --- | --- |
-| `threadsdemo` | `threadsdemo [spin\|crash]` | Create EL0 threads and prove futex-backed synchronization. With `spin` the threads compute until interrupted. With `crash` one of them faults, which ends the process. | `tests/threads_test.sh`, `tests/console_ctrlc_test.sh` |
+| `threadsdemo` | `threadsdemo [spin\|crash\|leave]` | Create EL0 threads and prove futex-backed synchronization. With `spin` the threads compute until interrupted. With `crash` one of them faults, which ends the process. With `leave` main returns while they compute, which ends them. | `tests/threads_test.sh`, `tests/console_ctrlc_test.sh` |
 | `pthreadprobe` | `pthreadprobe` | Exercise the C/newlib pthread facade over thread_create and futex. | `tests/pthread_test.sh` |
 | `malloclockprobe` | `malloclockprobe` | First-malloc + concurrent heap stress through the newlib compat malloc lock (TCB-slot depth, no emutls). | `tests/malloc_lock_tls_test.sh` |
 | `threadsyncprobe` | `threadsyncprobe` | Exercise C/newlib POSIX semaphores and pthread read/write locks. | `tests/threadsync_test.sh` |

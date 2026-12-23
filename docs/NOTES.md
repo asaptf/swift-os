@@ -28,7 +28,9 @@ fifth turned the fault into a hang.
   worker that slept through the 0 waited forever. Jobs are now numbered.
 - **A fault in one thread killed only that thread.** The others kept waiting for it.
   It now ends the whole process: the thread leaves its signal to the leader, which
-  stops the other threads and dies of that signal, so the parent sees 139.
+  stops the other threads and dies of that signal, so the parent sees 139. A normal
+  exit of the main thread now stops them too. They used to stay behind, running or
+  parked on an address space that had been freed.
 
 Lock order: `file-fault`, then `virtio-blk`, then the PMM lock.
 
@@ -39,8 +41,10 @@ resident count and the free pages. `make llm-smp-test` is the full workload.
 
 **Still open.**
 
-- A normal exit of the main thread does not stop the other threads. `/bin/llm` leaves
-  its parked workers behind this way.
+- `kill` from another process removes only the main thread's slot. The other threads
+  keep running on an address space that its parent frees.
+- The update and ESP disk paths run on a live system too, but do not take the
+  `virtio-blk` lock. An update that runs next to other disk reads can disturb them.
 - Concurrent shootdowns can still fail for mmap, munmap, mprotect and COW, and
   munmap and mprotect do not count the CPUs that only a sibling thread ran on.
 - `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely

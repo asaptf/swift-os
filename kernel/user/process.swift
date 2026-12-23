@@ -4873,8 +4873,11 @@ func processOnTick(fromEL0: Bool) {
 }
 
 /// SYS_exit: zombify the current process, wake a waiting parent, leave the CPU.
+/// When the main thread exits, the other threads end with it. When another thread
+/// does, only that thread ends.
 func processExit(_ code: Int) {
     let me = currentProcessSlot()
+    if !pIsThread[me] { processStopSiblingThreads(me) }
     vfsProcessCloseAll(slot: me)
     // rt-a: a thread has no waitpid joiner (siblings join via futex), so it must
     // not linger as an unreapable zombie — free its slot directly. The shared
@@ -4942,9 +4945,10 @@ func processTerminateBySignal(_ sig: Int) {
     if pIsThread[me] {
         let leader = pThreadLeader[me]
         let daif = processSlotStorageLock()
-        // A leader that has exited does not take its threads along. Its slot may belong
-        // to another process by now, which must not die for this thread.
-        if pState[leader] != pUnused && pState[leader] != pZombie && pTtbr0[leader] == pTtbr0[me] {
+        // A leader outlives its threads, unless processKill removed it. Its slot may
+        // then belong to another process, which must not die for this thread.
+        if processSlotValid(leader) && pState[leader] != pUnused && pState[leader] != pZombie
+            && pTtbr0[leader] == pTtbr0[me] {
             if pThreadFatalSignal[leader] == 0 { pThreadFatalSignal[leader] = sig }
             // Wakes a blocked leader on the next tick, see processOnTick.
             processSignalMarkPending(leader, SIGKILL)

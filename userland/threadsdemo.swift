@@ -16,6 +16,8 @@
 // computes and the main thread waits on the join futex. The whole process must die of
 // SIGSEGV.
 //
+// `threadsdemo leave` returns from main while both workers compute. They must end too.
+//
 // The lock is the classic 3-state futex mutex (Drepper, "Futexes Are Tricky"):
 //   0 = unlocked, 1 = locked (no known waiters), 2 = locked (possible waiters).
 // Atomic CAS/swap come from the C bridge (LL/SC the Swift layer can't express).
@@ -110,8 +112,9 @@ func main(_ argc: Int32,
     let mode = argc >= 2 ? argv?[1]?[0] ?? 0 : 0
     let spin = mode == 0x73  // "spin"
     let crash = mode == 0x63 // "crash"
+    let leave = mode == 0x6C // "leave"
 
-    let entry = UInt(bitPattern: unsafeBitCast((spin ? spinner : crash ? crasher : worker) as (@convention(c) (UInt) -> Void),
+    let entry = UInt(bitPattern: unsafeBitCast((spin || leave ? spinner : crash ? crasher : worker) as (@convention(c) (UInt) -> Void),
                                                to: UnsafeRawPointer.self))
 
     let top0 = stack0.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
@@ -125,6 +128,7 @@ func main(_ argc: Int32,
     }
 
     if spin { swiftos_puts("threadsdemo: spinning\n") }
+    if leave { return 7 }
 
     // Join: wait until both workers have signalled completion.
     withUnsafeMutablePointer(to: &doneCount) { p in
