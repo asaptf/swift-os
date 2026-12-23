@@ -258,7 +258,7 @@ W int execvpe(const char *file, char *const argv[], char *const envp[]) {
     return -1;
 }
 W pid_t waitpid(pid_t pid, int *status, int options) {
-    return (pid_t)sys3(SYS_WAITPID, pid, (long)status, options);
+    return (pid_t)sysret(sys3(SYS_WAITPID, pid, (long)status, options));
 }
 W pid_t wait(int *status) { return waitpid(-1, status, 0); }
 W int kill(pid_t pid, int sig) { return sysret(sys3(SYS_KILL, pid, sig, 0)); }
