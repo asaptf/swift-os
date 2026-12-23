@@ -460,6 +460,7 @@ struct TCPConnection {
             if isSYN && isACK && ack == sndNxt {
                 irs = seq; rcvNxt = seq &+ 1
                 sndUna = ack; rtoActive = false
+                sndWnd = window
                 state = .established
                 emit(flags: tcpFlagACK, seq: sndNxt)
                 ev.established = true

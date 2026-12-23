@@ -748,6 +748,20 @@ struct NetTest {
                       && x.outSegment(0).seq == una &+ 1 && x.outSegment(0).ack == 14004,
                   "a repeated SYN-ACK is acknowledged in FIN_WAIT_1 too")
         }
+        do {
+            // The window in the SYN-ACK limits the very first data.
+            var x = TCPConnection()
+            x.activeOpen(localPort: 50009, remoteIP: gwIP, remotePort: 80, now: 0)
+            let una = x.outSegment(0).seq &+ 1
+            x.clearOut()
+            _ = feed(&x, tcpFlagSYN | tcpFlagACK, 15000, una, window: 100)
+            x.clearOut()
+            sendBytes(&x, 3000, now: 10)
+            check(x.outCount == 1 && x.outSegment(0).payloadLen == 100, "first data stays inside the SYN-ACK's window")
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 15001, una &+ 100, window: 4096, now: 20)
+            check(x.outCount == 3 && x.outSegment(0).seq == una &+ 100, "the rest follows once the window opens")
+        }
 
         // --- 19f. ephemeral-port allocator: rotates + skips in-use --------
         do {
