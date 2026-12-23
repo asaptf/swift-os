@@ -18,6 +18,9 @@
 //
 // `threadsdemo leave` returns from main while both workers compute. They must end too.
 //
+// `threadsdemo fork` has two processes wait on the same futex address. A wake-up must
+// reach only the process that sent it.
+//
 // The lock is the classic 3-state futex mutex (Drepper, "Futexes Are Tricky"):
 //   0 = unlocked, 1 = locked (no known waiters), 2 = locked (possible waiters).
 // Atomic CAS/swap come from the C bridge (LL/SC the Swift layer can't express).
@@ -29,6 +32,8 @@ private let iterations: UInt = 2000
 private var lockWord: UInt32 = 0   // futex mutex state (0/1/2)
 private var counter: UInt = 0      // the shared counter we prove is race-free
 private var doneCount: UInt32 = 0  // join futex: workers bump it to 2
+private var turn: UInt32 = 0       // futex of `fork`: odd = main's turn, even = partner's
+private let turnRounds: UInt32 = 200
 
 // Fixed per-thread stacks (BSS, shared address space). 16-aligned; the kernel
 // gets the TOP (stacks grow down). 32 KiB each is ample for this leaf work.
@@ -104,6 +109,79 @@ func crasher(_ arg: UInt) {
     swiftos_thread_exit()
 }
 
+// ---- fork: one futex address, two processes ----------------------------------
+
+private func awaitTurn(_ value: UInt32) {
+    withUnsafeMutablePointer(to: &turn) { p in
+        while true {
+            let cur = swiftos_atomic_load(p)
+            if cur == value { return }
+            _ = swiftos_futex(p, SWIFTOS_FUTEX_WAIT, cur)
+        }
+    }
+}
+
+private func giveTurn(_ value: UInt32) {
+    withUnsafeMutablePointer(to: &turn) { p in
+        swiftos_atomic_store(p, value)
+        _ = swiftos_futex(p, SWIFTOS_FUTEX_WAKE, 1)
+    }
+}
+
+/// The other side of `playTurns`. Starts after `arg` milliseconds.
+@_cdecl("threadsdemo_partner")
+func partner(_ arg: UInt) {
+    swiftos_nanosleep(0, arg * 1_000_000)
+    for round in 0..<turnRounds {
+        giveTurn(2 * round + 1)
+        awaitTurn(2 * round + 2)
+    }
+    swiftos_thread_exit()
+}
+
+/// Pass the turn back and forth with a second thread. Each wake-up is for one waiter,
+/// so a single one that goes to another process stops both threads for good.
+private func playTurns(partnerDelayMs: UInt) -> Bool {
+    let entry = UInt(bitPattern: unsafeBitCast(partner as (@convention(c) (UInt) -> Void),
+                                               to: UnsafeRawPointer.self))
+    let top = stack0.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }
+    if swiftos_thread_create(entry, partnerDelayMs, top & ~UInt(15)) < 0 { return false }
+    for round in 0..<turnRounds {
+        awaitTurn(2 * round + 1)
+        giveTurn(2 * round + 2)
+    }
+    return true
+}
+
+private func forkMode() -> Int32 {
+    let child = swiftos_fork()
+    if child < 0 {
+        swiftos_puts("threadsdemo: fork failed\n")
+        return 1
+    }
+    if child == 0 { return playTurns(partnerDelayMs: 300) ? 0 : 1 }
+
+    // For the first 300 ms the child's main thread sleeps on `turn`. Nobody waits in
+    // this process, so there is nobody to wake.
+    for _ in 0..<10 {
+        swiftos_nanosleep(0, 20_000_000)
+        let woken = withUnsafeMutablePointer(to: &turn) { swiftos_futex($0, SWIFTOS_FUTEX_WAKE, 1) }
+        if woken != 0 {
+            swiftos_puts("threadsdemo: FORK breach: a wake-up reached another process\n")
+            return 1
+        }
+    }
+    // Now both processes sleep and wake on that address at the same time.
+    let played = playTurns(partnerDelayMs: 100)
+    var status: Int32 = 0
+    if swiftos_waitpid(child, &status) != child || status != 0 || !played {
+        swiftos_puts("threadsdemo: FORK breach: the turns were not finished\n")
+        return 1
+    }
+    swiftos_puts("threadsdemo: FORK-OK\n")
+    return 0
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
@@ -113,6 +191,7 @@ func main(_ argc: Int32,
     let spin = mode == 0x73  // "spin"
     let crash = mode == 0x63 // "crash"
     let leave = mode == 0x6C // "leave"
+    if mode == 0x66 { return forkMode() } // "fork"
 
     let entry = UInt(bitPattern: unsafeBitCast((spin || leave ? spinner : crash ? crasher : worker) as (@convention(c) (UInt) -> Void),
                                                to: UnsafeRawPointer.self))

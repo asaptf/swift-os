@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // futex.swift — minimal fast userspace mutex primitive (rt-a).
 //
-// A futex lets a userland threading runtime block and wake threads keyed by a
-// user virtual address, without a syscall on the uncontended path. We implement
+// A futex lets a userland threading runtime block and wake the threads of its
+// process by a user virtual address, without a syscall on the uncontended path. We implement
 // the two operations a thread runtime needs to bootstrap a lock/condvar:
 //
 //   op = FUTEX_WAIT (0): if *uaddr == val, block the calling thread on uaddr
@@ -11,9 +11,11 @@
 //   op = FUTEX_WAKE (1): wake up to `val` threads waiting on uaddr; returns the
 //                        number actually woken.
 //
-// The wait queue is keyed by the user VA. Because every thread of a process
-// shares one address space (thread_create), a VA is a stable, process-local key
-// — which is all a single-process threading runtime needs. S5e protects the
+// A waiter is keyed by its address space (TTBR0) and the user VA. The threads of a
+// process share one address space (thread_create), so they find each other. The VA
+// alone is not enough: after a fork, parent and child wait on the same VAs, and one
+// would take the wake-ups of the other. A futex in memory shared between processes
+// (shmring) therefore does not work across them; nothing uses one. S5e protects the
 // table with a real spinlock so FUTEX_WAIT compare-and-block and FUTEX_WAKE can
 // run from different scheduler CPUs without a lost wakeup.
 
@@ -25,8 +27,9 @@ let futexWake = 1
 // overflow. PT3a grows this table whenever process slots grow.
 private var maxFutexWaiters = kInitialProcessSlots
 
-// Parallel arrays: a waiter entry is (process slot, watched user VA).
+// Parallel arrays: a waiter entry is (process slot, its address space, watched user VA).
 private var futexSlot: UnsafeMutablePointer<Int>! = nil
+private var futexSpace: UnsafeMutablePointer<UInt>! = nil
 private var futexAddr: UnsafeMutablePointer<UInt>! = nil
 private var futexSpinLock = SpinLock("futex")
 
@@ -73,6 +76,10 @@ func futexEnsureWaiterCapacity(_ requestedCapacity: Int) -> Bool {
                                         oldCount: oldCapacity,
                                         newCount: newCapacity,
                                         defaultValue: -1),
+          let nextSpace = futexGrowTable(futexSpace,
+                                         oldCount: oldCapacity,
+                                         newCount: newCapacity,
+                                         defaultValue: UInt(0)),
           let nextAddr = futexGrowTable(futexAddr,
                                         oldCount: oldCapacity,
                                         newCount: newCapacity,
@@ -80,6 +87,7 @@ func futexEnsureWaiterCapacity(_ requestedCapacity: Int) -> Bool {
         return false
     }
     futexSlot = nextSlot
+    futexSpace = nextSpace
     futexAddr = nextAddr
     maxFutexWaiters = newCapacity
     return true
@@ -99,9 +107,9 @@ func futexS5eLockBoundaryHeldSelfTest() -> Bool {
 
 func futexS5eWaitTableIdleSelfTest() -> Bool {
     if withUnsafeMutablePointer(to: &futexSpinLock) { spinLockIsLocked($0) } { return false }
-    if futexSlot == nil || futexAddr == nil { return false }
+    if futexSlot == nil || futexSpace == nil || futexAddr == nil { return false }
     for i in 0..<maxFutexWaiters {
-        if futexSlot[i] != -1 || futexAddr[i] != 0 { return false }
+        if futexSlot[i] != -1 || futexSpace[i] != 0 || futexAddr[i] != 0 { return false }
     }
     return true
 }
@@ -123,6 +131,13 @@ func futexOp(uaddrVA: UInt, op: Int, val: UInt) -> Int {
         return futexWakeOn(uaddrVA, count: Int(bitPattern: val))
     }
     return Errno.invalid.code // EINVAL
+}
+
+/// The caller holds the futex lock.
+private func futexClearEntry(_ i: Int) {
+    futexSlot[i] = -1
+    futexSpace[i] = 0
+    futexAddr[i] = 0
 }
 
 private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
@@ -152,10 +167,10 @@ private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
         return Errno.again.code // EAGAIN: queue full
     }
     futexSlot[idx] = slot
+    futexSpace[idx] = processCurrentAddressSpace()
     futexAddr[idx] = uaddrVA
     if !processPrepareBlockOnFutex() {
-        futexSlot[idx] = -1
-        futexAddr[idx] = 0
+        futexClearEntry(idx)
         futexUnlock(daif)
         return Errno.invalid.code
     }
@@ -171,14 +186,14 @@ private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
 
 private func futexWakeOn(_ uaddrVA: UInt, count: Int) -> Int {
     if count <= 0 { return 0 }
+    let space = processCurrentAddressSpace()
     let daif = futexLock()
     var woken = 0
     var i = 0
     while i < maxFutexWaiters && woken < count {
-        if futexSlot[i] >= 0 && futexAddr[i] == uaddrVA {
+        if futexSlot[i] >= 0 && futexSpace[i] == space && futexAddr[i] == uaddrVA {
             let slot = futexSlot[i]
-            futexSlot[i] = -1
-            futexAddr[i] = 0
+            futexClearEntry(i)
             processWakeFromFutex(slot)
             woken += 1
         }
@@ -193,8 +208,7 @@ private func futexWakeOn(_ uaddrVA: UInt, count: Int) -> Int {
 func futexForgetSlot(_ slot: Int) {
     let daif = futexLock()
     for i in 0..<maxFutexWaiters where futexSlot[i] == slot {
-        futexSlot[i] = -1
-        futexAddr[i] = 0
+        futexClearEntry(i)
     }
     futexUnlock(daif)
 }

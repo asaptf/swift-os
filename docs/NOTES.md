@@ -3,6 +3,30 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Futex wake-ups that went to another process (2026-12-23)
+
+The kernel found the waiters of a futex by user address alone. After a `fork`, parent
+and child wait on the same addresses, so `FUTEX_WAKE` with a count of 1 could wake a
+thread of the other process. That thread saw its word unchanged and went back to
+sleep, and the right one never woke up. This does not need several CPUs.
+
+- **A waiter is now keyed by address space and address.** The key is the TTBR0 of the
+  waiting thread. All threads of a process share it, so nothing changes for them. It is
+  stored next to the address, under the same `futex` lock.
+- **Why TTBR0 and not the slot of the group leader.** After `exec` the leader keeps its
+  slot but has a new address space.
+- **Futexes do not work across processes in shared memory.** The only such memory is a
+  shmring channel, and each process may map it at a different address, so the old key did
+  not support that either. Nothing uses one: the ring users poll the cursors, and the
+  pthread facade has no process-shared objects. Supporting it would need the physical
+  address as the key.
+
+**Gate.** `tests/threads_test.sh`, on one CPU and on four, runs `/bin/threadsdemo fork`.
+First the parent wakes an address that only the child waits on and must get 0. Then a
+pair of threads in each process passes a turn back and forth through one futex, 200
+rounds, one waiter per wake-up. On the old kernel the first check fails, and without
+that check the turns hang, both on one CPU and on four.
+
 ## Threads faulting on one file mapping at `-smp 4` (2026-12-23)
 
 `/bin/llm` never finished on four CPUs: its matmul workers all touch the mmap'd

@@ -1241,6 +1241,9 @@ Futex operations:
 | `SWIFTOS_FUTEX_WAIT` | 0 | Block while `*uaddr == val` |
 | `SWIFTOS_FUTEX_WAKE` | 1 | Wake up to `val` waiters |
 
+A futex belongs to one process: a wake-up reaches only threads of the caller's own
+address space, also after `fork` and also for memory that processes share.
+
 Use the atomic helpers in `swift_user.h`:
 
 ```c

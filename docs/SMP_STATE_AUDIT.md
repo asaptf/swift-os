@@ -324,6 +324,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/runtime/heap.c:heap_lock_word`
 - `kernel/sched/futex.swift:futexAddr`
 - `kernel/sched/futex.swift:futexSlot`
+- `kernel/sched/futex.swift:futexSpace`
 - `kernel/sched/futex.swift:futexSpinLock`
 - `kernel/sched/futex.swift:maxFutexWaiters`
 - `kernel/sched/scheduler.swift:contexts`
