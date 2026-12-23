@@ -61,6 +61,29 @@ private func printUInt(_ v: UInt) {
     swiftos_putc(UInt8(0x30 + (v % 10)))
 }
 
+// The ready line goes out in one write: other services start at the same time and
+// share the console, and output from them between two writes would split the line.
+private func printListening(_ port: UInt16, ipv6: Bool) {
+    let prefix: StaticString = "sshd: listening on "
+    let suffix: StaticString = ipv6 ? " (IPv6 session exec preflight)\n" : " (session exec preflight)\n"
+    withUnsafeTemporaryAllocation(byteCount: 80, alignment: 1) { line in
+        var len = 0
+        func append(_ s: StaticString) {
+            s.withUTF8Buffer { for byte in $0 { line[len] = byte; len += 1 } }
+        }
+        append(prefix)
+        var divisor: UInt16 = 10000
+        while divisor > 1 && port < divisor { divisor /= 10 }
+        while divisor > 0 {
+            line[len] = UInt8(0x30 + (port / divisor) % 10)
+            len += 1
+            divisor /= 10
+        }
+        append(suffix)
+        _ = swiftos_write(1, line.baseAddress, UInt(len))
+    }
+}
+
 private func parsePort(_ p: UnsafePointer<CChar>) -> UInt16? {
     var i = 0
     var value: UInt = 0
@@ -2913,9 +2936,7 @@ func main(_ argc: Int32,
         _ = swiftos_close(lfd)
         return 1
     }
-    swiftos_puts("sshd: listening on ")
-    printUInt(UInt(port))
-    swiftos_puts(config.ipv6 ? " (IPv6 session exec preflight)\n" : " (session exec preflight)\n")
+    printListening(port, ipv6: config.ipv6)
     if config.once {
         swiftos_puts("sshd: once mode enabled\n")
     }
