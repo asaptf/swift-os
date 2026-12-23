@@ -62,6 +62,9 @@ int  swiftos_openpty(int *master, int *slave);
 // Set the foreground process (target of tty-generated signals like Ctrl-C) for
 // the PTY referenced by `fd` (either end). `pid` of 0 clears it. Returns 0/-errno.
 int  swiftos_pty_set_foreground(int fd, int pid);
+// Ignore Ctrl-C (SIGINT) in this process (on != 0), or go back to the default
+// action, which is to terminate. A child and an exec'd program keep the setting.
+int  swiftos_ignore_interrupt(int on);
 int  swiftos_pipe(int fds[2]);
 long swiftos_spawn_handles_raw(const char *path, void *argv, const void *handles,
                                unsigned long handle_count);

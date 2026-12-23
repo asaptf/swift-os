@@ -215,6 +215,10 @@ int swiftos_pty_set_foreground(int fd, int pid) {
     return (int)__syscall3(SYS_PTY_SET_FOREGROUND, fd, pid, 0);
 }
 
+int swiftos_ignore_interrupt(int on) {
+    return (int)__syscall3(SYS_SIGACTION, 2 /* SIGINT */, on ? 1 /* SIG_IGN */ : 0 /* SIG_DFL */, 0);
+}
+
 int swiftos_pipe(int fds[2]) {
     return (int)__syscall3(SYS_PIPE, (long)fds, 0, 0);
 }

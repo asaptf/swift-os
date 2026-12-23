@@ -171,7 +171,9 @@ private func tryAuthenticate(_ s: UnsafeMutableRawPointer, _ baseLen: Int,
             // Emit the "shell ready" marker BEFORE exec so test harnesses can detect
             // a successful login regardless of which shell is launched.
             swiftos_puts("M12c: shell ready\n")
+            _ = swiftos_ignore_interrupt(0) // the shell and its commands want Ctrl-C
             _ = swiftos_exec_shell(UnsafeRawPointer(shell.baseAddress!).assumingMemoryBound(to: CChar.self))
+            _ = swiftos_ignore_interrupt(1)
             swiftos_puts("console-login: exec of shell failed\n")
             return 1
         }
@@ -183,6 +185,10 @@ func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = argc; _ = argv; _ = envp
+
+    // Ctrl-C at the prompts only drops the typed text. If it ended this program,
+    // swos-init would end too and the kernel would start all boot services again.
+    _ = swiftos_ignore_interrupt(1)
 
     return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: SCRATCH_CAP) { sb in
         let s = UnsafeMutableRawPointer(sb.baseAddress!)
