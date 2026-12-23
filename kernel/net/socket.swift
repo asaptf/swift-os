@@ -618,7 +618,8 @@ private func releaseQueuedDatagrams(_ s: Int) {
 func socketDeliverUDP(srcIP: IPv4, srcPort: UInt16, dstPort: UInt16,
                       rxRef: Int, payloadOffset: Int, len: Int) -> Bool {
     if !netReady || len < 0 { return false }
-    for s in 0..<maxSockets where sockInUse[s] && sockBound[s] && sockPort[s] == dstPort && sockFamily[s] == AF_INET {
+    for s in 0..<maxSockets where sockInUse[s] && sockProto[s] == sockProtoUDP && sockBound[s]
+            && sockPort[s] == dstPort && sockFamily[s] == AF_INET {
         if sockCount[s] >= sockRingDepth { return false }
         if !virtioNetRetainRxBuffer(rxRef) { return false }
         let slot = (sockHead[s] + sockCount[s]) % sockRingDepth
@@ -635,7 +636,8 @@ func socketDeliverUDP(srcIP: IPv4, srcPort: UInt16, dstPort: UInt16,
 func socketDeliverUDPv6(srcIPv6: IPv6, srcPort: UInt16, dstPort: UInt16,
                         rxRef: Int, payloadOffset: Int, len: Int) -> Bool {
     if !netReady || len < 0 { return false }
-    for s in 0..<maxSockets where sockInUse[s] && sockBound[s] && sockPort[s] == dstPort && sockFamily[s] == AF_INET6 {
+    for s in 0..<maxSockets where sockInUse[s] && sockProto[s] == sockProtoUDP && sockBound[s]
+            && sockPort[s] == dstPort && sockFamily[s] == AF_INET6 {
         if sockCount[s] >= sockRingDepth { return false }
         if !virtioNetRetainRxBuffer(rxRef) { return false }
         let slot = (sockHead[s] + sockCount[s]) % sockRingDepth
