@@ -220,6 +220,10 @@ private func runBrkDemo() {
     if img == 0 { return }
     let (p, n, argc) = packArgs(["brkdemo"])
     _ = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
+    swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
+    let (p2, n2, argc2) = packArgs(["brkdemo", "refused"])
+    _ = processRunElf(img, sz, packed: p2, packedLen: n2, argc: argc2)
+    swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p2))
 }
 
 private func runNewlibDemo() {
@@ -713,12 +717,18 @@ private func runReclaimRound() -> Int {
         _ = processRunElf(sp, sps, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
+    let (bk, bks) = demoImage("/bin/brkdemo")
+    if bk != 0 {
+        let (p, n, c) = packArgs(["brkdemo"])
+        _ = processRunElf(bk, bks, packed: p, packedLen: n, argc: c); ran += 1
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
+    }
     return ran
 }
 
 /// Process-teardown reclamation self-test. Runs several rounds of fork/exec/
-/// spawn/exit/reap and asserts the PMM free-frame count is identical before and
-/// after — proving every frame (address space, page tables, kernel stacks) is
+/// spawn/exit/reap, plus sbrk grow/shrink cycles, and asserts the PMM free-frame
+/// count is identical before and after — proving every frame (address space, page tables, kernel stacks) is
 /// returned to the allocator. Regression guard for the ~2 MiB-per-command leak
 /// that previously exhausted RAM after ~100 commands. The kernel heap gets the
 /// same check: a few hundred bytes lost per exec took a server down in days.

@@ -9733,6 +9733,29 @@ or merged: rounding costs about 13% at boot, and each class keeps its peak.
   or more). `allocNode` never reuses a slot, so `maxNodes` (6144) is a second
   limit. sshd creates one such file per remote command.
 
+### sbrk reuses the pages of a shrunk heap (2026-12-23)
+
+nginx on swiftos.tech grew by up to 78 KB per request, although its own malloc
+arena stayed near 1.1 MB. newlib's `free` trims the top of the heap with a
+negative `sbrk`, and `processSbrk` only moved the break: the pages stayed mapped.
+The next grow mapped fresh frames over them, and the old frames were lost until
+reboot, even after the process exited. A grow now takes the pages that are
+already there, zeroed, and maps only the missing ones. An increment that
+overflows the address returns `(void *)-1`; it used to trap in the kernel.
+
+Unmapping on shrink would give memory back sooner, but it is not safe today.
+`addressSpaceMunmap` frees the frames before the TLB shootdown, the CPU mask
+covers the leader and not its threads, and nothing serializes two threads of one
+process on different CPUs. `munmap` has these problems already; they are open.
+
+- Slow clients, 80 requests at a time: on the old kernel nginx went 6812K -> 7920K
+  in 240 requests and kept growing; on the new one it stood at 7084K from the
+  first 80 to the last of 480.
+- `brkdemo` runs grow/shrink cycles inside the reclaim self-test, which counts
+  free frames: the old kernel loses 1,220 frames there (`tests/boot_test.sh`).
+  It is Swift now, and also checks that a refused oversized `sbrk` leaves the
+  memory free.
+
 ### virtio-scsi recovers from a request timeout (2026-12-23)
 
 Found while diagnosing the 2026-12-22 swiftos.tech outage (whose cause was the

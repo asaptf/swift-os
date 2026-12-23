@@ -1129,8 +1129,13 @@ still maps the channel keeps it alive until it too exits. Syscalls 102–104; se
 
 ### `sbrk`
 
-`sbrk(incr)` grows the process heap and returns the previous break. It backs the
-native Swift userland allocator in `swift_user.c`.
+`sbrk(incr)` moves the end of the process heap and returns the previous break. It
+backs newlib's `malloc` and the native Swift userland allocator in `swift_user.c`.
+A negative `incr` lowers the break, but the process keeps the pages above it (they
+still count as resident) and the next growth uses them again. Whole pages taken
+that way read as zero.
+It fails with `(void *)-1` below the heap base, past the heap limit, or when the
+sum overflows.
 
 ### `mmap`
 

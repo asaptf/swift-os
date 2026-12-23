@@ -4712,7 +4712,12 @@ func processTerminateBySignal(_ sig: Int) {
     while true { wfi() }
 }
 
-/// sbrk(incr): grow the current process's heap, mapping pages from the PMM.
+/// sbrk(incr): move the end of the current process's heap, mapping pages from the
+/// PMM as it grows. A shrink only lowers the break. The pages above it stay
+/// mapped, stay charged to the process, and are zeroed and used again by the next
+/// grow, so the heap never holds more than its peak. A shrink does not unmap: a
+/// sibling thread on another CPU may still have the page in its TLB, and malloc
+/// trims far too often to pay for a shootdown each time.
 func processSbrk(_ incr: Int) -> UInt {
     let fail = UInt(bitPattern: -1)
     let me = processMemLeader(currentProcessSlot())
@@ -4724,7 +4729,9 @@ func processSbrk(_ incr: Int) -> UInt {
     let old = pBrk[me]
     if incr == 0 { return old }
 
-    let newBreak = UInt(bitPattern: Int(bitPattern: old) + incr)
+    let (sum, overflow) = Int(bitPattern: old).addingReportingOverflow(incr)
+    if overflow { return fail }
+    let newBreak = UInt(bitPattern: sum)
     if newBreak < userHeapBase { return fail }
     if newBreak > userMmapFloor { return fail } // heap stops below the mmap arena
 
@@ -4733,27 +4740,39 @@ func processSbrk(_ incr: Int) -> UInt {
     let newTop = (newBreak + mask) & ~mask
     if newTop > oldTop {
         // C7a: refuse a heap grow that would push this member's cell over its cap.
-        if !processCellGrowthAllowed(me, addPages: Int((newTop - oldTop) / PageAllocator.pageSize)) {
-            return fail
-        }
+        // Pages left over from an earlier shrink are already charged.
+        let pages = (newTop - oldTop) / PageAllocator.pageSize
+        let missing = Int(pages) - mappedPageCount(pTtbr0[me], oldTop, pages)
+        if !processCellGrowthAllowed(me, addPages: missing) { return fail }
         let activeMask = processAddressSpaceActiveCpuMaskForSlot(me)
         var va = oldTop
+        // Leftover pages run up without a gap from the break, so from the first
+        // missing page on, every page is new and a failed grow gives it back.
+        var firstNew = newTop
         while va < newTop {
-            let pa = pmmAllocZeroedPage()
-            if pa == 0 ||
-               addressSpaceMapForActiveCpuMask(pTtbr0[me], va, pa, Int32(VM_PERM_USER_DATA), activeMask) != 0 {
-                if pa != 0 { pmmFreePage(pa) }
-                if va > oldTop {
-                    _ = addressSpaceMunmapForActiveCpuMask(pTtbr0[me],
-                                                           oldTop,
-                                                           (va - oldTop) / PageAllocator.pageSize,
+            var ok = false
+            if address_space_translate(pTtbr0[me], va) != 0 {
+                ok = addressSpaceZeroPageForActiveCpuMask(pTtbr0[me], va, activeMask)
+            } else {
+                if firstNew == newTop { firstNew = va }
+                let pa = pmmAllocZeroedPage()
+                if pa != 0 {
+                    ok = addressSpaceMapForActiveCpuMask(pTtbr0[me], va, pa, Int32(VM_PERM_USER_DATA), activeMask) == 0
+                    // A failed flush reports an error with the page already linked.
+                    if !ok && address_space_translate(pTtbr0[me], va) == 0 { pmmFreePage(pa) }
+                }
+            }
+            if !ok {
+                if firstNew <= va {
+                    _ = addressSpaceMunmapForActiveCpuMask(pTtbr0[me], firstNew,
+                                                           (va - firstNew) / PageAllocator.pageSize + 1,
                                                            activeMask)
                 }
                 return fail
             }
             va += PageAllocator.pageSize
         }
-        pResPages[me] += Int((newTop - oldTop) / PageAllocator.pageSize)
+        pResPages[me] += missing
     }
     pBrk[me] = newBreak
     return old

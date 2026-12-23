@@ -1765,7 +1765,7 @@ are not the primary operator interface.
 | `spawndemo` | `spawn`, `spawn_handles`, explicit handle inheritance, and endpoint rights attenuation. | Yes, for process-launch diagnostics. | `tests/boot_test.sh` |
 | `selfexecdemo` | Open executable reuse and malformed argv pointer rejection without an EL1 panic. | Yes, for exec regression checks. | `tests/spawn_self_exec_test.sh` |
 | `fsdemo` | `getcwd`, `getdents`, `stat`, `chdir`, tmpfs I/O, and confinement checks. | Yes, for filesystem ABI diagnostics. | `tests/boot_test.sh` |
-| `brkdemo` | `sbrk` heap growth across page boundaries. | Yes, for allocator bring-up diagnostics. | `tests/boot_test.sh` |
+| `brkdemo` | `sbrk` heap growth across page boundaries, shrink and regrow, and a refused oversized request. | Yes, for allocator bring-up diagnostics. | `tests/boot_test.sh` |
 | `newlibtest` | newlib `printf`, `malloc`, `fopen`, and file I/O over the SwiftOS syscall port. | Yes, when validating C compatibility. | `tests/boot_test.sh` |
 | `clockprobe` | newlib compat `clock_gettime`, `clock_getres`, realtime clock, monotonic ticks, and `nanosleep` interaction. | Yes, when validating C runtime timing compatibility. | `tests/clock_test.sh` |
 | `mprotectprobe` | newlib compat `mmap`, `mprotect`, executable mappings, and W^X rejection. | Yes, when validating C runtime memory-permission compatibility. | `tests/mprotect_test.sh` |

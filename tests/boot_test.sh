@@ -58,6 +58,8 @@ C3-SCOPE-OK
 M8b OK: VFS demo exited, code 0
 C3 OK: per-handle rights enforced
 M8c brk: heap read/write OK
+M8c brk: shrink and regrow OK
+M8c brk: refused grow OK
 newlib: malloc works
 newlib motd: Welcome to swift-os.
 M8c OK: newlib program exited, code 0

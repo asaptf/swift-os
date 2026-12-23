@@ -368,6 +368,14 @@ func addressSpacePrepareWriteForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ activ
     return (desc & DESC_AP_MASK) == DESC_AP_EL0_RW
 }
 
+/// Zero a mapped, writable user page in place, taking a private copy first when
+/// it is still shared after fork. Returns false if it is not mapped writable.
+func addressSpaceZeroPageForActiveCpuMask(_ ttbr0: UInt, _ pageVA: UInt, _ activeCpuMask: UInt64) -> Bool {
+    if !addressSpacePrepareWriteForActiveCpuMask(ttbr0, pageVA, activeCpuMask) { return false }
+    zeroFrame(addressSpaceTranslate(ttbr0, pageVA))
+    return true
+}
+
 @_cdecl("mmu_kernel_ttbr0")
 func mmuKernelTtbr0() -> UInt {
     return vm_kernel_l0_table()
