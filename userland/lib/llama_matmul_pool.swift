@@ -69,9 +69,12 @@ private func jobRange(_ w: Int) -> (Int, Int) {
     }
 }
 
-// Futex handshake: phase 0 = idle, 1 = job ready. doneCount counts finished
-// sibling workers (not including the calling thread).
-private var jobPhase: UInt32 = 0
+// Futex handshake: jobNumber goes up by one for every published job, and a worker
+// sleeps while it still equals the last job it ran. A ready/idle flag is not enough:
+// a worker that is slow to look again can miss idle -> ready and sleep through the
+// job. jobDone counts finished sibling workers (not including the calling thread);
+// the next job is published only after all of them have finished this one.
+private var jobNumber: UInt32 = 0
 private var jobDone: UInt32 = 0
 
 // Per-sibling stack base VAs from anonymous mmap (worker 0 = calling thread).
@@ -135,18 +138,17 @@ func llamaMatmulPoolWorker(_ arg: UInt) {
     let worker = Int(arg)   // 1..<poolWorkerCount
     // Single withUnsafe scope for the whole lifetime — avoid nested closures
     // that bloat the stack under Embedded Swift.
-    withUnsafeMutablePointer(to: &jobPhase) { phase in
+    withUnsafeMutablePointer(to: &jobNumber) { number in
         withUnsafeMutablePointer(to: &jobDone) { done in
+            var lastRun: UInt32 = 0
             while true {
-                while swiftos_atomic_load(phase) != 1 {
-                    _ = swiftos_futex(phase, SWIFTOS_FUTEX_WAIT, 0)
+                while swiftos_atomic_load(number) == lastRun {
+                    _ = swiftos_futex(number, SWIFTOS_FUTEX_WAIT, lastRun)
                 }
+                lastRun &+= 1
                 runJobChunk(worker)
                 _ = swiftos_atomic_add(done, 1)
                 _ = swiftos_futex(done, SWIFTOS_FUTEX_WAKE, 1)
-                while swiftos_atomic_load(phase) != 0 {
-                    _ = swiftos_futex(phase, SWIFTOS_FUTEX_WAIT, 1)
-                }
             }
         }
     }
@@ -173,9 +175,9 @@ private func publishAndRun(workers: Int) {
     withUnsafeMutablePointer(to: &jobDone) { done in
         _ = swiftos_atomic_swap(done, 0)
     }
-    withUnsafeMutablePointer(to: &jobPhase) { phase in
-        _ = swiftos_atomic_swap(phase, 1)
-        _ = swiftos_futex(phase, SWIFTOS_FUTEX_WAKE, UInt32(workers))
+    withUnsafeMutablePointer(to: &jobNumber) { number in
+        _ = swiftos_atomic_add(number, 1)
+        _ = swiftos_futex(number, SWIFTOS_FUTEX_WAKE, UInt32(workers))
     }
 
     runJobChunk(0)
@@ -187,11 +189,6 @@ private func publishAndRun(workers: Int) {
             if cur >= need { break }
             _ = swiftos_futex(done, SWIFTOS_FUTEX_WAIT, cur)
         }
-    }
-
-    withUnsafeMutablePointer(to: &jobPhase) { phase in
-        _ = swiftos_atomic_swap(phase, 0)
-        _ = swiftos_futex(phase, SWIFTOS_FUTEX_WAKE, UInt32(workers))
     }
 }
 
