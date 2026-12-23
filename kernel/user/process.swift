@@ -5272,14 +5272,20 @@ func processVirtToPhys(_ va: UInt, _ handleFd: Int) -> UInt {
     return pa
 }
 
-/// I2b: service a demand fault on a lazily-reserved file-backed region. Returns
-/// true if `faultVA` fell in such a region and the missing page was mapped in
-/// read-only from disk; false otherwise (the caller treats that as a real fault,
-/// e.g. a write to a read-only page, which falls through to COW / panic).
+// One file page is filled at a time. Threads of one process fault on the same pages
+// at the same moment, so the check, the frame, the page table entry and the counters
+// have to change together. Taken before the package-store, block and PMM locks.
+// Nothing under it may wait for another CPU to take an interrupt.
+private var fileFaultSpinLock = SpinLock("file-fault")
+
+/// I2b: service a translation fault on a lazily-reserved file-backed region. Returns
+/// true if `faultVA` fell in such a region and its page is mapped now, whether by
+/// this call or by a sibling thread that got there first: the access is then simply
+/// retried. If it was not allowed (a write to a read-only page), the retry raises a
+/// permission fault, which must not be passed here. False means a real fault.
 func processHandleFileFault(_ faultVA: UInt) -> Bool {
     // Resolve to the group leader: a thread faulting on the shared address space
-    // must consult the leader's file VMAs. (No IRQ mask here — the page-fill path
-    // reads the backing disk, which must not run with IRQs masked.)
+    // must consult the leader's file VMAs.
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return false }
     let pageSize = PageAllocator.pageSize
@@ -5291,22 +5297,20 @@ func processHandleFileFault(_ faultVA: UInt) -> Bool {
         let contentStart = ((pageVA - v.base) / pageSize) * pageSize
         let remaining = v.fileLen > contentStart ? v.fileLen - contentStart : 0
         let contentLen = remaining < pageSize ? remaining : pageSize
-        if addressSpaceMapFilePageForActiveCpuMask(pTtbr0[me],
-                                                   pageVA,
-                                                   v.diskImage,
-                                                   v.diskOffset + contentStart,
-                                                   contentLen,
-                                                   v.prot,
-                                                   processAddressSpaceActiveCpuMaskForSlot(me)) {
+        // IRQs stay masked for the one polled 4 KiB read of the fill.
+        let daif = withUnsafeMutablePointer(to: &fileFaultSpinLock) { spinLockAcquire($0) }
+        let fill = addressSpaceFillFilePage(pTtbr0[me], pageVA, v.diskImage,
+                                            v.diskOffset + contentStart, contentLen, v.prot)
+        var firstEver = false
+        if fill == .filled {
             pResPages[me] += 1
             fileDemandFaults += 1
-            if !fileDemandLogged {
-                fileDemandLogged = true
-                klog(.info, "vm", "demand-paged file mmap active")
-            }
-            return true
+            firstEver = !fileDemandLogged
+            fileDemandLogged = true
         }
-        return false // region matched but the page was already mapped (real fault)
+        withUnsafeMutablePointer(to: &fileFaultSpinLock) { spinLockRelease($0, daif) }
+        if firstEver { klog(.info, "vm", "demand-paged file mmap active") }
+        return fill != .failed
     }
     return false
 }

@@ -1237,11 +1237,12 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
     }
     if exceptionClass == 0x24 {
         let far = UInt(read_far_el1())
+        let dfsc = esr & 0x3F
         // I2b: demand-page a lazily-reserved file-backed mmap region. This is a
         // translation fault on an unmapped page; it is disjoint from COW below,
         // which is a write *permission* fault on a still-mapped shared page.
-        if processHandleFileFault(far) { return }
-        let dfsc = esr & 0x3F
+        let isTranslationFault = dfsc >= 0x4 && dfsc <= 0x7
+        if isTranslationFault && processHandleFileFault(far) { return }
         let isWrite = (esr & (1 << 6)) != 0
         let isPermissionFault = dfsc >= 0xC && dfsc <= 0xF
         if isWrite && isPermissionFault {

@@ -255,7 +255,7 @@ for needle in \
   'smpRequestTlbShootdownForCpuMask(remoteMask)' \
   'addressSpaceMapForActiveCpuMask' \
   'addressSpaceMmapForActiveCpuMask' \
-  'addressSpaceMapFilePageForActiveCpuMask' \
+  'addressSpaceFillFilePage' \
   'addressSpaceMunmapForActiveCpuMask' \
   'addressSpaceMprotectForActiveCpuMask' \
   'addressSpaceCloneForActiveCpuMask' \
@@ -271,7 +271,7 @@ if grep -q 'address_space_mmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
    grep -q 'address_space_munmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
    grep -q 'address_space_mprotect(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
    grep -q 'address_space_clone(pTtbr0\[parent\]' "$PROCESS_SWIFT" ||
-   ! grep -q 'addressSpaceMapFilePageForActiveCpuMask' "$PROCESS_SWIFT" ||
+   ! grep -q 'addressSpaceFillFilePage' "$PROCESS_SWIFT" ||
    ! grep -q 'addressSpacePrepareWriteForActiveCpuMask' "$ROOT/kernel/user/user_access.swift" ||
    ! grep -q 'addressSpaceHandleCowFaultForActiveCpuMask' "$MAIN_SWIFT"; then
   echo "FAIL: S3d process-owned VM mutations must route through active CPU mask TLB flush helpers." >&2

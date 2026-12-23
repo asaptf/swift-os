@@ -2891,6 +2891,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/busybox_test.sh
 	$(RUNTEST) ./tests/threads_test.sh
 	$(RUNTEST) ./tests/mmap_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmap_test.sh
 	$(RUNTEST) ./tests/vi_test.sh
 	UEFI_BOOT=disk $(RUNTEST) ./tests/uefi_boot_test.sh
 	SMP_CPUS=4 UEFI_BOOT=disk $(RUNTEST) ./tests/uefi_boot_test.sh
@@ -3397,6 +3398,13 @@ mprotect-test: build $(QEMU_DTB) base-image
 
 largemmap-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/largemmap_test.sh
+
+# mmap/mprotect/W^X on one CPU, then on four, where threads really do fault on the
+# same file pages at the same time.
+.PHONY: mmap-test
+mmap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/mmap_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmap_test.sh
 
 mmapreserve-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/mmapreserve_test.sh

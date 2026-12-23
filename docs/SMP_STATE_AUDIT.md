@@ -372,6 +372,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:currentProcByCpu`
 - `kernel/user/process.swift:fileDemandFaults`
 - `kernel/user/process.swift:fileDemandLogged`
+- `kernel/user/process.swift:fileFaultSpinLock`
 - `kernel/user/process.swift:idleTicks`
 - `kernel/user/process.swift:lastPairDispatchCountA`
 - `kernel/user/process.swift:lastPairDispatchCountB`
@@ -592,6 +593,13 @@ manifest entries left behind after globals move or disappear.
   process-owned today, but still live in global arrays and must be protected
   before a single address space can fault, deliver signals, or mutate mappings
   concurrently on multiple CPUs.
+- Of these, file-backed page faults are now safe: the `file-fault` lock covers the
+  page check, the fill, the page-table entry, the resident count and the demand-fault
+  counters. mmap, munmap, mprotect and brk still only mask IRQs on their own CPU, so
+  they are not safe against each other or against a fault on another CPU.
+- The virtio-blk request slot, bounce sector and DMA buffer are protected by the
+  `virtio-blk` lock in the range read, write and flush functions. The update-store and
+  ESP paths select a device and then make several calls; they do not take it.
 - Package-store activation/append state and streaming install scratch state are
   now protected by the S4d lock boundary. Target-side installs are still
   serialized through one writer gate; package-management service work should

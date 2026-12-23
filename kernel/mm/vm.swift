@@ -528,44 +528,47 @@ func addressSpaceMapDeviceForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pa: UInt
     return 0
 }
 
-// I2b: demand-fault one page of a lazily-reserved file-backed region. If
-// `pageVA` is already mapped this is not a missing-page demand fault (returns
-// false, so the caller treats it as a real fault). Otherwise allocate a frame,
-// fill it with `contentLen` bytes from the disk extent (the rest left zero), map
-// it read-only with `prot`, and flush just this page. Returns true on success.
-func addressSpaceMapFilePage(_ ttbr0: UInt, _ pageVA: UInt, _ diskImage: Int, _ diskByteOffset: UInt,
-                             _ contentLen: UInt, _ prot: Int32) -> Bool {
-    return addressSpaceMapFilePageForActiveCpuMask(ttbr0, pageVA, diskImage, diskByteOffset,
-                                                  contentLen, prot, addressSpaceCurrentCpuTlbMask())
+enum FilePageFill {
+    case filled   // a new frame was read from disk and mapped
+    case present  // the page was mapped already; nothing changed
+    case failed   // no memory, or the disk read failed
 }
 
-func addressSpaceMapFilePageForActiveCpuMask(_ ttbr0: UInt, _ pageVA: UInt, _ diskImage: Int,
-                                             _ diskByteOffset: UInt, _ contentLen: UInt,
-                                             _ prot: Int32, _ activeCpuMask: UInt64) -> Bool {
-    if (pageVA & (PAGE_SIZE - 1)) != 0 { return false }
-    if protPageDesc(0, prot) == 0 { return false } // W^X / PROT_NONE guard
-    // Already mapped? Then this fault is not a missing-page demand fault.
+// I2b: demand-fault one page of a lazily-reserved file-backed region: allocate a
+// frame, fill it with `contentLen` bytes from the disk extent (the rest left zero)
+// and map it with `prot`. The caller must keep two fills of one address space from
+// running at the same time (processHandleFileFault's lock).
+//
+// No TLB shootdown: the entry goes from invalid to valid, and a CPU never caches an
+// invalid one. A barrier is enough for every CPU to find the page on its next walk.
+func addressSpaceFillFilePage(_ ttbr0: UInt, _ pageVA: UInt, _ diskImage: Int,
+                              _ diskByteOffset: UInt, _ contentLen: UInt,
+                              _ prot: Int32) -> FilePageFill {
+    if (pageVA & (PAGE_SIZE - 1)) != 0 { return .failed }
+    if protPageDesc(0, prot) == 0 { return .failed } // W^X / PROT_NONE guard
     let existing = walkToL3(ttbr0, pageVA, allocate: false)
     if existing != 0 && (tableLoad(existing, Int((pageVA >> 12) & 0x1ff)) & DESC_VALID) != 0 {
-        return false
+        return .present
     }
     // A demand-paged file page is bulk user data: prefer a high-zone frame so the
     // 1 GiB low/identity zone stays free for page tables and kernel structures.
     // The kernel only touches it here (zero + disk read) via frameVA; userland
     // reads it directly through its own page-table leaf (the raw PA below).
     let frame = pmm_alloc_page_high()
-    if frame == 0 { return false } // ENOMEM
+    if frame == 0 { return .failed } // ENOMEM
     zeroFrame(frame)
     if contentLen > 0 {
         let rc = vfsImageReadRange(diskImage, UInt64(diskByteOffset),
                                    UnsafeMutableRawPointer(bitPattern: frameVA(frame)),
                                    UInt32(contentLen))
-        if rc != 0 { pmm_free_page(frame); return false }
+        if rc != 0 { pmm_free_page(frame); return .failed }
     }
     if !linkPage(ttbr0, pageVA, protPageDesc(frame, prot)) {
-        pmm_free_page(frame); return false
+        pmm_free_page(frame); return .failed
     }
-    return addressSpaceFlushTlbForActiveCpuMask(activeCpuMask, pageVA: pageVA, singlePage: true)
+    dsb_sy()
+    isb()
+    return .filled
 }
 
 // munmap: clear the leaf descriptors over [va, va+n*4K), free each backing

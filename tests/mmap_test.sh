@@ -10,6 +10,9 @@
 #   B2 — mprotect + W^X (the JIT pattern): mmap RW, write `mov w0,#42; ret`,
 #        mprotect RW->RX, call it -> 42; and both W^X breaches (mmap RWX,
 #        mprotect ->RWX on a live mapping) are rejected.
+#   Shared faults — four threads read the same fresh pages of a file mapping at once;
+#        a write to a read-only file page, loaded or not, still kills the process.
+# SMP_CPUS selects the CPU count (default 1). The shared faults need 4 to be a real test.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +23,12 @@ SEND_SEND_DELAY="${MMAP_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="$ROOT/build/kernel.elf"
-DTB="$ROOT/build/virt.dtb"
+SMP_CPU_COUNT="${SMP_CPUS:-1}"
+if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
+  DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
+else
+  DTB="${SMP_DTB:-$ROOT/build/virt.dtb}"
+fi
 QEMU="${QEMU:-qemu-system-aarch64}"
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 
@@ -83,7 +91,7 @@ drive_fail() {
 }
 
 
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+"$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPU_COUNT" -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" "${dtb_args[@]}" "${blk_args[@]}" -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!
 exec 3<>"$INFIFO"
@@ -100,6 +108,10 @@ await "M12c: shell ready" 120 || drive_fail "root shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line '/bin/mmapdemo'
 await "mmapdemo: ALL-OK" 90 || drive_fail "mmapdemo did not finish cleanly"
+send_line '/bin/mmapdemo write-ro fresh; echo FRESH-RC=$?'
+{ await "mmapdemo: WRITE-RO fresh page" 30 && await "FRESH-RC=139" 30; } || drive_fail "a write to a fresh read-only file page was not fatal"
+send_line '/bin/mmapdemo write-ro loaded; echo LOADED-RC=$?'
+{ await "mmapdemo: WRITE-RO loaded page" 30 && await "LOADED-RC=139" 30; } || drive_fail "a write to a loaded read-only file page was not fatal"
 send_line 'exit'
 await "M12c: session ended" 60 || true
 
@@ -123,12 +135,15 @@ grep -qF "mmapdemo: I6-OK file munmap drops stale VMA" <<<"$clean" \
   || { echo "FAIL: stale file VMA survived munmap (old content served)" >&2; ok=0; }
 grep -qF "mmapdemo: I6-OK file vma slots recycled" <<<"$clean" \
   || { echo "FAIL: file VMA slots are not recycled by munmap" >&2; ok=0; }
+grep -qF "mmapdemo: FAULTS-OK threads share fresh file pages" <<<"$clean" \
+  || { echo "FAIL: threads faulting on the same fresh file pages" >&2; ok=0; }
+grep -qF "WRITE-RO breach" <<<"$clean" && { echo "FAIL: a read-only file page was written" >&2; ok=0; }
 grep -qF "mmapdemo: ALL-OK" <<<"$clean" || { echo "FAIL: mmapdemo did not finish cleanly" >&2; ok=0; }
 # A W^X breach (a live RWX mapping) must never have been reported.
 grep -qF "W^X breach" <<<"$clean" && { echo "FAIL: a W^X breach was reported" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: mmap/munmap/mprotect + W^X (Track B acceptance)"
+  echo "PASS: mmap/munmap/mprotect + W^X + shared file faults (-smp $SMP_CPU_COUNT)"
   exit 0
 fi
 echo "--- serial (mmapdemo region) ---" >&2
