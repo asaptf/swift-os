@@ -2651,6 +2651,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	@rm -f $(QEMU_HARNESS_RETRY_LOG)
 	./tests/run_qemu_harness_retry_test.sh
 	./tests/exec_redirect_guard_test.sh
+	./tests/busybox_inputs_guard_test.sh
 	$(HOST_SWIFTC) tests/page_allocator_test.swift kernel/mm/page_allocator.swift -o $(BUILD)/page_allocator_test
 	$(BUILD)/page_allocator_test
 	$(MAKE) page-allocator-refcount-lifecycle-test
