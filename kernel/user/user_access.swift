@@ -17,6 +17,24 @@ private let userAccessMaxVA: UInt = 0x4_0000_0000
 private let userAccessPageMask: UInt = PageAllocator.pageSize - 1
 let userAccessMaxCString = 4096
 
+/// True if `va` lies in the user window. It need not be mapped.
+func userAddressIsValid(_ va: UInt) -> Bool {
+    va >= userAccessMinVA && va < userAccessMaxVA
+}
+
+/// Like userAddressIsValid, but for a stack pointer: an empty stack at the top of
+/// the window points just past it.
+func userStackPointerIsValid(_ sp: UInt) -> Bool {
+    sp >= userAccessMinVA && sp <= userAccessMaxVA
+}
+
+/// The part of a saved SPSR that a process may choose: the condition flags N, Z, C
+/// and V. With all other bits zero, eret goes to EL0 on SP_EL0, in AArch64 state and
+/// with interrupts enabled.
+func userModeSPSR(_ saved: UInt) -> UInt {
+    saved & 0xF000_0000
+}
+
 private func userRangeMapped(_ va: UInt, _ count: UInt) -> Bool {
     if count == 0 { return true }
     if count > UInt(Int.max) { return false }

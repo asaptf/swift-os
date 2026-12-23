@@ -97,6 +97,24 @@ struct UserAccessTest {
         check(userCString(MINVA, maxLen: 0) == nil, "non-positive maxLen rejected")
         check(userCString(0x4008_0000) == nil, "kernel-range C-string rejected")
 
+        // ---- SPSR that sigreturn takes from the user stack ------------------
+        check(userModeSPSR(0xA000_0000) == 0xA000_0000, "condition flags kept")
+        check(userModeSPSR(0x5) == 0, "EL1h turned into EL0t")
+        check(userModeSPSR(0x3C0) == 0, "interrupt masks cleared")
+        check(userModeSPSR(0x10) == 0, "AArch32 state cleared")
+        check(userModeSPSR(UInt.max) == 0xF000_0000, "every other SPSR bit cleared")
+
+        // ---- single addresses that sigreturn loads into ELR and SP_EL0 ------
+        check(!userAddressIsValid(0x4008_0000), "kernel PC rejected")
+        check(!userAddressIsValid(MINVA - 4), "PC just below the window rejected")
+        check(userAddressIsValid(MINVA), "PC at the bottom of the window accepted")
+        check(userAddressIsValid(MAXVA - 4), "PC at the top of the window accepted")
+        check(!userAddressIsValid(MAXVA), "PC past the window rejected")
+        check(!userStackPointerIsValid(MINVA - 16), "SP below the window rejected")
+        check(userStackPointerIsValid(MAXVA), "SP of an empty stack at the window top accepted")
+        check(!userStackPointerIsValid(MAXVA + 16), "SP past the window rejected")
+        check(!userStackPointerIsValid(UInt.max), "SP at the top of the address space rejected")
+
         if failures == 0 {
             print("PASS: user_access guards reject kernel/unmapped/overflow/straddling ranges")
             exit(0)

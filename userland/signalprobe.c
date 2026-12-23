@@ -46,6 +46,84 @@ static int kill_sleeping_child(int sig) {
     return 1;
 }
 
+// --- sigreturn must not trust the signal frame -------------------------------
+// The kernel saves the interrupted registers on the user stack before it enters a
+// handler, so a program can change them before sigreturn loads them back. Layout:
+// magic, signal number, then the trap frame (kernel/arch/aarch64/exceptions.S).
+// In C because it needs newlib's sigaction with its sigreturn trampoline (the Swift
+// bridge has neither), the handler's entry SP, and NZCV right after a syscall.
+#define FRAME_MAGIC 0x5349474652414D45UL // "SIGFRAME"
+#define FRAME_SP    (2 + 31)
+#define FRAME_PC    (2 + 32)
+#define FRAME_PSTATE (2 + 33)
+
+#define PSTATE_NZCV     0xF0000000UL
+#define PSTATE_DAIF     0x000003C0UL
+#define PSTATE_EL1H     0x00000005UL
+#define PSTATE_AARCH32  0x00000010UL
+#define KERNEL_ADDRESS  0x40080000UL
+#define PAST_USER_SPACE 0x400000000UL
+
+static int edit_index;
+static unsigned long edit_value;
+
+static void edit_frame_handler(int sig) {
+    (void)sig;
+    // SP on entry is where the kernel put the frame.
+    unsigned long *frame = __builtin_dwarf_cfa();
+    if (frame[0] != FRAME_MAGIC) { _exit(2); }
+    frame[edit_index] = edit_value;
+}
+
+// Send SIGTERM to ourselves and return the condition flags right after the
+// syscall, which are the ones sigreturn restored.
+static unsigned long raise_and_read_flags(void) {
+    register long x0 __asm__("x0") = getpid();
+    register long x1 __asm__("x1") = SIGTERM;
+    register long x8 __asm__("x8") = 10; // SYS_KILL
+    unsigned long flags;
+    __asm__ volatile("svc #0\n mrs %0, nzcv"
+                     : "=r"(flags), "+r"(x0) : "r"(x1), "r"(x8) : "memory", "cc");
+    return flags;
+}
+
+// Fork a child that changes one word of its signal frame. Returns the wait status.
+// The child exits with 0 if it came back in user mode with `flags` set.
+static int run_frame_edit(int index, unsigned long value, unsigned long flags) {
+    pid_t child = fork();
+    if (child < 0) { fail("fork frame edit"); }
+    if (child == 0) {
+        struct sigaction act;
+        memset(&act, 0, sizeof(act));
+        act.sa_handler = edit_frame_handler;
+        if (sigaction(SIGTERM, &act, NULL) != 0) { _exit(3); }
+        edit_index = index;
+        edit_value = value;
+        _exit(raise_and_read_flags() == flags ? 0 : 4);
+    }
+    int status = -1;
+    if (waitpid(child, &status, 0) != child) { fail("waitpid frame edit"); }
+    return status;
+}
+
+static void check_frame_flags(const char *what, unsigned long pstate) {
+    printf("signalprobe: sigreturn with %s\n", what);
+    int status = run_frame_edit(FRAME_PSTATE, pstate, pstate & PSTATE_NZCV);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        printf("signalprobe: FAIL: sigreturn with %s: status=0x%x\n", what, status);
+        _exit(1);
+    }
+}
+
+static void check_frame_address(const char *what, int index, unsigned long value) {
+    printf("signalprobe: sigreturn with %s\n", what);
+    int status = run_frame_edit(index, value, 0);
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGSEGV) {
+        printf("signalprobe: FAIL: sigreturn with %s: status=0x%x\n", what, status);
+        _exit(1);
+    }
+}
+
 int main(void) {
     errno = 0;
     if (kill(getpid(), 0) != 0) { fail("kill self probe"); }
@@ -79,6 +157,17 @@ int main(void) {
     if (sigaction(SIGTERM, &act, &old) != 0) { fail("sigaction restore after custom"); }
     if (old.sa_handler != custom_handler) { fail("sigaction old custom handler"); }
     printf("signalprobe: custom handler frame OK\n");
+
+    check_frame_flags("condition flags", 0xA0000000UL);
+    printf("signalprobe: sigreturn condition flags OK\n");
+    check_frame_flags("EL1 state", 0x50000000UL | PSTATE_DAIF | PSTATE_EL1H);
+    check_frame_flags("AArch32 state", 0x90000000UL | PSTATE_AARCH32);
+    printf("signalprobe: sigreturn privileged state OK\n");
+    check_frame_address("kernel PC", FRAME_PC, KERNEL_ADDRESS);
+    check_frame_address("PC past user space", FRAME_PC, PAST_USER_SPACE);
+    check_frame_address("kernel SP", FRAME_SP, KERNEL_ADDRESS);
+    check_frame_address("SP past user space", FRAME_SP, PAST_USER_SPACE + 16);
+    printf("signalprobe: sigreturn kernel addresses OK\n");
 
     pid_t child = fork();
     if (child < 0) { fail("fork"); }

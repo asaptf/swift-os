@@ -271,7 +271,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 73 | `pkg_stream_write` | `buf`, `count` | 0 or negative error |
 | 74 | `pkg_stream_commit` | none | 0 or negative error |
 | 75 | `pkg_stream_abort` | none | 0 or negative error |
-| 76 | `sigreturn` | none | restores a kernel-built signal frame |
+| 76 | `sigreturn` | none | restores a kernel-built signal frame; only the condition flags of the saved PSTATE are used, and a PC or SP outside user space ends the process with `SIGSEGV` |
 | 77 | `log_read` | `buf`, `cap`, `max_count` | bytes written or negative error |
 | 78 | `socketpair` | `fds*`, `flags` | 0 or negative error |
 | 79 | `pkg_files` | `name`, `buf`, `cap` | bytes needed or negative error |

@@ -47,6 +47,17 @@ await() {
   return 1
 }
 
+# The probe tries to break out to EL1, so also stop as soon as the kernel panics.
+await_probe() {
+  local n=0
+  while (( n < 1200 )); do
+    grep -qF "SIGNALPROBE-OK" "$LOG" 2>/dev/null && return 0
+    grep -qE "panic:|signalprobe: FAIL" "$LOG" 2>/dev/null && { sleep 1; return 1; }
+    sleep 0.1; n=$((n + 1))
+  done
+  return 1
+}
+
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (signal driver) ---" >&2
@@ -79,7 +90,7 @@ send_line 'swordfish'
 await "M12c: shell ready" 120 || drive_fail "root shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line '/bin/signalprobe'
-await "SIGNALPROBE-OK" 120 || drive_fail "/bin/signalprobe did not report success"
+await_probe || drive_fail "/bin/signalprobe did not report success"
 send_line 'exit'
 await "M12c: session ended" 60 || true
 
@@ -93,6 +104,9 @@ for marker in \
   "signalprobe: kill self probe OK" \
   "signalprobe: sigaction ignore/old OK" \
   "signalprobe: custom handler frame OK" \
+  "signalprobe: sigreturn condition flags OK" \
+  "signalprobe: sigreturn privileged state OK" \
+  "signalprobe: sigreturn kernel addresses OK" \
   "signalprobe: child SIGTERM status OK" \
   "signalprobe: multi-signal default terminate OK" \
   "SIGNALPROBE-OK"; do
@@ -103,6 +117,13 @@ for marker in \
     ok=0
   fi
 done
+
+# sigreturn has to refuse these addresses itself. If it lets one through, the
+# process still dies with SIGSEGV, but from a fault that the kernel reports.
+if sed -n '/sigreturn with kernel PC/,/sigreturn kernel addresses OK/p' <<<"$clean" | grep -qF "EL0 fault"; then
+  echo "FAIL: sigreturn returned to EL0 with an address outside user space" >&2
+  ok=0
+fi
 
 if (( ok )); then exit 0; fi
 echo "--- serial (signalprobe region) ---" >&2

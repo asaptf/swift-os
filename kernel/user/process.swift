@@ -4327,6 +4327,9 @@ func processInstallSignalFrame(sig: Int, handler: UInt, restorer: UInt,
     return true
 }
 
+/// sigreturn: load the registers saved by processInstallSignalFrame back into the
+/// trap frame. They were in user memory, so the process may have changed them.
+/// Anything it could not set at EL0 by itself is replaced or refused here.
 func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
     let me = currentProcessSlot()
     guard processSlotValid(me) && pSignalFrameActive[me] else {
@@ -4350,6 +4353,13 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
     while i < trapFrameWords {
         frame[i] = words[signalFrameHeaderWords + i]
         i += 1
+    }
+    // Check the kernel's copy: another thread can still write to the user's one.
+    frame[trapFrameSPSRIndex] = userModeSPSR(frame[trapFrameSPSRIndex])
+    guard userAddressIsValid(frame[trapFrameELRIndex]),
+          userStackPointerIsValid(frame[trapFrameSPIndex]) else {
+        processTerminateBySignal(SIGSEGV)
+        return
     }
     clearSignalFrameState(me)
 }

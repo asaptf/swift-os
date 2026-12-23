@@ -10121,3 +10121,31 @@ argument. ash reaps the finished command, then asks with `WNOHANG` whether anyth
 else has exited, and the kernel blocks until the background job ends. With a trial
 kernel that honours `WNOHANG` the shell comes back every time, on one CPU and on four.
 CR2 above was the same bug seen from another side.
+
+### sigreturn could return to the kernel (2026-12-23)
+
+`sigreturn` loaded the whole trap frame back from the user stack and checked only a
+magic word. The frame includes SPSR and ELR, which set the exception level and the
+address that `eret` goes to. A handler that changed them could therefore continue at
+EL1, at an address of its choice.
+
+Confirmed on the old kernel with `/bin/signalprobe`, on one CPU and on four. With EL1h
+in the saved SPSR the kernel panicked with ESR `0x8600000F`: an instruction fetch at
+EL1 from the program's own code page. Only PXN on user pages stopped it there; it
+would not stop a jump into kernel code. An AArch32 state in SPSR also panicked the
+kernel, because the vectors for AArch32 are treated as kernel bugs.
+
+`processSignalReturn` now keeps only N, Z, C and V from the saved SPSR. All other bits
+become zero, which means EL0t, AArch64 and interrupts enabled. A PC or SP outside the
+user window ends the process with SIGSEGV. The checks run on the kernel's copy of the
+frame, because another thread can write to the user's copy at any time. The remaining
+registers in the frame (x0-x30, TPIDR_EL0, FP/SIMD) can be set at EL0 anyway.
+
+No other path takes SPSR from user memory: exec, thread start and handler entry write
+zero, and fork copies the trap frame from the parent's kernel stack. The handler
+address, the restorer and the ELF entry point are still not checked, but they are only
+ever entered at EL0, where a bad address is an ordinary fault of the process.
+
+Tests: `make signal-test` and `make user-access-test`. `SMP_CPUS=4 ./tests/signal_test.sh`
+runs the probe on four CPUs (needs `build/virt-smp4.dtb`); the ptysig, uvsignal and tty
+tests take the same variable.
