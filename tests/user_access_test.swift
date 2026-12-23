@@ -27,6 +27,7 @@ var uaTtbr: UInt = 0x1000
 
 func processCurrentAddressSpace() -> UInt { uaTtbr }
 func processCurrentAddressSpaceActiveCpuMask() -> UInt64 { 1 }
+func processWithCurrentAddressSpaceLocked<T>(_ body: () -> T) -> T { body() }
 func address_space_translate(_ ttbr0: UInt, _ va: UInt) -> UInt {
     let pb = va & ~(PageAllocator.pageSize - 1)
     return uaMapped.contains(pb) ? (pb | 0x1) : 0     // any nonzero "PA"

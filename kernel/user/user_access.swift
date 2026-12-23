@@ -68,15 +68,19 @@ private func userRangeWritable(_ va: UInt, _ count: UInt) -> Bool {
     let ttbr0 = processCurrentAddressSpace()
     if ttbr0 == 0 { return false }
 
-    var page = va & ~userAccessPageMask
-    let lastPage = last & ~userAccessPageMask
-    let activeMask = processCurrentAddressSpaceActiveCpuMask()
-    while true {
-        if !addressSpacePrepareWriteForActiveCpuMask(ttbr0, page, activeMask) { return false }
-        if page == lastPage { break }
-        page += PageAllocator.pageSize
+    // Locked, because a COW leaf is replaced here and a sibling thread may be writing
+    // to the same page.
+    return processWithCurrentAddressSpaceLocked {
+        var page = va & ~userAccessPageMask
+        let lastPage = last & ~userAccessPageMask
+        let activeMask = processCurrentAddressSpaceActiveCpuMask()
+        while true {
+            if !addressSpacePrepareWriteForActiveCpuMask(ttbr0, page, activeMask) { return false }
+            if page == lastPage { break }
+            page += PageAllocator.pageSize
+        }
+        return true
     }
-    return true
 }
 
 func userReadableBuffer(_ va: UInt, _ count: UInt) -> UnsafePointer<UInt8>? {

@@ -1257,11 +1257,12 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
         if isWrite && isPermissionFault {
             let ttbr0 = processCurrentAddressSpace()
             if ttbr0 != 0 {
-                if addressSpaceHandleCowFaultForActiveCpuMask(ttbr0,
-                                                              far,
-                                                              processCurrentAddressSpaceActiveCpuMask()) {
-                    return
+                let resolved = processWithCurrentAddressSpaceLocked {
+                    addressSpaceHandleCowFaultForActiveCpuMask(ttbr0,
+                                                               far,
+                                                               processCurrentAddressSpaceActiveCpuMask())
                 }
+                if resolved { return }
             }
         }
     }

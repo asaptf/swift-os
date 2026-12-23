@@ -513,8 +513,7 @@ enum FilePageFill {
 
 // I2b: demand-fault one page of a lazily-reserved file-backed region: allocate a
 // frame, fill it with `contentLen` bytes from the disk extent (the rest left zero)
-// and map it with `prot`. The caller must keep two fills of one address space from
-// running at the same time (processHandleFileFault's lock).
+// and map it with `prot`. The caller holds the address-space lock.
 //
 // No TLB shootdown: the entry goes from invalid to valid, and a CPU never caches an
 // invalid one. A barrier is enough for every CPU to find the page on its next walk.

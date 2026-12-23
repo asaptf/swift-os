@@ -374,8 +374,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/exec.swift:elfBufPages`
 - `kernel/user/process.swift:currentProcByCpu`
 - `kernel/user/process.swift:fileDemandFaults`
-- `kernel/user/process.swift:fileDemandLogged`
-- `kernel/user/process.swift:fileFaultSpinLock`
 - `kernel/user/process.swift:idleTicks`
 - `kernel/user/process.swift:lastPairDispatchCountA`
 - `kernel/user/process.swift:lastPairDispatchCountB`
@@ -484,6 +482,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processDefaultMultiCpuEl0`
 - `kernel/user/process.swift:processDispatchTelemetryCount`
 - `kernel/user/process.swift:processOffAddressSpaceCpuMask`
+- `kernel/user/process.swift:processOffAddressSpaceLock`
 - `kernel/user/process.swift:processOffAnonVmaTables`
 - `kernel/user/process.swift:processOffBrk`
 - `kernel/user/process.swift:processOffCpuTicks`
@@ -599,19 +598,18 @@ manifest entries left behind after globals move or disappear.
   run-any placement policy for independent EL0 processes that round-robins over
   CPU0 plus active secondary scheduler CPUs while keeping migration, work
   stealing, and concurrent mmap/brk mutation in one shared address space out of
-  scope.
-- The file-backed mmap VMA table, anonymous mmap reservation table,
-  signal-frame metadata, restorer metadata, and demand-fault counters are
-  process-owned today, but still live in global arrays and must be protected
-  before a single address space can fault, deliver signals, or mutate mappings
-  concurrently on multiple CPUs.
-- Of these, file-backed page faults are now safe: the `file-fault` lock covers the
-  page check, the fill, the page-table entry, the resident count and the demand-fault
-  counters. mmap, munmap, mprotect and brk still only mask IRQs on their own CPU, so
-  they are not safe against each other or against a fault on another CPU.
+  scope. The last of these is supported since 2026-12-23, see the next item.
+- The mapping state of a process is protected by its `address-space` lock, which lives
+  in the slot of the leader (`processOffAddressSpaceLock`): the user page tables, the
+  break, the mmap cursor, both VMA tables and the resident count. The
+  memory syscalls, file and COW faults, the write check of user buffers and `fork` take
+  it. `exec` does not, and frees the address space even if other threads still run in
+  it. `fileDemandFaults` is counted atomically.
 - Page-table changes flush the TLBs with broadcast invalidates. The
   `smpTlbShootdown*` globals now belong to the S3c boot self-test alone, which has one
   requester at a time.
+- Signal-frame metadata and restorer metadata are process-owned, but still live in
+  global arrays without a lock.
 - The virtio-blk request slot, bounce sector and DMA buffer are protected by the
   `virtio-blk` lock in the range read, write and flush functions. The update-store and
   ESP paths select a device and then make several calls; they do not take it.

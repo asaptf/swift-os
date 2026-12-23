@@ -15,6 +15,17 @@ space. `/bin/vmraceprobe` shows each gap below on the old kernel.
   then `dsb`). They need no request, no answers and no timeout. An IPI could not work
   under a spinlock anyway: a CPU that waits for the same lock has its interrupts
   masked and never answers. The IPI path is left only as the S3c boot self-test.
+- **One lock per address space.** The memory syscalls only masked the interrupts of
+  their own CPU. The `address-space` spinlock in the slot of the leader now covers the
+  page tables, the break, the mmap cursor, the VMAs and the resident count, for the
+  syscalls, both kinds of page fault, the COW preparation of user buffers, and `fork`.
+  It replaces `file-fault`. A thread that forks or maps a ring or a device now uses the
+  state of its leader and not its own stale copy.
+
+Lock order: `vfs`, `address-space`, then package store, `virtio-blk`, process slots,
+heap, PMM. The vfs lock is first because vfs code checks user buffers while it holds
+it. So the cell's page cap and the extent of a mapped file are looked up before the
+address-space lock is taken.
 
 **Gates.** `make vm-race-test` runs the probe on one CPU and on four.
 
@@ -79,7 +90,8 @@ fifth turned the fault into a hang.
   exit of the main thread now stops them too. They used to stay behind, running or
   parked on an address space that had been freed.
 
-Lock order: `file-fault`, then `virtio-blk`, then the PMM lock.
+Lock order: `file-fault`, then `virtio-blk`, then the PMM lock. (The `address-space`
+lock has since taken the place of `file-fault`, see above.)
 
 **Gates.** `make mmap-test` runs `/bin/mmapdemo` on one CPU and on four: four
 threads read the same fresh file pages, then the test checks the bytes, the

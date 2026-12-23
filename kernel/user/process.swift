@@ -78,6 +78,7 @@ private var processOffWait = 0
 private var processOffBrk = 0
 private var processOffMmapTop = 0
 private var processOffThreadLeader = 0
+private var processOffAddressSpaceLock = 0
 private var processOffFileVmas = 0
 private var processOffAnonVmaTables = 0
 private var processOffNameLen = 0
@@ -234,15 +235,41 @@ private var pMmapTop = ProcessSlotField<UInt>()
 // points at its creator's leader). Memory syscalls resolve through it so threads
 // carve from ONE cursor — a private per-thread copy handed out OVERLAPPING regions
 // in the shared address space, corrupting memory (intermittent V8-init SIGSEGV).
-// -1 = uninitialised → identity. The memory critical sections additionally mask
-// IRQs: processOnTick preempts at EL1, so two threads could otherwise interleave
-// inside mmap and race the cursor / page tables.
+// -1 = uninitialised → identity.
 private var pThreadLeader = ProcessSlotField<Int>()
 
 func processMemLeader(_ slot: Int) -> Int {
     guard processSlotValid(slot) else { return slot }
     let l = pThreadLeader[slot]
     return processSlotValid(l) ? l : slot
+}
+
+// The address-space lock, one per process, in the slot of its leader. It guards the
+// page tables, pBrk, pMmapTop, the VMAs and pResPages against the other threads of
+// the process, which may be in a memory syscall or a page fault on another CPU.
+//
+// Order: vfs, address-space, then package store, block device, process slots, heap,
+// PMM. The vfs lock comes first because vfs code checks user buffers while it holds
+// it. So look up whatever needs the vfs lock before taking this one. Nothing under it
+// may yield, or wait for another CPU to take an interrupt.
+private func processAddressSpaceLockPointer(_ leader: Int) -> UnsafeMutablePointer<SpinLock> {
+    processSlotElemPtr(processOffAddressSpaceLock, leader)
+}
+
+private func processAddressSpaceLock(_ leader: Int) -> UInt64 {
+    spinLockAcquire(processAddressSpaceLockPointer(leader))
+}
+
+private func processAddressSpaceUnlock(_ leader: Int, _ daif: UInt64) {
+    spinLockRelease(processAddressSpaceLockPointer(leader), daif)
+}
+
+/// Run `body` with the address space of the current process locked.
+func processWithCurrentAddressSpaceLocked<T>(_ body: () -> T) -> T {
+    let leader = processMemLeader(currentProcessSlot())
+    let daif = processAddressSpaceLock(leader)
+    defer { processAddressSpaceUnlock(leader, daif) }
+    return body()
 }
 
 // I2b: per-process file-backed mmap regions (lazy / demand-paged). A region
@@ -259,10 +286,9 @@ private struct FileVma {
 }
 private let maxFileVmas = 8
 private var pFileVmas = ProcessSlotStripeField<FileVma>(fieldOffset: 0, perSlot: 8)
-// Cumulative count of file-backed demand faults serviced (observability), and a
-// one-shot guard so the "demand paging active" marker is logged just once.
+// Cumulative count of file-backed demand faults serviced (observability). The first
+// one logs the "demand paging active" marker.
 var fileDemandFaults: UInt64 = 0
-private var fileDemandLogged = false
 
 // NPM8: anonymous reservations for V8-style reserve/commit/decommit flows.
 // A PROT_NONE mmap records VA only; mprotect later commits pages by allocating
@@ -642,6 +668,7 @@ private func processEnsureSlotLayout() {
     processOffBrk = place(UInt.self, count: n)
     processOffMmapTop = place(UInt.self, count: n)
     processOffThreadLeader = place(Int.self, count: n)
+    processOffAddressSpaceLock = place(SpinLock.self, count: n)
     processOffFileVmas = place(FileVma.self, count: n * maxFileVmas)
     processOffAnonVmaTables = place(UInt.self, count: n)
     processOffNameLen = place(Int.self, count: n)
@@ -749,6 +776,7 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pBrk[slot] = 0
         pMmapTop[slot] = 0
         pThreadLeader[slot] = -1
+        processAddressSpaceLockPointer(slot).initialize(to: SpinLock("address-space"))
         pAnonVmaTables[slot] = 0
         pNameLen[slot] = 0
         pSecurity[slot] = processDefaultSecurityContext()
@@ -4162,10 +4190,23 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     guard parent >= 0 else { return Errno.again.code }
     let child = allocSlot()
     if child < 0 { return Errno.again.code } // EAGAIN
-    if !anonVmasCopy(child, parent) { return Errno.noMem.code }
 
-    let childTtbr0 = addressSpaceCloneForActiveCpuMask(pTtbr0[parent],
-                                                       processAddressSpaceActiveCpuMaskForSlot(parent))
+    // The page tables and what describes them have to be copied in one go, and from the
+    // leader: a thread that forks has only stale copies of the break and the VMAs.
+    let leader = processMemLeader(parent)
+    let memDaif = processAddressSpaceLock(leader)
+    var childTtbr0: UInt = 0
+    if anonVmasCopy(child, leader) {
+        childTtbr0 = addressSpaceCloneForActiveCpuMask(pTtbr0[leader],
+                                                       processAddressSpaceActiveCpuMaskForSlot(leader))
+    }
+    // The COW clone preserves every mapped user page (including mmap'd regions),
+    // so the child inherits the parent's mmap cursor verbatim.
+    pBrk[child] = pBrk[leader]
+    pMmapTop[child] = pMmapTop[leader]
+    fileVmasCopy(child, leader)
+    let residentPages = pResPages[leader]
+    processAddressSpaceUnlock(leader, memDaif)
     if childTtbr0 == 0 { return Errno.noMem.code } // ENOMEM
 
     let kstack = pmmAllocPages(kernelStackPages)
@@ -4191,23 +4232,17 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     pKilled[child] = false
     pThreadFatalSignal[child] = 0
     pWait[child] = waitNone
-    pBrk[child] = pBrk[parent]
-    // The COW clone preserves every mapped user page (including mmap'd regions),
-    // so the child inherits the parent's mmap cursor verbatim.
     pThreadLeader[child] = child // fork creates a new address space: own arena
-    pMmapTop[child] = pMmapTop[parent]
-    fileVmasCopy(child, parent)
     pIsThread[child] = false
     clearSignalFrameState(child)
     processSignalClearAllPending(child) // POSIX: pending signals are not inherited
     processSignalInheritMask(from: parent, to: child)
     processSignalCopyDispositions(from: parent, to: child)
-    // The COW address-space clone preserves the child's logical mapped
-    // footprint; physical frames are copied lazily on write. CPU/time start
-    // fresh.
     pCpuTicks[child] = 0
     pStartTick[child] = systemTicks
-    pResPages[child] = pResPages[parent]
+    // The clone preserves the logical mapped footprint; physical frames are copied
+    // lazily on write.
+    pResPages[child] = residentPages
     pWakeTick[child] = 0
     pSchedulerQuiesced[child] = false
     pReparentedOrphan[child] = false
@@ -4747,13 +4782,19 @@ func processCellResidentPages(_ cellRaw: UInt32) -> Int {
 /// short-circuits on a single integer compare — no vfsLock, no aggregate scan. Only
 /// a member of an explicitly capped cell takes the lock + bounded scan, on the slow
 /// memory-growth path where the cost is already dwarfed by page allocation.
-func processCellGrowthAllowed(_ slot: Int, addPages: Int) -> Bool {
-    if addPages <= 0 { return true }
+///
+/// `cap` comes from processCellPageCap, which takes the vfs lock and so has to be
+/// called before the address-space lock is taken.
+private func processCellGrowthAllowed(_ slot: Int, addPages: Int, cap: Int) -> Bool {
+    if addPages <= 0 || cap <= 0 { return true }
+    return processCellResidentPages(pSecurity[slot].cell.raw) + addPages <= cap
+}
+
+/// The page cap of the cell that process `slot` belongs to, or 0 for none.
+private func processCellPageCap(_ slot: Int) -> Int {
     let cellRaw = pSecurity[slot].cell.raw
-    if cellRaw == globalCell.raw { return true }   // common case: no lock, no scan
-    let cap = vfsCellPageCap(cellRaw: cellRaw)
-    if cap <= 0 { return true }                    // uncapped cell — unaffected
-    return processCellResidentPages(cellRaw) + addPages <= cap
+    if cellRaw == globalCell.raw { return 0 }      // common case: no lock, no scan
+    return vfsCellPageCap(cellRaw: cellRaw)
 }
 
 /// C7b: the CellId raw tag of a process slot (globalCell.raw for an unknown/dead
@@ -5098,10 +5139,9 @@ func processSbrk(_ incr: Int) -> UInt {
     let fail = UInt(bitPattern: -1)
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return fail }
-    // Serialize against a sibling thread preempting mid-grow (processOnTick yields
-    // at EL1); the heap/arena state is shared across the thread group.
-    let daif = irq_save()
-    defer { irq_restore(daif) }
+    let cap = processCellPageCap(me)
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     let old = pBrk[me]
     if incr == 0 { return old }
 
@@ -5119,7 +5159,7 @@ func processSbrk(_ incr: Int) -> UInt {
         // Pages left over from an earlier shrink are already charged.
         let pages = (newTop - oldTop) / PageAllocator.pageSize
         let missing = Int(pages) - mappedPageCount(pTtbr0[me], oldTop, pages)
-        if !processCellGrowthAllowed(me, addPages: missing) { return fail }
+        if !processCellGrowthAllowed(me, addPages: missing, cap: cap) { return fail }
         let activeMask = processAddressSpaceActiveCpuMaskForSlot(me)
         var va = oldTop
         // Leftover pages run up without a gap from the break, so from the first
@@ -5191,11 +5231,9 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
     func err(_ e: Int) -> UInt { UInt(bitPattern: e) }
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return err(-22) } // EINVAL
-    // The mmap arena (cursor + VMAs + page tables) is shared across the thread
-    // group; mask IRQs so a sibling thread cannot preempt (processOnTick yields at
-    // EL1) and carve an overlapping region from the same cursor.
-    let daif = irq_save()
-    defer { irq_restore(daif) }
+    let cap = processCellPageCap(me)
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if len == 0 { return err(-22) }
     // W^X up front (also enforced in protPageDesc for committed pages).
     if (prot & PROT_WRITE) != 0 && (prot & PROT_EXEC) != 0 { return err(-22) }
@@ -5221,7 +5259,7 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
         let live = mappedPageCount(pTtbr0[me], addr, pages)
         // C7a: a fixed commit that re-protects PROT_NONE pages grows the resident
         // set by (pages - live); refuse if that would push the cell over its cap.
-        if prot != PROT_NONE && !processCellGrowthAllowed(me, addPages: Int(pages) - live) {
+        if prot != PROT_NONE && !processCellGrowthAllowed(me, addPages: Int(pages) - live, cap: cap) {
             return err(-12) // ENOMEM
         }
         let unmapRc = addressSpaceMunmapForActiveCpuMask(pTtbr0[me],
@@ -5258,7 +5296,7 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
     }
 
     // C7a: refuse a committing mmap that would push this member's cell over its cap.
-    if !processCellGrowthAllowed(me, addPages: Int(pages)) {
+    if !processCellGrowthAllowed(me, addPages: Int(pages), cap: cap) {
         anonVmasDeactivateOverlap(me, base, pages)
         return err(-12) // ENOMEM
     }
@@ -5297,8 +5335,6 @@ func processMmapFile(_ fd: Int, _ len: UInt, _ prot: Int32) -> UInt {
     func err(_ e: Int) -> UInt { UInt(bitPattern: e) }
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return err(-22) } // EINVAL
-    let daif = irq_save() // shared arena cursor — see processMmap
-    defer { irq_restore(daif) }
     if len == 0 { return err(-22) }
     // Read-only file views only for now (model weights); write/exec is future work.
     if prot != PROT_READ { return err(-22) }
@@ -5308,6 +5344,8 @@ func processMmapFile(_ fd: Int, _ len: UInt, _ prot: Int32) -> UInt {
     if mapLen == 0 { return err(-22) }
     let pages = roundUpPages(mapLen)
     let bytes = pages * PageAllocator.pageSize
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if pMmapTop[me] < userMmapFloor + bytes { return err(-12) } // ENOMEM: arena full
     let base = pMmapTop[me] - bytes
     if !fileVmaAdd(me, base, pages, diskImage, UInt(diskOff), mapLen, prot) { return err(-12) }
@@ -5329,14 +5367,17 @@ func processMmapFile(_ fd: Int, _ len: UInt, _ prot: Int32) -> UInt {
 /// create-then-map-by-id model the syscall ABI is built around.
 func processMapSharedFrames(_ basePA: UInt, _ pages: UInt) -> UInt {
     func err(_ e: Int) -> UInt { UInt(bitPattern: e) }
-    let me = currentProcessSlot()
+    let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return err(-22) }       // EINVAL
     if pages == 0 { return err(-22) }
     let bytes = pages * PageAllocator.pageSize
+    let cap = processCellPageCap(me)
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if pMmapTop[me] < userMmapFloor + bytes { return err(-12) }  // ENOMEM: arena full
     // C7a: mapping a shared ring grows this member's resident set by `pages`; refuse
     // if that would push the cell over its cap (before any frame is referenced).
-    if !processCellGrowthAllowed(me, addPages: Int(pages)) { return err(-12) }
+    if !processCellGrowthAllowed(me, addPages: Int(pages), cap: cap) { return err(-12) }
     let base = pMmapTop[me] - bytes
     let activeMask = processAddressSpaceActiveCpuMaskForSlot(me)
     var i: UInt = 0
@@ -5375,7 +5416,7 @@ func processMapSharedFrames(_ basePA: UInt, _ pages: UInt) -> UInt {
 /// Returns the base VA, or a negative errno encoded in the UInt (like processMmap).
 func processDeviceMmap(_ fd: Int, _ lenHint: UInt) -> UInt {
     func err(_ e: Int) -> UInt { UInt(bitPattern: e) }
-    let me = currentProcessSlot()
+    let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return err(-22) } // EINVAL
     let w = vfsDeviceMmioWindow(fd: fd)
     if w.err != 0 { return err(w.err) }
@@ -5388,6 +5429,8 @@ func processDeviceMmap(_ fd: Int, _ lenHint: UInt) -> UInt {
     let pageOffset = w.base - pageBase
     let pages = roundUpPages(pageOffset + want)
     let bytes = pages * pageSize
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if pMmapTop[me] < userMmapFloor + bytes { return err(-12) } // ENOMEM: arena full
     let base = pMmapTop[me] - bytes
     if !anonVmaAdd(me, base, pages) { return err(-12) }
@@ -5428,47 +5471,53 @@ func processVirtToPhys(_ va: UInt, _ handleFd: Int) -> UInt {
     return pa
 }
 
-// One file page is filled at a time. Threads of one process fault on the same pages
-// at the same moment, so the check, the frame, the page table entry and the counters
-// have to change together. Taken before the package-store, block and PMM locks.
-// Nothing under it may wait for another CPU to take an interrupt.
-private var fileFaultSpinLock = SpinLock("file-fault")
-
-/// I2b: service a translation fault on a lazily-reserved file-backed region. Returns
-/// true if `faultVA` fell in such a region and its page is mapped now, whether by
-/// this call or by a sibling thread that got there first: the access is then simply
-/// retried. If it was not allowed (a write to a read-only page), the retry raises a
-/// permission fault, which must not be passed here. False means a real fault.
+/// I2b: service a translation fault on a page of a lazily-reserved file-backed region.
+/// Returns true if the page is mapped now, whether by this call or by a sibling thread
+/// that got there first: the access is then simply retried. If it was not allowed (a
+/// write to a read-only page), the retry raises a permission fault, which must not be
+/// passed here. False means a real fault.
 func processHandleFileFault(_ faultVA: UInt) -> Bool {
+    if !userAddressIsValid(faultVA) { return false }
     // Resolve to the group leader: a thread faulting on the shared address space
     // must consult the leader's file VMAs.
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return false }
     let pageSize = PageAllocator.pageSize
     let pageVA = faultVA & ~(pageSize - 1)
+
+    // IRQs stay masked for the one polled 4 KiB read of the fill.
+    let daif = processAddressSpaceLock(me)
+    // Not only file pages: an mmap(MAP_FIXED) of a sibling unmaps the old page and maps
+    // the new one under the lock, and the access may have hit the gap between the two.
+    var fill = FilePageFill.present
+    if address_space_translate(pTtbr0[me], pageVA) == 0 {
+        fill = processFillFilePageLocked(me, pageVA)
+        if fill == .filled { pResPages[me] += 1 }
+    }
+    processAddressSpaceUnlock(me, daif)
+
+    if fill == .filled {
+        let before = withUnsafeMutablePointer(to: &fileDemandFaults) { smpAtomicFetchAdd($0, 1) }
+        if before == 0 { klog(.info, "vm", "demand-paged file mmap active") }
+    }
+    return fill != .failed
+}
+
+/// Read and map the page of the file region that covers `pageVA`, if there is one.
+private func processFillFilePageLocked(_ me: Int, _ pageVA: UInt) -> FilePageFill {
+    spinLockAssertHeld(processAddressSpaceLockPointer(me))
+    let pageSize = PageAllocator.pageSize
     for i in 0..<maxFileVmas {
         let v = pFileVmas[me * maxFileVmas + i]
         if !v.active { continue }
         if pageVA < v.base || pageVA >= v.base + v.pages * pageSize { continue }
-        let contentStart = ((pageVA - v.base) / pageSize) * pageSize
+        let contentStart = pageVA - v.base
         let remaining = v.fileLen > contentStart ? v.fileLen - contentStart : 0
         let contentLen = remaining < pageSize ? remaining : pageSize
-        // IRQs stay masked for the one polled 4 KiB read of the fill.
-        let daif = withUnsafeMutablePointer(to: &fileFaultSpinLock) { spinLockAcquire($0) }
-        let fill = addressSpaceFillFilePage(pTtbr0[me], pageVA, v.diskImage,
-                                            v.diskOffset + contentStart, contentLen, v.prot)
-        var firstEver = false
-        if fill == .filled {
-            pResPages[me] += 1
-            fileDemandFaults += 1
-            firstEver = !fileDemandLogged
-            fileDemandLogged = true
-        }
-        withUnsafeMutablePointer(to: &fileFaultSpinLock) { spinLockRelease($0, daif) }
-        if firstEver { klog(.info, "vm", "demand-paged file mmap active") }
-        return fill != .failed
+        return addressSpaceFillFilePage(pTtbr0[me], pageVA, v.diskImage,
+                                        v.diskOffset + contentStart, contentLen, v.prot)
     }
-    return false
+    return .failed
 }
 
 /// munmap(addr, len): unmap and free `len` (rounded up) bytes at `addr`. addr
@@ -5476,8 +5525,8 @@ func processHandleFileFault(_ faultVA: UInt) -> Bool {
 func processMunmap(_ addr: UInt, _ len: UInt) -> Int {
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return Errno.invalid.code }
-    let daif = irq_save() // shared arena — see processMmap
-    defer { irq_restore(daif) }
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if len == 0 { return Errno.invalid.code }
     if (addr & (PageAllocator.pageSize - 1)) != 0 { return Errno.invalid.code } // EINVAL: unaligned
     let pages = roundUpPages(len)
@@ -5537,8 +5586,9 @@ func processMunmap(_ addr: UInt, _ len: UInt) -> Int {
 func processMprotect(_ addr: UInt, _ len: UInt, _ prot: Int32) -> Int {
     let me = processMemLeader(currentProcessSlot())
     guard me >= 0 else { return Errno.invalid.code }
-    let daif = irq_save() // shared arena — see processMmap
-    defer { irq_restore(daif) }
+    let cap = processCellPageCap(me)
+    let daif = processAddressSpaceLock(me)
+    defer { processAddressSpaceUnlock(me, daif) }
     if len == 0 { return Errno.invalid.code }
     if (addr & (PageAllocator.pageSize - 1)) != 0 { return Errno.invalid.code }
     let pages = roundUpPages(len)
@@ -5577,7 +5627,7 @@ func processMprotect(_ addr: UInt, _ len: UInt, _ prot: Int32) -> Int {
             if address_space_translate(pTtbr0[me], addr + j * PageAllocator.pageSize) == 0 { toCommit += 1 }
             j += 1
         }
-        if !processCellGrowthAllowed(me, addPages: toCommit) { return Errno.noMem.code }
+        if !processCellGrowthAllowed(me, addPages: toCommit, cap: cap) { return Errno.noMem.code }
         var committed = 0
         var i: UInt = 0
         while i < pages {
