@@ -1207,6 +1207,8 @@ func irqHandler(_ framePointer: UnsafeMutableRawPointer) {
         processOnTick(fromEL0: fromEL0)  // preempt the current EL0 process + CPU accounting
     } else if interruptId == physicalTimerIrq && processSecondarySchedulerCanTickForCurrentCpu() {
         processOnTick(fromEL0: fromEL0)
+    } else if interruptId == uartIrqId {
+        processOnConsoleInput()
     }
 
     // A signal can be raised by another CPU or another process at any time, so

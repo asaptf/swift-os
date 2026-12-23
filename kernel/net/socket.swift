@@ -414,7 +414,7 @@ private func netAwaitDHCP(xid: UInt32, messageType: UInt8, timeoutMs: Int) -> DH
         if timeoutMs > 0 && systemTicks - start >= ticks {
             return DHCPLease()
         }
-        wfi()
+        processWaitForTick()
     }
 }
 
@@ -697,7 +697,7 @@ private func netResolve(_ ip: IPv4, timeoutMs: Int) -> Bool {
         netUnlock(daif)
         if resolved { return true }
         if signalPendingForCurrent() { return false }
-        wfi()
+        processWaitForTick()
     }
     daif = netLock()
     let resolved = gNet.arp.lookup(ip) != nil
@@ -915,7 +915,7 @@ func socketSendv6(_ s: Int, dstIPv6: IPv6, dstPort: UInt16, src: UnsafeRawPointe
             }
             netUnlock(daif)
             if signalPendingForCurrent() { return Errno.intr.code }
-            wfi()
+            processWaitForTick()
         }
         daif = netLock()
     }
@@ -975,7 +975,7 @@ func socketRecv(_ s: Int, dst: UnsafeMutableRawPointer, cap: Int,
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 }
 
@@ -1020,7 +1020,7 @@ func socketRecvV6(_ s: Int, dst: UnsafeMutableRawPointer, cap: Int,
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 }
 
@@ -1195,7 +1195,7 @@ func tcpAccept(_ s: Int, timeoutMs: Int) -> Int {
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 }
 
@@ -1283,7 +1283,7 @@ func socketConnect(_ s: Int, dstIP: IPv4, dstPort: UInt16, timeoutMs: Int) -> In
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 }
 
@@ -1317,7 +1317,7 @@ func tcpRecv(_ c: Int, dst: UnsafeMutableRawPointer, cap: Int, timeoutMs: Int, p
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 }
 

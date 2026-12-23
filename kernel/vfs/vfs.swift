@@ -3659,7 +3659,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
                 if !socketWriteOpen(file.node) { return written > 0 ? written : Errno.pipe.code }
                 if (file.flags & oNonblock) != 0 { return written > 0 ? written : Errno.again.code }
                 if signalPendingForCurrent() { return written > 0 ? written : Errno.intr.code }
-                wfi()
+                processWaitForTick()
             }
             return written
         }
@@ -5438,8 +5438,7 @@ func vfsPoll(fds fdsVA: UInt, nfds: UInt, timeout: Int) -> Int {
 
     // How we wait when no fd is ready yet:
     //   - tty/vnode fds become ready via the UART RX IRQ (or the timer for the
-    //     timeout), so we block with `wfi()` exactly like ttyRead — no scheduler
-    //     yield, so a single foreground reader does not busy-spin.
+    //     timeout), so we sleep with processWaitForTick() exactly like ttyRead.
     //   - a pipe or endpoint only becomes ready when *another* process writes,
     //     sends, receives, or closes its peer, so we must yield the CPU
     //     (processYieldForIO) to let that peer run. That cooperative-yield-from-
@@ -5466,7 +5465,7 @@ func vfsPoll(fds fdsVA: UInt, nfds: UInt, timeout: Int) -> Int {
         if ready > 0 || timeout == 0 { return ready }
         if timeout > 0 && systemTicks - startTicks >= timeoutTicks { return 0 }
         if signalPendingForCurrent() { return Errno.intr.code }
-        if hasPeerDriven { processYieldForIO() } else { wfi() }
+        if hasPeerDriven { processYieldForIO() } else { processWaitForTick() }
     }
 }
 

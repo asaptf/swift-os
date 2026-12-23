@@ -203,7 +203,7 @@ func ttyRead(buffer: UInt, count: UInt) -> Int {
     enable_irq()
     while cookedCount() == 0 {
         if signalPendingForCurrent() { return Errno.intr.code }
-        wfi()
+        processWaitForTick()
     }
 
     var n = 0

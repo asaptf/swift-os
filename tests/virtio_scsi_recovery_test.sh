@@ -126,8 +126,7 @@ timeouts='virtio-scsi: request timed out'
 # The probe writes and fsyncs a few hundred files, so the stall lands inside it.
 remote '/bin/systemdiskprobe write' > "$WORK/write.txt" 2> "$WORK/write.err" &
 PROBE=$!
-await 'sshd: publickey auth accepted for root' 60 || fail "probe session did not authenticate"
-sleep 3
+await 'exec loaded from disk /bin/systemdiskprobe' 60 || fail "the write probe did not start"
 kill -0 "$PROBE" 2>/dev/null || fail "the write probe finished before the stall; nothing was interrupted"
 # Writes only, so the request that times out is certain to be one of the probe's.
 throttle 0 0 1

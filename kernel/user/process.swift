@@ -4187,6 +4187,32 @@ func processYieldForIO() {
     yieldToScheduler()
 }
 
+/// Sleep inside a blocking syscall until the next tick or console input. For waits that
+/// no other process ends: a socket (the NIC is polled) and the console. The caller checks
+/// its condition again afterwards, in a loop.
+///
+/// The process really blocks. Executing `wfi` here instead would keep it the running
+/// process, and everything else on this CPU would stand still until the next tick.
+func processWaitForTick() {
+    let me = currentProcessSlot()
+    if me < 0 { wfi(); return } // kernel code during boot
+    pWakeTick[me] = systemTicks + 1
+    pState[me] = pBlocked
+    yieldToScheduler()
+    pWakeTick[me] = 0
+}
+
+/// Console input has arrived (called from the IRQ handler after the EOI): end every
+/// one-tick sleep now, so that a reader does not notice its input a tick late.
+func processOnConsoleInput() {
+    let daif = processSlotStorageLock()
+    for i in processSlotRange()
+    where pState[i] == pBlocked && pWakeTick[i] != 0 && pWakeTick[i] <= systemTicks + 1 {
+        markProcessReadyOnHomeCpu(i)
+    }
+    processSlotStorageUnlock(daif)
+}
+
 /// fork(): COW-clone the current process. The child gets a cloned address space
 /// whose user pages initially share frames with the parent, plus a copy of the
 /// parent's trap frame with x0=0, so it "returns from fork()" into EL0 at the
@@ -5129,12 +5155,9 @@ private func processStopSiblingThreads(_ leader: Int) {
         }
         processSlotStorageUnlock(daif)
         if !running { return }
-        // Sleep for one tick. Yielding in a loop with IRQs masked would keep out the
-        // very timer tick that wakes blocked threads.
-        pWakeTick[leader] = systemTicks + 1
-        pState[leader] = pBlocked
-        yieldToScheduler()
-        pWakeTick[leader] = 0
+        // Yielding in a loop with IRQs masked would keep out the very timer tick that
+        // wakes blocked threads.
+        processWaitForTick()
     }
 }
 
