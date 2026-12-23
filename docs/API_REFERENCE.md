@@ -1698,8 +1698,8 @@ status to `*status` (the exit code is `(status >> 8) & 0xff`); it returns the
 pid, or a negative value on error.
 
 `swiftos_kill` sends `sig` to a process; with 0 it only checks that the process
-exists. The id of a thread stands for its process. If the target has several
-threads, the call returns before they have ended, so use `swiftos_waitpid` to wait.
+exists. The id of a thread stands for its process. The target ends itself, so the call
+returns before it has ended. Use `swiftos_waitpid` to wait for that.
 It returns 0 or a negative errno.
 
 ### System And Process Stats

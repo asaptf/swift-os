@@ -95,17 +95,27 @@ func signalDeliverToCurrentFrame(_ frame: UnsafeMutablePointer<UInt>) {
     processSignalEndSuspend(me)
 }
 
+/// The process may be killed before it has run at all. The assembly stubs that start a
+/// process or a thread in user mode do not pass the checks for signals, so they call this.
+@_cdecl("signal_before_first_run")
+func signalBeforeFirstRun() {
+    signalEndIfKilled(processCurrentSlot())
+}
+
+/// Does not return if the process of `me` is being terminated. The threads just leave;
+/// the leader dies of the signal that was sent, which need not be SIGKILL.
+private func signalEndIfKilled(_ me: Int) {
+    if !processSignalIsPending(me, SIGKILL) { return }
+    processSignalClearPending(me, SIGKILL)
+    if processCurrentIsThread() { processExit(0) }
+    processTerminateBySignal(processPendingFatalSignal())
+}
+
 private func signalDeliverUnblocked(_ me: Int, _ frame: UnsafeMutablePointer<UInt>) {
     let bits = processSignalUnblockedBits(me)
     if bits == 0 { return }
 
-    if processSignalIsPending(me, SIGKILL) {
-        // Raised only for the threads of a process that is being terminated, and for
-        // its leader when one of the threads died of a signal.
-        processSignalClearPending(me, SIGKILL)
-        if processCurrentIsThread() { processExit(0) }
-        processTerminateBySignal(processPendingFatalSignal())
-    }
+    signalEndIfKilled(me)
 
     for sig in 1..<signalCount where bits & (UInt64(1) << UInt64(sig)) != 0 {
         let handler = processSignalHandler(me, sig)

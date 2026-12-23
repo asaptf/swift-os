@@ -96,7 +96,7 @@ void enter_el0(uintptr_t entry, uintptr_t stack_top);
 void cpu_switch_context(void *prev, void *next);
 uintptr_t thread_trampoline_addr(void);
 void thread_exit(void); // provided by kernel/sched/scheduler.swift
-uintptr_t trap_return_addr(void); // exceptions.S — fork child trap-return entry
+uintptr_t fork_child_return_addr(void); // exceptions.S — first run of a forked child
 
 // EL0 entry trampoline (user_entry.S). The ELF64 loader and the initial-stack
 // builder are now Swift (kernel/user/elf.swift, ustack.swift), called only from

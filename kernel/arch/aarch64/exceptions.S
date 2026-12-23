@@ -180,16 +180,21 @@ irq_entry:
     bl      irq_handler
     b       trap_return
 
-// Shared trap return: restore the frame at SP and eret. fork() crafts a child
-// kernel context whose first scheduling lands here with SP pointing at a copy
-// of the parent's frame (x0=0), so the child "returns from the syscall" into EL0.
+// First run of a forked child. fork() crafts its kernel context so that it lands here
+// with SP pointing at a copy of the parent's frame (x0=0), and the child "returns from
+// the syscall" into EL0.
+fork_child_return:
+    bl      signal_before_first_run // does not return if it was killed already
+    // fall through
+
+// Shared trap return: restore the frame at SP and eret.
 .global trap_return
 trap_return:
     restore_frame
 
-// uintptr_t trap_return_addr(void)
-.global trap_return_addr
-trap_return_addr:
-    adrp    x0, trap_return
-    add     x0, x0, :lo12:trap_return
+// uintptr_t fork_child_return_addr(void)
+.global fork_child_return_addr
+fork_child_return_addr:
+    adrp    x0, fork_child_return
+    add     x0, x0, :lo12:fork_child_return
     ret

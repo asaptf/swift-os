@@ -609,7 +609,9 @@ manifest entries left behind after globals move or disappear.
   it. `exec` does not need it: it stops the other threads before it replaces the address
   space. `fileDemandFaults` is counted atomically.
 - A process slot changes owner only under the process-slot lock. `allocSlot` claims it
-  there (unused, but not quiesced), and a reap frees it there as its last step.
+  there (unused, but not quiesced), and a reap frees it there as its last step. A process
+  is ended only by its own leader. `kill` leaves the signal in `pThreadFatalSignal` and a
+  pending SIGKILL under the same lock, and never changes the state of another process.
 - Program loading is not protected: `elfBuf`, `elfBufPages` and the page count of the
   last load are shared by all CPUs.
 - Page-table changes flush the TLBs with broadcast invalidates. The

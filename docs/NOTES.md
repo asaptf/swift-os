@@ -5,8 +5,9 @@ Newest notes at the top of each section.
 
 ## Races around process slots (2026-12-23)
 
-Two places in `process.swift` assumed that only one CPU at a time works on a process
-slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `exec`).
+Three places in `process.swift` assumed that only one CPU at a time works on a process
+slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `exec`,
+`remote`).
 
 - **Two CPUs got the same free slot.** `allocSlot` looked for one under the lock but did
   not mark it, so two threads that forked or created threads at the same time shared it.
@@ -23,8 +24,20 @@ slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `ex
   new image take over the pid of the process. Here the main thread would have to do that
   for the caller. It never worked (the thread got an image that its parent could not
   wait for), and nothing uses it: programs fork first, and the child has one thread.
+- **`kill` tore down the target from outside.** That failed with EBUSY when the target
+  was running on another CPU, and when it had just been picked to run, its scheduler
+  panicked with "run queue corrupted". Every process now ends itself, as processes with
+  threads already did: the signal is left for the leader, which dies of it on its way
+  back to user mode, at the latest one tick later. So `kill` returns before the target
+  has ended. Use `waitpid` to wait for that.
+  A process or thread that has never run takes neither a syscall nor an interrupt on its
+  way to user mode, so the three stubs that start one ask for a waiting SIGKILL too.
+  Without that, a child killed right after `fork` could still exit normally.
 
-**Gates.** Both modes are part of `make vm-race-test`.
+Because of the last two points a leader now always outlives its threads, and the code
+that handled a missing one is gone.
+
+**Gates.** The three modes are part of `make vm-race-test`.
 
 **Still open.**
 
@@ -136,8 +149,6 @@ address-space lock is taken.
   we know, Arm allows that when the old and the new mapping are both read-only and the
   two frames hold the same bytes, which is the case here. That still has to be checked
   against the Arm ARM. QEMU cannot show a violation.
-- `kill` of a process without threads still changes the slot from outside, and fails
-  with EBUSY when the process is running on another CPU.
 
 ## Futex wake-ups that went to another process (2026-12-23)
 

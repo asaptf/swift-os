@@ -23,6 +23,9 @@
 //   exec       a process with computing threads replaces its image. The threads must
 //              have ended when the new image starts. An exec by a thread other than
 //              the main one must fail and change nothing.
+//   remote     a thread on another CPU kills a process without threads, which is
+//              running or going to sleep at that moment. It must die of the signal, and
+//              so must a child that is killed before it has run.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -635,6 +638,60 @@ private func execOverThreads() -> Bool {
     return true
 }
 
+// ---- remote ------------------------------------------------------------------
+
+@_cdecl("vmraceprobe_remote_killer")
+func remoteKiller(_ pid: UInt) {
+    // A refusal is a failure. Try again all the same, so that the main thread, which
+    // waits for the process, can report it.
+    var rc = swiftos_kill(Int32(pid), term)
+    if rc != 0 {
+        say("vmraceprobe: kill was refused, error "); printUInt(UInt(-rc)); say("\n")
+        swiftos_atomic_store(&bad, 1)
+    }
+    while rc != 0 { rc = swiftos_kill(Int32(pid), term) }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+/// A child that is killed before its first run must not get to run. A tick between the
+/// fork and the kill lets it run, so a few may exit first.
+private func killBeforeFirstRun() -> Bool {
+    var exited = 0
+    for _ in 0..<32 {
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 { swiftos_thread_exit() }
+        _ = swiftos_kill(pid, term)
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) != pid { say("vmraceprobe: waitpid failed\n"); return false }
+        if status & 0x7f != term { exited += 1 }
+    }
+    if exited > 8 { say("vmraceprobe: killed processes still ran\n") }
+    return exited <= 8
+}
+
+private func killFromOtherCpu() -> Bool {
+    for r in 0..<UInt32(32) { // the killer runs on each CPU in turn
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        if pid == 0 {
+            if r < 16 { while true { _ = swiftos_atomic_add(&round, 1) } }
+            while true { swiftos_nanosleep(0, 1) } // blocks and wakes all the time
+        }
+        swiftos_nanosleep(0, 20_000_000)
+        if !startThread(remoteKiller, UInt(pid)) { say("vmraceprobe: cannot start threads\n"); return false }
+        var status: Int32 = 0
+        if swiftos_waitpid(pid, &status) != pid || status & 0x7f != term {
+            say("vmraceprobe: the process did not die of the signal\n")
+            return false
+        }
+        waitDone(Int(r) + 1)
+        if swiftos_atomic_load(&bad) != 0 { return false }
+    }
+    return true
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
@@ -650,13 +707,14 @@ func main(_ argc: Int32,
     case 0x65: name = "EXEC"; ok = execOverThreads()
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
+    case 0x72: name = "REMOTE"; ok = killBeforeFirstRun() && killFromOtherCpu()
     default:
         switch argc == 2 && argv![1]![0] == 0x73 ? argv![1]![1] : 0 { // the modes with an s
         case 0x68: name = "SHOOTDOWN"; ok = shootdown()
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote\n")
             return 2
         }
     }

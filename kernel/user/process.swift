@@ -222,7 +222,8 @@ private var pTtbr0 = ProcessSlotField<UInt>()
 private var pKstack = ProcessSlotField<UInt>() // kernel stack base (kernelStackPages frames), freed on reap
 private var pExit = ProcessSlotField<Int>()
 private var pKilled = ProcessSlotField<Bool>()
-// The signal a thread of this process died of, or 0. The leader takes it over.
+// The signal that ends this process, or 0: sent by another process, or left here by a
+// thread that died of it. The leader takes it over.
 private var pThreadFatalSignal = ProcessSlotField<Int>()
 private var pWait = ProcessSlotField<Int>() // slot waited on / waitAny
 private var pBrk = ProcessSlotField<UInt>()
@@ -1571,41 +1572,6 @@ private func clearProcessSchedulerSlot(_ slot: Int) {
     pDispatchCpuMask[slot] = 0
     pAddressSpaceCpuMask[slot] = 0
     pThreadCpuMask[slot] = 0
-}
-
-private func removeProcessFromRunQueue(_ slot: Int) {
-    if !processSlotValid(slot) || !pRunQueued[slot] { return }
-    let cpu = pHomeCpu[slot]
-    if !processValidSchedulerCpu(cpu) {
-        kpanic("invalid EL0 process run queue removal CPU")
-    }
-
-    let idx = Int(cpu)
-    let daif = processRunQueueLock(cpu)
-    var prev = noProcessSlot
-    var cur = processRunQueueHead[idx]
-    while cur != noProcessSlot {
-        if cur == Int32(slot) {
-            let next = pRunNext[slot]
-            if prev == noProcessSlot {
-                processRunQueueHead[idx] = next
-            } else {
-                pRunNext[Int(prev)] = next
-            }
-            if processRunQueueTail[idx] == Int32(slot) {
-                processRunQueueTail[idx] = prev
-            }
-            pRunNext[slot] = noProcessSlot
-            pRunQueued[slot] = false
-            processMirrorRunQueueForCpu(cpu)
-            processRunQueueUnlock(cpu, daif)
-            return
-        }
-        prev = cur
-        cur = pRunNext[Int(cur)]
-    }
-    processRunQueueUnlock(cpu, daif)
-    kpanic("queued EL0 process missing from run queue")
 }
 
 private func recordProcessDispatch(_ slot: Int, on cpu: UInt32) {
@@ -3217,29 +3183,17 @@ private func processLeftCpuForGood(_ slot: Int) {
 /// `thread` is about to free its slot. Children it forked belong to its process, so
 /// the group leader becomes their parent; otherwise their SIGCHLD would go to
 /// whoever gets the slot next. The leader has not heard of one that has already ended.
-/// If processKill removed the leader, its slot may belong to another process, and the
-/// children go to the kernel.
 private func processGiveChildrenToLeader(_ thread: Int) {
-    let leader = processMemLeader(thread)
-    while true {
-        var orphan = -1
-        let daif = processSlotStorageLock()
-        let sameProcess = pState[leader] != pUnused && pTtbr0[leader] == pTtbr0[thread]
-        for i in processSlotRange() where pState[i] != pUnused && pParent[i] == thread {
-            if !sameProcess {
-                orphan = i
-                break
-            }
-            pParent[i] = leader
-            if pState[i] == pZombie && pSchedulerQuiesced[i] {
-                signalRaiseSlot(leader, SIGCHLD)
-                wakeParent(of: i)
-            }
+    let leader = processMemLeader(thread) // outlives its threads
+    let daif = processSlotStorageLock()
+    for i in processSlotRange() where pState[i] != pUnused && pParent[i] == thread {
+        pParent[i] = leader
+        if pState[i] == pZombie && pSchedulerQuiesced[i] {
+            signalRaiseSlot(leader, SIGCHLD)
+            wakeParent(of: i)
         }
-        processSlotStorageUnlock(daif)
-        if orphan < 0 { return }
-        processOrphanChild(orphan) // takes the lock itself
     }
+    processSlotStorageUnlock(daif)
 }
 
 private func wakeParent(of slot: Int) {
@@ -4299,7 +4253,7 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     let ctx = processContextPointer(child)
     ctx.pointee = CPUContext()
     ctx.pointee.sp = UInt64(childFrameAddr)
-    ctx.pointee.lr = UInt64(trap_return_addr())
+    ctx.pointee.lr = UInt64(fork_child_return_addr())
 
     pParent[child] = parent
     pTtbr0[child] = childTtbr0
@@ -4646,33 +4600,14 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
     }
     // Everything else ends the whole process, and the id of a thread stands for it.
     //
-    // The parent frees the address space as soon as the leader is a zombie, but the
-    // other threads may be running in it. So the leader has to end the process itself:
-    // it stops them first.
+    // The target has to end itself. Its CPU may be running it or switching to it right
+    // now, and the parent frees the address space as soon as the leader is a zombie, so
+    // the leader stops its other threads first.
     slot = processMemLeader(slot)
     let ownProcess = slot == processMemLeader(currentProcessSlot())
-    let hasThreads = !ownProcess && processHasLiveThreadsLocked(slot)
-    if hasThreads { processKillByLeaderLocked(slot, sig) }
+    if !ownProcess { processKillByLeaderLocked(slot, sig) }
     processSlotStorageUnlock(daif)
     if ownProcess { processTerminateBySignal(sig) }
-    if hasThreads { return 0 }
-
-    if pState[slot] == pZombie { return 0 }
-    if pState[slot] == pRunning { return Errno.busy.code } // avoid remote-CPU teardown
-
-    if pRunQueued[slot] {
-        removeProcessFromRunQueue(slot)
-    }
-    vfsProcessCloseAll(slot: slot)
-    futexForgetSlot(slot)
-    ipcForgetSlot(slot)  // QW2: drop any endpoint waiter record for this slot
-    replyPortForgetSlot(slot)  // QW1: reclaim any reply port this caller parked on
-    pWait[slot] = waitNone
-    pWakeTick[slot] = 0
-    pExit[slot] = 128 + sig
-    pKilled[slot] = true
-    pState[slot] = pZombie
-    processLeftCpuForGood(slot)
     return 0
 }
 
@@ -5170,18 +5105,6 @@ func processExit(_ code: Int) -> Never {
     while true { wfi() }
 }
 
-/// True while the process led by `leader` has a thread besides the leader that may
-/// still run.
-private func processHasLiveThreadsLocked(_ leader: Int) -> Bool {
-    processSlotStorageAssertLocked()
-    for i in processSlotRange()
-    where i != leader && pIsThread[i] && pThreadLeader[i] == leader {
-        if pSchedulerQuiesced[i] && (pState[i] == pUnused || pState[i] == pZombie) { continue }
-        return true
-    }
-    return false
-}
-
 /// Have `leader` end its process with the fatal signal `sig` as soon as it returns to
 /// user mode. If it is blocked, the next tick wakes it, see processOnTick.
 private func processKillByLeaderLocked(_ leader: Int, _ sig: Int) {
@@ -5216,8 +5139,8 @@ func processCurrentIsThread() -> Bool {
     return me >= 0 && pIsThread[me]
 }
 
-/// The signal the current process has to die of when SIGKILL is pending for it: the
-/// one that killed one of its threads, or SIGKILL itself.
+/// The signal the current process has to die of when SIGKILL is pending for it, see
+/// processKillByLeaderLocked.
 func processPendingFatalSignal() -> Int {
     let sig = pThreadFatalSignal[currentProcessSlot()]
     return sig != 0 ? sig : SIGKILL
@@ -5229,14 +5152,8 @@ func processPendingFatalSignal() -> Int {
 func processTerminateBySignal(_ sig: Int) -> Never {
     let me = currentProcessSlot()
     if pIsThread[me] {
-        let leader = pThreadLeader[me]
         let daif = processSlotStorageLock()
-        // A leader outlives its threads, unless processKill removed it. Its slot may
-        // then belong to another process, which must not die for this thread.
-        if processSlotValid(leader) && pState[leader] != pUnused && pState[leader] != pZombie
-            && pTtbr0[leader] == pTtbr0[me] {
-            processKillByLeaderLocked(leader, sig)
-        }
+        processKillByLeaderLocked(processMemLeader(me), sig) // it outlives its threads
         processSlotStorageUnlock(daif)
         processExit(0)
     }

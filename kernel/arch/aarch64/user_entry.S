@@ -19,6 +19,7 @@ user_thread_launch:
     tlbi    vmalle1
     dsb     sy
     isb
+    bl      signal_before_first_run // does not return if it was killed already
 
     msr     sp_el0, x20
     msr     elr_el1, x19
@@ -52,6 +53,7 @@ user_thread_launch_arg:
     tlbi    vmalle1
     dsb     sy
     isb
+    bl      signal_before_first_run // does not return if it was killed already
 
     msr     sp_el0, x20
     msr     elr_el1, x19
