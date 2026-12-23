@@ -20,7 +20,7 @@ manifest entries left behind after globals move or disappear.
 | Secondary mailbox/stacks | Fixed 64-byte per-CPU mailbox slots are initialized in `.data`; fixed secondary stacks live in static storage and are used only for the S1 early-online path. | CPU0 publishes release metadata with release/acquire ordering plus `sev`/PSCI. Secondary CPUs may run early per-CPU init and heartbeat only; scheduler, PMM allocation, VFS, drivers, and EL0 work remain S2+ guarded. |
 | Runtime heap/PMM | S4c protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock and boot-time boundary checks. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, adds atomic last-ref release, host concurrent PageAllocator stress, and a bounded SGI-delivered secondary PMM stress. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
 | SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry in S0. S3b/S3c add separate fixed IPI and TLB shootdown probe counters so the 64-byte per-CPU scheduler slot stays stable. S3d routes VM invalidation through active CPU masks without adding new mutable globals. | Reuse the fixed storage for S1 secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep IPI/TLB counters atomic and side-effect-free until later S3 work opens real secondary address-space activation. |
-| Scheduler/process/futex/timer | Global current process/thread, wait queues, per-process signal-frame metadata, per-signal restorer metadata, and per-process mapping metadata, including file-backed and anonymous mmap VMA tables. | Replace `current*` with per-CPU state; protect process table, wake queues, signal delivery/return state, restorer metadata, and mapping metadata with a small lock protocol before broad concurrent faults or shared-address-space mmap mutation. |
+| Scheduler/process/futex/timer | Global current process/thread, wait queues, per-process signal-frame metadata, per-process signal handlers and restorers, and per-process mapping metadata, including file-backed and anonymous mmap VMA tables. | Replace `current*` with per-CPU state; protect process table, wake queues, signal delivery/return state, restorer metadata, and mapping metadata with a small lock protocol before broad concurrent faults or shared-address-space mmap mutation. |
 | VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. S4b protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and checks ref/accounting balance at boot and after demos. C5b keeps the opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; C5c-C5f store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
 | Networking/virtio/TTY/framebuffer/logging | Driver and service globals owned by CPU 0 today. P3b gives each virtio-blk device its own queue state while keeping polled access single-threaded. HC25 adds one polled virtio-rng queue for runtime entropy, also CPU0-owned. S4e protects the in-kernel network/socket engine (`gNet`, DHCP-published/static IPv4 config, static/RA-published IPv6 config, DNS scratch, socket/TCP tables, RX datagram rings, and the virtio-net poll/TX/RX boundary) with a short IRQ-save lock and boot-time balance checks. | Do not hold the network lock across blocking waits. Longer term move at least one driver or the network stack toward a service boundary before broad multi-CPU service work. |
 | Boot/demo flags | One-shot boot acceptance state. | Keep primary-only; do not let them influence S1 design. |
@@ -329,8 +329,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/sched/scheduler.swift:stackBases`
 - `kernel/sched/scheduler.swift:states`
 - `kernel/sched/scheduler.swift:threadCount`
-- `kernel/signal/signal.swift:dispositions`
-- `kernel/signal/signal.swift:restorers`
 - `kernel/smp/percpu.swift:smpCpuState`
 - `kernel/smp/percpu.swift:smpIpiLastSourceCpu`
 - `kernel/smp/percpu.swift:smpIpiProbeDeliveredMaskStorage`
@@ -357,6 +355,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/timer/generic_timer.swift:timerHz`
 - `kernel/timer/generic_timer.swift:timerIntervalTicks`
 - `kernel/tty/pty.swift:ptys`
+- `kernel/tty/tty.swift:consoleOwner`
 - `kernel/tty/tty.swift:cookedBuf`
 - `kernel/tty/tty.swift:cookedHead`
 - `kernel/tty/tty.swift:cookedTail`
@@ -464,6 +463,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:pSecurity`
 - `kernel/user/process.swift:pSignalFrameActive`
 - `kernel/user/process.swift:pSignalFrameSP`
+- `kernel/user/process.swift:pSignalHandlers`
+- `kernel/user/process.swift:pSignalRestorers`
 - `kernel/user/process.swift:pStartTick`
 - `kernel/user/process.swift:pState`
 - `kernel/user/process.swift:pThreadLeader`
@@ -492,6 +493,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffNameLen`
 - `kernel/user/process.swift:processOffParent`
 - `kernel/user/process.swift:processOffPendingSignals`
+- `kernel/user/process.swift:processOffSignalHandlers`
+- `kernel/user/process.swift:processOffSignalRestorers`
 - `kernel/user/process.swift:processOffReparentedOrphan`
 - `kernel/user/process.swift:processOffResPages`
 - `kernel/user/process.swift:processOffRunNext`

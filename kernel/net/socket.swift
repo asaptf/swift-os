@@ -696,6 +696,7 @@ private func netResolve(_ ip: IPv4, timeoutMs: Int) -> Bool {
         let resolved = gNet.arp.lookup(ip) != nil
         netUnlock(daif)
         if resolved { return true }
+        if signalPendingForCurrent() { return false }
         wfi()
     }
     daif = netLock()
@@ -861,7 +862,7 @@ func socketSend(_ s: Int, dstIP: IPv4, dstPort: UInt16, src: UnsafeRawPointer, l
     let needsResolve = gNet.arp.lookup(routeIP) == nil
     netUnlock(daif)
     if needsResolve {
-        _ = netResolve(routeIP, timeoutMs: 2000)
+        if !netResolve(routeIP, timeoutMs: 2000) && signalPendingForCurrent() { return Errno.intr.code }
     }
     daif = netLock()
     defer { netUnlock(daif) }
@@ -913,6 +914,7 @@ func socketSendv6(_ s: Int, dstIPv6: IPv6, dstPort: UInt16, src: UnsafeRawPointe
                 break
             }
             netUnlock(daif)
+            if signalPendingForCurrent() { return Errno.intr.code }
             wfi()
         }
         daif = netLock()
@@ -972,6 +974,7 @@ func socketRecv(_ s: Int, dst: UnsafeMutableRawPointer, cap: Int,
         }
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 }
@@ -1016,6 +1019,7 @@ func socketRecvV6(_ s: Int, dst: UnsafeMutableRawPointer, cap: Int,
         }
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 }
@@ -1190,6 +1194,7 @@ func tcpAccept(_ s: Int, timeoutMs: Int) -> Int {
         }
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 }
@@ -1217,7 +1222,7 @@ func socketConnect(_ s: Int, dstIP: IPv4, dstPort: UInt16, timeoutMs: Int) -> In
     let needsResolve = gNet.arp.lookup(routeIP) == nil
     netUnlock(daif)
     if needsResolve {
-        _ = netResolve(routeIP, timeoutMs: 2000)
+        if !netResolve(routeIP, timeoutMs: 2000) && signalPendingForCurrent() { return Errno.intr.code }
     }
     daif = netLock()
     if !netReady {
@@ -1277,6 +1282,7 @@ func socketConnect(_ s: Int, dstIP: IPv4, dstPort: UInt16, timeoutMs: Int) -> In
         }   // refused/reset
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 }
@@ -1310,6 +1316,7 @@ func tcpRecv(_ c: Int, dst: UnsafeMutableRawPointer, cap: Int, timeoutMs: Int, p
         }
         netUnlock(daif)
         if timeoutMs > 0 && systemTicks - start >= ticks { return Errno.again.code }
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 }

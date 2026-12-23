@@ -161,6 +161,11 @@ private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
     }
     futexUnlock(daif)
     processYieldAfterPreparedFutexBlock()
+    if processSignalHasPending(slot) {
+        // Woken by a signal, not by FUTEX_WAKE: the wait record may still be there.
+        futexForgetSlot(slot)
+        if signalPendingForCurrent() { return Errno.intr.code }
+    }
     return 0
 }
 

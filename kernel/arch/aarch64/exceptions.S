@@ -176,6 +176,7 @@ sync_lower_el_aarch64_entry:
 .global irq_entry
 irq_entry:
     save_frame
+    mov     x0, sp
     bl      irq_handler
     b       trap_return
 

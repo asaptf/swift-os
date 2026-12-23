@@ -156,7 +156,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysSigaction {
         let sig = Int(bitPattern: frame[0])
         if signalIsValid(sig) {
-            signalSetDisposition(sig, frame[1], frame[2])
+            processSignalSetHandler(processCurrentSlot(), sig, frame[1], frame[2])
             result = 0
         } else {
             result = Errno.invalid.code

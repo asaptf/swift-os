@@ -94,6 +94,8 @@ ok=1
 for marker in \
   "ptysigprobe: default terminate OK" \
   "ptysigprobe: handler delivered OK" \
+  "ptysigprobe: interrupted sleep OK" \
+  "ptysigprobe: Ctrl-C after longjmp OK" \
   "PTYSIGPROBE-OK"; do
   if grep -qF "$marker" <<<"$clean"; then
     echo "PASS: $marker"

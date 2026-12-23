@@ -6,7 +6,7 @@
 //   - canonical (ICANON): line-buffered with echo and backspace editing; a line
 //     becomes readable only on Enter.
 //   - raw: each byte is delivered as it arrives.
-// ECHO controls echoing; ISIG makes Ctrl-C raise SIGINT to the foreground.
+// ECHO controls echoing; ISIG makes Ctrl-C raise SIGINT in the login session.
 //
 // Buffers are allocated once from the kernel heap so their addresses are stable.
 
@@ -32,6 +32,12 @@ private var cookedTail = 0
 private var escState = 0
 private var escParam = 0
 
+// The process the console belongs to: the first one to read from it, which is the
+// login program and then the shell it becomes. Ctrl-C goes to this process and its
+// descendants. Boot services are siblings of the login session, so they are never
+// among them. -1 = nobody has read from the console yet, or its owner is gone.
+private var consoleOwner = -1
+
 func ttyInit() {
     guard let e = swiftos_kernel_alloc(UInt(editCap), 16),
           let c = swiftos_kernel_alloc(UInt(cookedCap), 16) else {
@@ -45,6 +51,11 @@ func ttyInit() {
 func ttyGetLflag() -> UInt32 { lflag }
 func ttySetLflag(_ value: UInt32) { lflag = value }
 func ttyReadable() -> Bool { cookedCount() > 0 }
+
+/// The console is free again once the process that owned it is reaped.
+func ttyForgetSlot(_ slot: Int) {
+    if consoleOwner == slot { consoleOwner = -1 }
+}
 
 private func cookedCount() -> Int {
     (cookedTail - cookedHead + cookedCap) % cookedCap
@@ -115,7 +126,9 @@ func ttyOnInput(_ byte: UInt8) {
             uartPutc(0x5E); uartPutc(0x43); uartPutc(0x0D); uartPutc(0x0A) // "^C\r\n"
         }
         escState = 0
-        signalRaise(SIGINT)
+        editLen = 0 // drop the partly typed line, as a PTY does
+        editPos = 0
+        if consoleOwner >= 0 { processSignalTree(consoleOwner, SIGINT) }
         return
     }
 
@@ -181,14 +194,16 @@ func ttyOnInput(_ byte: UInt8) {
 ///
 /// The full trap frame (exceptions.S) makes it safe to unmask IRQs inside a
 /// syscall, so we simply enable interrupts and wait: the UART IRQ fills the
-/// cooked buffer, and Ctrl-C is delivered along the IRQ path (terminating the
-/// process without returning here).
+/// cooked buffer, and a signal such as Ctrl-C ends the wait with -EINTR.
 func ttyRead(buffer: UInt, count: UInt) -> Int {
     if count == 0 { return 0 }
     guard let dst = userWritableBuffer(buffer, count) else { return Errno.invalid.code }
 
+    if consoleOwner < 0 { consoleOwner = processMemLeader(processCurrentSlot()) }
+
     enable_irq()
     while cookedCount() == 0 {
+        if signalPendingForCurrent() { return Errno.intr.code }
         wfi()
     }
 

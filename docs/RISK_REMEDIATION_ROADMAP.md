@@ -30,7 +30,10 @@ As of 2026-06 the system has a real capability model, real networking, real nati
 5. **Signal delivery is still incomplete.** Current-process custom handlers have
    signal-frame/`sigreturn` delivery, but signal masks, process groups,
    blocked-syscall interruption, and remote async custom-handler delivery remain
-   incomplete.
+   incomplete. **Update (2026-12): PARTLY RESOLVED.** Dispositions are per-process,
+   blocked syscalls return `-EINTR`, and Ctrl-C reaches the console's login session
+   (`make console-ctrlc-test`). Signal masks, process groups and `kill` running a
+   custom handler in another process are still missing.
 
 6. **Observability, resource domains, and A/B update/rollback are still only vision.** The CellId tag exists; real per-cell accounting, health, and signed image discipline do not. **Update (2026-12): MOSTLY RESOLVED.** Per-cell accounting and caps exist (C6–C7, `cell_stat`), and signed kernel+base A/B updates with trial boot, confirm, rollback and an anti-rollback floor are delivered (`make os-update-test`, `make os-confirm-test`, [SYSTEM_DISK.md](SYSTEM_DISK.md)). Observability is basic: `/bin/top`, `/bin/logtail`, and `llmd`'s `/health` + `/metrics`; there is no system-wide metrics service yet.
 

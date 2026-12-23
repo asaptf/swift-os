@@ -86,6 +86,8 @@ private var processOffIsThread = 0
 private var processOffSignalFrameActive = 0
 private var processOffSignalFrameSP = 0
 private var processOffPendingSignals = 0
+private var processOffSignalHandlers = 0
+private var processOffSignalRestorers = 0
 private var processOffCpuTicks = 0
 private var processOffStartTick = 0
 private var processOffResPages = 0
@@ -153,7 +155,7 @@ private let sysInfoCpuMax = 8
 private let sysInfoSize = sysInfoLegacySize + 8 + (sysInfoCpuMax * 16)
 private let kernelLoadOffset: UInt = 0x80000 // kernel links/loads at ramBase + this
 
-private let trapFrameSPIndex = 31
+let trapFrameSPIndex = 31
 private let trapFrameELRIndex = 32
 private let trapFrameSPSRIndex = 33
 private let trapFrameTPIDRIndex = 34 // exceptions.S offset 272: user TLS (tpidr_el0)
@@ -411,8 +413,14 @@ private var pSignalFrameSP = ProcessSlotField<UInt>()
 // HC36: per-process pending-signal bitmask (index = signo). Signals are now
 // targeted at a specific process slot (e.g. a PTY's foreground process) rather
 // than a single global foreground, and delivered when that slot next returns to
-// EL0. Dispositions/restorers remain process-global in signal.swift for now.
-private var pPendingSignals = ProcessSlotField<UInt32>()
+// EL0. Any CPU may set a bit while the owner clears another, so every update is
+// atomic (hence the 64-bit word the atomics work on).
+private var pPendingSignals = ProcessSlotField<UInt64>()
+// What each process does with each signal: SIG_DFL, SIG_IGN or a handler address,
+// and the userspace trampoline a handler returns through. Threads use the entries
+// of their group leader.
+private var pSignalHandlers = ProcessSlotStripeField<UInt>(fieldOffset: 0, perSlot: signalCount)
+private var pSignalRestorers = ProcessSlotStripeField<UInt>(fieldOffset: 0, perSlot: signalCount)
 
 // Accounting for /bin/top. CPU is charged one tick per timer interrupt to
 // whichever process is current (idle ticks when none is). Resident pages track
@@ -627,7 +635,9 @@ private func processEnsureSlotLayout() {
     processOffIsThread = place(Bool.self, count: n)
     processOffSignalFrameActive = place(Bool.self, count: n)
     processOffSignalFrameSP = place(UInt.self, count: n)
-    processOffPendingSignals = place(UInt32.self, count: n)
+    processOffPendingSignals = place(UInt64.self, count: n)
+    processOffSignalHandlers = place(UInt.self, count: n * signalCount)
+    processOffSignalRestorers = place(UInt.self, count: n * signalCount)
     processOffCpuTicks = place(UInt64.self, count: n)
     processOffStartTick = place(UInt64.self, count: n)
     processOffResPages = place(Int.self, count: n)
@@ -670,6 +680,10 @@ private func processBindFieldFacades() {
     pSignalFrameActive.fieldOffset = processOffSignalFrameActive
     pSignalFrameSP.fieldOffset = processOffSignalFrameSP
     pPendingSignals.fieldOffset = processOffPendingSignals
+    pSignalHandlers.fieldOffset = processOffSignalHandlers
+    pSignalHandlers.perSlot = signalCount
+    pSignalRestorers.fieldOffset = processOffSignalRestorers
+    pSignalRestorers.perSlot = signalCount
     pCpuTicks.fieldOffset = processOffCpuTicks
     pStartTick.fieldOffset = processOffStartTick
     pResPages.fieldOffset = processOffResPages
@@ -719,6 +733,7 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pSignalFrameActive[slot] = false
         pSignalFrameSP[slot] = 0
         pPendingSignals[slot] = 0
+        processSignalResetDispositions(slot)
         pCpuTicks[slot] = 0
         pStartTick[slot] = 0
         pResPages[slot] = 0
@@ -1084,32 +1099,140 @@ private func clearSignalFrameState(_ slot: Int) {
 
 /// Mark `sig` pending for process `slot`. No-op for an invalid slot or signo.
 func processSignalMarkPending(_ slot: Int, _ sig: Int) {
-    guard processSlotValid(slot), sig > 0 && sig < 32 else { return }
-    pPendingSignals[slot] |= (UInt32(1) << UInt32(sig))
+    guard processSlotValid(slot), signalIsValid(sig) else { return }
+    processSignalUpdatePending(slot) { $0 | (UInt64(1) << UInt64(sig)) }
 }
 
 /// Clear the pending bit for `sig` on process `slot`.
 func processSignalClearPending(_ slot: Int, _ sig: Int) {
-    guard processSlotValid(slot), sig > 0 && sig < 32 else { return }
-    pPendingSignals[slot] &= ~(UInt32(1) << UInt32(sig))
+    guard processSlotValid(slot), signalIsValid(sig) else { return }
+    processSignalUpdatePending(slot) { $0 & ~(UInt64(1) << UInt64(sig)) }
 }
 
 /// True if `sig` is pending for process `slot`.
 func processSignalIsPending(_ slot: Int, _ sig: Int) -> Bool {
-    guard processSlotValid(slot), sig > 0 && sig < 32 else { return false }
-    return (pPendingSignals[slot] & (UInt32(1) << UInt32(sig))) != 0
+    guard processSlotValid(slot), signalIsValid(sig) else { return false }
+    return (processSignalPendingBits(slot) & (UInt64(1) << UInt64(sig))) != 0
 }
 
 /// True if any signal is pending for process `slot`.
 func processSignalHasPending(_ slot: Int) -> Bool {
     guard processSlotValid(slot) else { return false }
-    return pPendingSignals[slot] != 0
+    return processSignalPendingBits(slot) != 0
 }
 
-/// Drop all pending signals for `slot` (fork child / exec / fresh slot).
+/// Drop all pending signals for `slot` (fork child / fresh or reaped slot).
 func processSignalClearAllPending(_ slot: Int) {
     guard processSlotValid(slot) else { return }
-    pPendingSignals[slot] = 0
+    processSignalUpdatePending(slot) { _ in 0 }
+}
+
+private func processSignalPendingBits(_ slot: Int) -> UInt64 {
+    smpAtomicLoad(processSlotElemPtr(processOffPendingSignals, slot))
+}
+
+@inline(__always)
+private func processSignalUpdatePending(_ slot: Int, _ change: (UInt64) -> UInt64) {
+    let word: UnsafeMutablePointer<UInt64> = processSlotElemPtr(processOffPendingSignals, slot)
+    var old = smpAtomicLoad(word)
+    while !smpAtomicCompareExchange(word, expected: &old, desired: change(old)) {}
+}
+
+// --- per-process signal dispositions ------------------------------------------
+
+func processSignalHandler(_ slot: Int, _ sig: Int) -> UInt {
+    guard processSlotValid(slot), signalIsValid(sig) else { return SIG_DFL }
+    return pSignalHandlers[processMemLeader(slot) * signalCount + sig]
+}
+
+func processSignalRestorer(_ slot: Int, _ sig: Int) -> UInt {
+    guard processSlotValid(slot), signalIsValid(sig) else { return 0 }
+    smpLoadBarrier() // the caller has just read the handler; see processSignalSetHandler
+    return pSignalRestorers[processMemLeader(slot) * signalCount + sig]
+}
+
+func processSignalSetHandler(_ slot: Int, _ sig: Int, _ handler: UInt, _ restorer: UInt) {
+    guard processSlotValid(slot), signalIsValid(sig) else { return }
+    let i = processMemLeader(slot) * signalCount + sig
+    // Another thread may be taking this signal right now. The restorer goes first
+    // and is never cleared, so whichever handler that thread reads has one.
+    if handler != SIG_DFL && handler != SIG_IGN {
+        pSignalRestorers[i] = restorer
+        smpStoreBarrier()
+    }
+    pSignalHandlers[i] = handler
+}
+
+private func processSignalResetDispositions(_ slot: Int) {
+    for sig in 0..<signalCount {
+        pSignalHandlers[slot * signalCount + sig] = SIG_DFL
+        pSignalRestorers[slot * signalCount + sig] = 0
+    }
+}
+
+/// fork: the child starts with the dispositions of its parent.
+private func processSignalCopyDispositions(from parent: Int, to child: Int) {
+    let src = processMemLeader(parent) * signalCount
+    for sig in 0..<signalCount {
+        pSignalHandlers[child * signalCount + sig] = pSignalHandlers[src + sig]
+        smpLoadBarrier() // as in processSignalRestorer
+        pSignalRestorers[child * signalCount + sig] = pSignalRestorers[src + sig]
+    }
+}
+
+/// exec and spawn: handlers belong to the old image and go back to the default,
+/// ignored signals stay ignored. The shell relies on the second half to keep a
+/// job started with `&` out of reach of Ctrl-C.
+private func processSignalInheritIgnored(from old: Int, to slot: Int) {
+    let src = processMemLeader(old) * signalCount
+    for sig in 0..<signalCount {
+        let ignored = pSignalHandlers[src + sig] == SIG_IGN
+        pSignalHandlers[slot * signalCount + sig] = ignored ? SIG_IGN : SIG_DFL
+        pSignalRestorers[slot * signalCount + sig] = 0
+    }
+}
+
+/// True while `slot` runs a signal handler that has not returned yet. `userSP` is
+/// its stack pointer. A handler left with longjmp never calls sigreturn, but the
+/// stack is then back above the signal frame, so that case counts as finished.
+func processSignalHandlerRunning(_ slot: Int, userSP: UInt) -> Bool {
+    pSignalFrameActive[slot] && userSP <= pSignalFrameSP[slot]
+}
+
+/// Forget the signal frame of a handler that was left with longjmp. Called on every
+/// return to user mode, so that the program can later use the stack below the old
+/// frame without looking as if the handler were still running.
+func processSignalForgetLeftHandler(_ slot: Int, userSP: UInt) {
+    if pSignalFrameActive[slot] && userSP > pSignalFrameSP[slot] { clearSignalFrameState(slot) }
+}
+
+/// The user stack pointer of the running process, from the trap frame its current
+/// syscall was entered with (always the first thing on its kernel stack).
+func processCurrentSyscallUserSP() -> UInt {
+    let me = currentProcessSlot()
+    guard me >= 0, pKstack[me] != 0 else { return 0 }
+    let top = pKstack[me] + UInt(kernelStackPages) * PageAllocator.pageSize
+    let frame = UnsafePointer<UInt>(bitPattern: top - UInt(trapFrameBytes))!
+    return frame[trapFrameSPIndex]
+}
+
+/// Raise `sig` in the process `root` and in everything below it in the process
+/// tree. Each process then decides by its own disposition: the shell has a
+/// handler, a foreground command dies, a background job ignores SIGINT. Threads
+/// are skipped, since a signal is addressed to the process.
+func processSignalTree(_ root: Int, _ sig: Int) {
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    for slot in processSlotRange() {
+        if pState[slot] == pUnused || pState[slot] == pZombie || pIsThread[slot] { continue }
+        var ancestor = slot
+        var depth = 0
+        while ancestor != root && processSlotValid(ancestor) && depth < processSlotCapacity() {
+            ancestor = pParent[ancestor]
+            depth += 1
+        }
+        if ancestor == root { signalRaiseSlot(slot, sig) }
+    }
 }
 
 private func setCurrentProcessSlot(_ slot: Int) {
@@ -2822,6 +2945,11 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     pIsThread[slot] = false
     clearSignalFrameState(slot)
     processSignalClearAllPending(slot)
+    if parent >= 0 {
+        processSignalInheritIgnored(from: parent, to: slot)
+    } else {
+        processSignalResetDispositions(slot)
+    }
     // elfLoad (above) recorded the image's mapped page count; stack mapping used
     // the PMM directly, so it is still valid. RES = image + user stack pages.
     pCpuTicks[slot] = 0
@@ -2938,6 +3066,7 @@ private func reapProcess(_ slot: Int) {
     // process created. address_space_destroy above already dropped this slot's
     // per-mapping references, so frames now free unless a peer still maps them.
     shmRingReapOwner(slot)
+    ttyForgetSlot(slot)
     clearSignalFrameState(slot)
     processSignalClearAllPending(slot)
     if pKstack[slot] != 0 {
@@ -3756,6 +3885,19 @@ func processS5gDefaultPlacementSelfTest() -> Bool {
     return true
 }
 
+/// The parent of `child` will not reap it. Whoever sees it exit has to: the scheduler
+/// if it is still running, this call if it has just finished.
+private func processOrphanChild(_ child: Int) {
+    let daif = processSlotStorageLock()
+    let exited = pState[child] == pZombie && pSchedulerQuiesced[child]
+    if !exited {
+        pParent[child] = -1
+        pReparentedOrphan[child] = true
+    }
+    processSlotStorageUnlock(daif)
+    if exited { reapProcess(child) }
+}
+
 private func processSpawnChildWithInheritance(_ image: UInt, _ size: UInt, packed: UInt,
                                               packedLen: UInt, argc: Int,
                                               inherit: HandleInheritance,
@@ -3776,9 +3918,20 @@ private func processSpawnChildWithInheritance(_ image: UInt, _ size: UInt, packe
     if setuid {
         pSecurity[child] = securityApplySetuid(pSecurity[child], owner: setuidOwner)
     }
-    pState[parent] = pBlocked
-    pWait[parent] = child
-    yieldToScheduler() // scheduler runs the child; we resume once it exits
+    // A signal for the parent wakes it early. It has to keep waiting: only the
+    // parent can reap this child, and the signal is delivered on the way out. The
+    // exception is a thread whose process is being terminated: that waits for the
+    // thread, so the child is left to the kernel instead.
+    while !(pState[child] == pZombie && pSchedulerQuiesced[child]) {
+        if processSignalIsPending(parent, SIGKILL) {
+            pWait[parent] = waitNone
+            processOrphanChild(child)
+            return Errno.intr.code
+        }
+        pState[parent] = pBlocked
+        pWait[parent] = child
+        yieldToScheduler() // scheduler runs the child; we resume once it exits
+    }
     let code = pExit[child]
     pWait[parent] = waitNone
     reapProcess(child)
@@ -3921,6 +4074,7 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     pIsThread[child] = false
     clearSignalFrameState(child)
     processSignalClearAllPending(child) // POSIX: pending signals are not inherited
+    processSignalCopyDispositions(from: parent, to: child)
     // The COW address-space clone preserves the child's logical mapped
     // footprint; physical frames are copied lazily on write. CPU/time start
     // fresh.
@@ -4067,8 +4221,8 @@ func processWakeFromFutex(_ slot: Int) {
 /// requested time has elapsed, yielding the CPU meanwhile. The deadline is
 /// recorded in systemTicks and the per-tick wake scan (processOnTick) marks the
 /// process ready once it passes. Resolution is one timer tick (1/timerHz s), so
-/// a sub-tick request still parks for one tick. Always sleeps the full duration
-/// (blocked syscalls are not signal-interrupted today). Returns 0.
+/// a sub-tick request still parks for one tick. Returns 0, or -EINTR when a
+/// signal ended the sleep early.
 func processNanosleep(seconds: UInt, nanos: UInt) -> Int {
     let me = currentProcessSlot()
     guard me >= 0 else { return Errno.invalid.code } // EINVAL: no active process
@@ -4078,15 +4232,21 @@ func processNanosleep(seconds: UInt, nanos: UInt) -> Int {
         if seconds == 0 && nanos == 0 { return 0 } // nothing requested
         ticks = 1 // round a sub-tick request up to one tick (≥ one yield)
     }
-    pWakeTick[me] = systemTicks + ticks
-    pState[me] = pBlocked
-    yieldToScheduler()
+    let deadline = systemTicks + ticks
+    var result = 0
+    while systemTicks < deadline {
+        if signalPendingForCurrent() { result = Errno.intr.code; break }
+        pWakeTick[me] = deadline
+        pState[me] = pBlocked
+        yieldToScheduler()
+    }
     pWakeTick[me] = 0
-    return 0
+    return result
 }
 
 /// waitpid(pid, *status, opts): reap a (matching) zombie child, blocking until
-/// one is available. Returns the child pid, or -10 (ECHILD) if no such child.
+/// one is available. Returns the child pid, -10 (ECHILD) if there is no such
+/// child, or -4 (EINTR) when a signal arrives first.
 func processWaitpid(_ pid: Int, _ statusVA: UInt) -> Int {
     let parent = currentProcessSlot()
     guard parent >= 0 else { return Errno.child.code }
@@ -4118,6 +4278,10 @@ func processWaitpid(_ pid: Int, _ statusVA: UInt) -> Int {
             return found + 1
         }
         if live == 0 { return Errno.child.code } // ECHILD
+        if signalPendingForCurrent() {
+            pWait[parent] = waitNone
+            return Errno.intr.code
+        }
         pState[parent] = pBlocked
         pWait[parent] = wantSlot
         yieldToScheduler()
@@ -4134,7 +4298,7 @@ func processInstallSignalFrame(sig: Int, handler: UInt, restorer: UInt,
                                frame: UnsafeMutablePointer<UInt>) -> Bool {
     let me = currentProcessSlot()
     if !processSlotValid(me) { return false }
-    if pSignalFrameActive[me] { return false }
+    if processSignalHandlerRunning(me, userSP: frame[trapFrameSPIndex]) { return false }
     if handler == SIG_DFL || handler == SIG_IGN || restorer == 0 { return false }
 
     let oldSP = frame[trapFrameSPIndex]
@@ -4196,11 +4360,11 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
     let slot = pid - 1
     if !processSlotValid(slot) || pState[slot] == pUnused { return Errno.srch.code } // ESRCH
     if sig == 0 { return 0 }
-    if signalDisposition(sig) == SIG_IGN { return 0 }
+    if processSignalHandler(slot, sig) == SIG_IGN { return 0 }
 
     let me = currentProcessSlot()
     if slot == me {
-        if signalDisposition(sig) != SIG_DFL && signalRestorer(sig) != 0 {
+        if processSignalHandler(me, sig) != SIG_DFL && processSignalRestorer(me, sig) != 0 {
             signalRaise(sig)
             return 0
         }
@@ -4249,13 +4413,15 @@ func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
     // not freed here — only the address space.
     let oldTtbr0 = pTtbr0[me]
     pTtbr0[me] = ttbr0
+    processSignalInheritIgnored(from: me, to: me)
     pThreadLeader[me] = me // exec installs a fresh address space: own arena
     pBrk[me] = userHeapBase
     pMmapTop[me] = userMmapTop // fresh image: empty mmap arena
     fileVmasClear(me)
     anonVmasClear(me)
+    // Pending signals stay pending (POSIX): a Ctrl-C pressed while the command is
+    // still being loaded must stop it.
     clearSignalFrameState(me)
-    processSignalClearAllPending(me) // exec resets pending signals
     // New image replaces the resident set (old pages are dropped with the old
     // address space); accumulated CPU time and the start tick survive the exec.
     pResPages[me] = Int(elfLastLoadPages()) + userStackPages
@@ -4640,13 +4806,18 @@ func processOnTick(fromEL0: Bool) {
     // Wake any sleepers whose deadline has passed. Runs first and unconditionally
     // (even when no process is current during the scheduler's idle wfi) so a sleep
     // resumes promptly on an otherwise idle system. Only nanosleep blockers carry
-    // a nonzero pWakeTick, so futex/waitpid/IO blockers are left untouched.
+    // a nonzero pWakeTick. A blocked process with a pending signal is woken too,
+    // whatever it waits for: every blocking path re-checks its condition and
+    // returns -EINTR. Doing it here, and not where the signal is raised, also
+    // covers a process that was just about to block at that moment.
     if cpu == 0 {
         let slotDaif = processSlotStorageLock()
-        for i in processSlotRange() where pState[i] == pBlocked && pWakeTick[i] != 0 {
-            if systemTicks >= pWakeTick[i] {
+        for i in processSlotRange() where pState[i] == pBlocked {
+            if pWakeTick[i] != 0 && systemTicks >= pWakeTick[i] {
                 markProcessReadyOnHomeCpu(i)
                 pWakeTick[i] = 0
+            } else if processSignalHasPending(i) {
+                markProcessReadyOnHomeCpu(i)
             }
         }
         processSlotStorageUnlock(slotDaif)
@@ -4700,9 +4871,39 @@ func processExit(_ code: Int) {
     while true { wfi() }
 }
 
+/// Stop every other thread of the process led by `leader` and wait until none of
+/// them runs any more. Reaping the leader frees the address space they share, and a
+/// worker may be computing in it on another CPU right now.
+private func processStopSiblingThreads(_ leader: Int) {
+    while true {
+        var running = false
+        let daif = processSlotStorageLock()
+        for i in processSlotRange()
+        where i != leader && pIsThread[i] && pThreadLeader[i] == leader {
+            if pSchedulerQuiesced[i] && (pState[i] == pUnused || pState[i] == pZombie) { continue }
+            processSignalMarkPending(i, SIGKILL)
+            running = true
+        }
+        processSlotStorageUnlock(daif)
+        if !running { return }
+        // Sleep for one tick. Yielding in a loop with IRQs masked would keep out the
+        // very timer tick that wakes blocked threads.
+        pWakeTick[leader] = systemTicks + 1
+        pState[leader] = pBlocked
+        yieldToScheduler()
+        pWakeTick[leader] = 0
+    }
+}
+
+func processCurrentIsThread() -> Bool {
+    let me = currentProcessSlot()
+    return me >= 0 && pIsThread[me]
+}
+
 /// Fatal-signal termination of the current process (status 128+signo).
 func processTerminateBySignal(_ sig: Int) {
     let me = currentProcessSlot()
+    if !pIsThread[me] { processStopSiblingThreads(me) }
     vfsProcessCloseAll(slot: me)
     pExit[me] = 128 + sig
     pKilled[me] = true

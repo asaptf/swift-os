@@ -6,21 +6,21 @@
 // 128+signo); SIG_IGN is honored; NPM10 added custom handler delivery on
 // syscall return via a kernel-built user signal frame and sigreturn.
 //
-// HC36 made *pending* signals per-process: a signal is now marked pending for a
-// specific process slot (in process.swift's pPendingSignals) and delivered when
-// that slot next returns to EL0. signalRaise() targets the running process (the
-// console foreground, raised from the UART IRQ); signalRaiseSlot() targets an
-// arbitrary slot (e.g. a PTY's foreground process, raised under the VFS lock).
-// Dispositions/restorers remain process-global for now — correct while only one
-// interactive process installs handlers at a time; per-process dispositions are
-// recorded as future work in docs/NOTES.md. Asynchronous delivery while a
-// process is blocked in EL1 still relies on the blocked syscall noticing a
-// pending signal and returning (see the PTY read loops in vfs.swift).
+// Pending signals (HC36) and dispositions are per-process; both live with the rest
+// of the process state in process.swift, and this file decides what happens. A
+// signal is marked pending for a process and delivered in that process's own
+// context when it next returns to EL0, from a syscall or from an interrupt. So the
+// sender never touches a process that may be running on another CPU.
+//
+// Promptness: a process running in EL0 takes a timer interrupt every tick. One that
+// blocks in EL1 either wakes every tick by itself or is woken by the tick (see
+// processOnTick), finds signalPendingForCurrent() true and returns -EINTR.
 
 let SIGINT: Int = 2
 let SIGILL: Int = 4
 let SIGTRAP: Int = 5
 let SIGBUS: Int = 7
+let SIGKILL: Int = 9
 let SIGSEGV: Int = 11
 let SIGPIPE: Int = 13
 let SIGTERM: Int = 15
@@ -29,111 +29,68 @@ let SIGCHLD: Int = 17
 let SIG_DFL: UInt = 0
 let SIG_IGN: UInt = 1
 
-private var dispositions = [UInt](repeating: 0, count: 32) // index = signo; SIG_DFL
-private var restorers = [UInt](repeating: 0, count: 32)     // userspace sigreturn trampoline
+let signalCount = 32 // valid signal numbers are 1..<signalCount
 
 func signalIsValid(_ sig: Int) -> Bool {
-    sig > 0 && sig < dispositions.count
+    sig > 0 && sig < signalCount
 }
 
-func signalReset() {
-    for i in 0..<dispositions.count {
-        dispositions[i] = SIG_DFL
-        restorers[i] = 0
-    }
-}
-
-/// Record a disposition (SIG_DFL / SIG_IGN / handler address). Returns the old one.
-@discardableResult
-func signalSetDisposition(_ sig: Int, _ handler: UInt, _ restorer: UInt = 0) -> UInt {
-    guard signalIsValid(sig) else { return SIG_DFL }
-    let old = dispositions[sig]
-    dispositions[sig] = handler
-    restorers[sig] = restorer
-    return old
-}
-
-func signalDisposition(_ sig: Int) -> UInt {
-    guard signalIsValid(sig) else { return SIG_DFL }
-    return dispositions[sig]
-}
-
-func signalRestorer(_ sig: Int) -> UInt {
-    guard signalIsValid(sig) else { return 0 }
-    return restorers[sig]
-}
-
-/// True if any signal is pending for the running process.
-func signalHasPending() -> Bool {
-    let me = processCurrentSlot()
-    return me >= 0 && processSignalHasPending(me)
-}
-
-/// True if a (deliverable) signal is pending for the running process. Blocked
-/// syscalls (e.g. PTY reads) poll this to break out and let the syscall-return
-/// path deliver the signal. Ignored signals are never marked pending, so any
-/// pending bit here is deliverable.
+/// True if a signal is waiting that the running process can take now. Blocked
+/// syscalls poll this to break out and let the syscall-return path deliver it. A
+/// signal that has to wait until a running handler returns does not count, or a
+/// blocking call made by the handler would fail over and over.
 func signalPendingForCurrent() -> Bool {
-    signalHasPending()
+    let me = processCurrentSlot()
+    if me < 0 || !processSignalHasPending(me) { return false }
+    if processSignalIsPending(me, SIGKILL) { return true }
+    return !processSignalHandlerRunning(me, userSP: processCurrentSyscallUserSP())
 }
 
 /// Mark `sig` pending for `slot`, unless it is ignored. The signal is delivered
 /// when that slot next returns to EL0.
 func signalRaiseSlot(_ slot: Int, _ sig: Int) {
     guard signalIsValid(sig) else { return }
-    if dispositions[sig] == SIG_IGN { return }
+    if processSignalHandler(slot, sig) == SIG_IGN { return }
     processSignalMarkPending(slot, sig)
 }
 
-/// Mark a signal pending for the running process (e.g. console Ctrl-C from the
-/// UART IRQ, where the foreground reader is the current process).
+/// Mark a signal pending for the running process (raise() with a handler).
 func signalRaise(_ sig: Int) {
     let me = processCurrentSlot()
     if me < 0 { return }
     signalRaiseSlot(me, sig)
 }
 
-private func signalDeliverPending(_ sig: Int, _ frame: UnsafeMutablePointer<UInt>?) {
+/// Deliver what is pending to the running process, on its way back to EL0. A
+/// custom handler is entered by rewriting the trap frame, one per return; further
+/// ones wait until it has returned. The default action does not return.
+func signalDeliverToCurrentFrame(_ frame: UnsafeMutablePointer<UInt>) {
     let me = processCurrentSlot()
     if me < 0 { return }
-    if !processSignalIsPending(me, sig) { return }
-    let disp = dispositions[sig]
-    if disp == SIG_IGN {
-        processSignalClearPending(me, sig)
-        return
+    processSignalForgetLeftHandler(me, userSP: frame[trapFrameSPIndex])
+    if !processSignalHasPending(me) { return }
+
+    if processSignalIsPending(me, SIGKILL) {
+        // Raised only for the threads of a process that is being terminated.
+        processSignalClearPending(me, SIGKILL)
+        if processCurrentIsThread() { processExit(0) }
+        processTerminateBySignal(SIGKILL) // never returns
     }
-    if disp != SIG_DFL {
-        if let frame = frame, restorers[sig] != 0 {
-            if processInstallSignalFrame(sig: sig, handler: disp, restorer: restorers[sig], frame: frame) {
-                processSignalClearPending(me, sig)
-                return
+
+    for sig in 1..<signalCount where processSignalIsPending(me, sig) {
+        let handler = processSignalHandler(me, sig)
+        if handler == SIG_IGN {
+            processSignalClearPending(me, sig)
+        } else if handler == SIG_DFL {
+            processSignalClearPending(me, sig)
+            processTerminateBySignal(sig) // never returns
+        } else if !processSignalHandlerRunning(me, userSP: frame[trapFrameSPIndex]) {
+            processSignalClearPending(me, sig)
+            if !processInstallSignalFrame(sig: sig, handler: handler,
+                                          restorer: processSignalRestorer(me, sig), frame: frame) {
+                // No usable stack or no trampoline: the handler cannot run, now or later.
+                processTerminateBySignal(SIGSEGV) // never returns
             }
         }
-        // No safe frame/restorer yet: keep the signal pending until a syscall
-        // return can install the handler frame.
-        return
     }
-    processSignalClearPending(me, sig)
-    processTerminateBySignal(sig) // never returns
-}
-
-/// Deliver pending signals to the running process. Must be called with that
-/// process on the CPU (e.g. from the IRQ handler after EOI). No frame is
-/// available here, so custom handlers stay pending until the next syscall return.
-func signalDeliverToForeground() {
-    guard processIsActive() else { return }
-
-    signalDeliverPending(SIGINT, nil)
-    signalDeliverPending(SIGTERM, nil)
-    signalDeliverPending(SIGPIPE, nil)
-}
-
-/// Deliver pending signals at a syscall-return safe point. Custom handlers are
-/// installed by rewriting the trap frame to enter the registered handler at EL0.
-func signalDeliverToCurrentFrame(_ frame: UnsafeMutablePointer<UInt>) {
-    guard processIsActive() else { return }
-
-    signalDeliverPending(SIGINT, frame)
-    signalDeliverPending(SIGTERM, frame)
-    signalDeliverPending(SIGPIPE, frame)
 }

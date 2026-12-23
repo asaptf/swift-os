@@ -1158,7 +1158,7 @@ func exceptionHandler() {
 }
 
 @_cdecl("irq_handler")
-func irqHandler() {
+func irqHandler(_ framePointer: UnsafeMutableRawPointer) {
     // Capture the interrupted exception level before any handler runs (SPSR_EL1
     // still holds the pre-IRQ PSTATE; no nested EL1 exception is taken here).
     // M[3:0] == 0 means EL0t — user code was running. Used for CPU accounting.
@@ -1198,8 +1198,14 @@ func irqHandler() {
         processOnTick(fromEL0: fromEL0)  // preempt the current EL0 process + CPU accounting
     } else if interruptId == physicalTimerIrq && processSecondarySchedulerCanTickForCurrentCpu() {
         processOnTick(fromEL0: fromEL0)
-    } else if interruptId == uartIrqId {
-        signalDeliverToForeground() // Ctrl-C → SIGINT; may terminate the process
+    }
+
+    // A signal can be raised by another CPU or another process at any time, so
+    // every return to user code looks for one. The timer tick bounds the wait to
+    // one tick for a process that makes no syscalls. Never when EL1 was
+    // interrupted: a blocked syscall notices the signal itself and cleans up.
+    if fromEL0 {
+        signalDeliverToCurrentFrame(framePointer.assumingMemoryBound(to: UInt.self))
     }
 }
 
@@ -1569,7 +1575,6 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     klog(.info, "smp", "S5a OK: per-CPU utilization counters ready", UInt64(platform.cpuCount))
     usbProbe()          // USB M1: bring up the xHCI controller and detect attached devices
     ttyInit()
-    signalReset()
     uartRxInit()
     // C5i: the userland virtio-input driver service owns the device when the
     // registry handed out a mappable MMIO grant (C5h policy). In that case the

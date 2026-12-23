@@ -592,13 +592,27 @@ W int clock_getres(clockid_t clock_id, struct timespec *res) {
 }
 
 // Real blocking sleep over SYS_NANOSLEEP: the kernel parks us until the
-// requested time elapses (resolution = one timer tick). The kernel never
-// returns early (blocked syscalls aren't signal-interrupted yet), so there is
-// no remaining time — zero *rem when asked.
+// requested time elapses (resolution = one timer tick) or a signal arrives.
+// Then this fails with EINTR and *rem, when asked for, gets the time that was
+// left. Otherwise *rem is zero.
 W int nanosleep(const struct timespec *req, struct timespec *rem) {
     if (!req) { errno = EFAULT; return -1; }
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     long r = sys3(SYS_NANOSLEEP, (long)req->tv_sec, (long)req->tv_nsec, 0);
-    if (rem) { rem->tv_sec = 0; rem->tv_nsec = 0; }
+    if (rem) {
+        rem->tv_sec = 0;
+        rem->tv_nsec = 0;
+        if (r < 0) { // a signal ended the sleep: report what is left of it
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            long long left = ((long long)req->tv_sec - (now.tv_sec - start.tv_sec)) * 1000000000LL
+                             + req->tv_nsec - (now.tv_nsec - start.tv_nsec);
+            if (left > 0) {
+                rem->tv_sec = (time_t)(left / 1000000000LL);
+                rem->tv_nsec = (long)(left % 1000000000LL);
+            }
+        }
+    }
     return sysret(r);
 }
 W int usleep(useconds_t usec) {
@@ -610,9 +624,9 @@ W unsigned int alarm(unsigned int seconds) {
     return 0;
 }
 W unsigned int sleep(unsigned int s) {
-    struct timespec ts = { (time_t)s, 0 };
-    nanosleep(&ts, 0);
-    return 0; // no early wake, so no unslept remainder
+    struct timespec ts = { (time_t)s, 0 }, rem;
+    if (nanosleep(&ts, &rem) == 0) { return 0; }
+    return (unsigned int)rem.tv_sec + (rem.tv_nsec > 0 ? 1 : 0); // unslept, rounded up
 }
 W long sysconf(int name) {
     switch (name) {

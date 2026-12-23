@@ -1720,6 +1720,16 @@ private func ipcClearWaiterSlot(_ ep: Int, _ slot: Int32) {
     }
 }
 
+// Called when a parked receiver runs again. A signal wakes it without ipcWakeWaiters,
+// so its record may still be there and has to go. True if the receive should end.
+private func ipcReceiveInterrupted(_ ep: Int, _ slot: Int32) -> Bool {
+    if !processSignalHasPending(Int(slot)) { return false }
+    let daif = vfsLock()
+    ipcClearWaiterSlot(ep, slot)
+    vfsUnlock(daif)
+    return signalPendingForCurrent()
+}
+
 // Clear all waiter slots for ep (slot reuse / endpoint teardown).
 private func ipcClearEndpointWaiters(_ ep: Int) {
     let base = ep * maxRecvWaitersPerEndpoint
@@ -3303,6 +3313,7 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
             }
             vfsUnlock(daif)
             if done { break }
+            if signalPendingForCurrent() { return Errno.intr.code }
             processYieldForIO()
         }
         return copied
@@ -3380,6 +3391,7 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
                 return Errno.again.code
             }
             vfsUnlock(daif)
+            if signalPendingForCurrent() { return Errno.intr.code }
             processYieldForIO()
         }
     }
@@ -3547,6 +3559,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
                 if n < 0 { return written > 0 ? written : n }
                 if !socketWriteOpen(file.node) { return written > 0 ? written : Errno.pipe.code }
                 if (file.flags & oNonblock) != 0 { return written > 0 ? written : Errno.again.code }
+                if signalPendingForCurrent() { return written > 0 ? written : Errno.intr.code }
                 wfi()
             }
             return written
@@ -3579,7 +3592,8 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             }
             vfsUnlock(daif)
             if done { break }
-            if written < Int(count) { processYieldForIO() }
+            if signalPendingForCurrent() { return written > 0 ? written : Errno.intr.code }
+            processYieldForIO()
         }
         return written
     }
@@ -3621,7 +3635,8 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             if !done && (file.flags & oNonblock) != 0 { vfsUnlock(daif); return written > 0 ? written : Errno.again.code }
             vfsUnlock(daif)
             if done { break }
-            if written < Int(count) { processYieldForIO() }
+            if signalPendingForCurrent() { return written > 0 ? written : Errno.intr.code }
+            processYieldForIO()
         }
         return written
     }
@@ -3648,6 +3663,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
                 return Errno.again.code
             }
             vfsUnlock(daif)
+            if signalPendingForCurrent() { return Errno.intr.code }
             processYieldForIO()
         }
     }
@@ -4508,10 +4524,12 @@ func vfsIpcRecv(fd: Int, msgVA: UInt) -> Int {
             }
             vfsUnlock(daif)
             processYieldAfterPreparedFutexBlock()
+            if ipcReceiveInterrupted(ep, me) { return Errno.intr.code }
             // Re-enter the loop; re-check hasMsg/sendRefs under lock.
         } else {
             // Waiter slots full — fall back to yield-and-repoll.
             vfsUnlock(daif)
+            if signalPendingForCurrent() { return Errno.intr.code }
             processYieldForIO()
         }
     }
@@ -4667,6 +4685,9 @@ func vfsIpcCall(fd: Int, msgVA: UInt) -> Int {
             vfsUnlock(daif)
             return Errno.pipe.code
         }
+        // Give up on a signal. The server's late reply then names a stale port and is
+        // refused, as when a caller dies.
+        if signalPendingForCurrent() { freeReplyPort(portIdx); vfsUnlock(daif); return Errno.intr.code }
         if !processPrepareBlockOnFutex() { freeReplyPort(portIdx); vfsUnlock(daif); return Errno.invalid.code }
         vfsUnlock(daif)
         processYieldAfterPreparedFutexBlock()
@@ -4795,8 +4816,10 @@ func vfsIpcReplyRecv(fd: Int, msgVA: UInt) -> Int {
             }
             vfsUnlock(daif)
             processYieldAfterPreparedFutexBlock()
+            if ipcReceiveInterrupted(ep, meSlot) { return Errno.intr.code }
         } else {
             vfsUnlock(daif)
+            if signalPendingForCurrent() { return Errno.intr.code }
             processYieldForIO()
         }
     }
@@ -5331,6 +5354,7 @@ func vfsPoll(fds fdsVA: UInt, nfds: UInt, timeout: Int) -> Int {
         let ready = pollScan(base, count)
         if ready > 0 || timeout == 0 { return ready }
         if timeout > 0 && systemTicks - startTicks >= timeoutTicks { return 0 }
+        if signalPendingForCurrent() { return Errno.intr.code }
         if hasPeerDriven { processYieldForIO() } else { wfi() }
     }
 }

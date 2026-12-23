@@ -1368,24 +1368,32 @@ Unsupported options return conventional errors where possible.
 
 SwiftOS signal support is deliberately narrow while the runtime port matures:
 
-- `sigaction` records `SIG_DFL`, `SIG_IGN`, and handler pointers.
+- `sigaction` records `SIG_DFL`, `SIG_IGN`, and handler pointers for the calling
+  process. `fork` copies them. `execve` and `spawn` reset handlers to the default
+  and keep ignored signals ignored. Threads share the settings of their process.
 - `signal` and `raise` are provided by the newlib compatibility layer.
 - `sigprocmask`/`pthread_sigmask` expose a no-op mask facade with conventional
   `oldset` reporting and argument validation for ported runtimes that bracket
   handler installation.
-- Current-process custom handlers are delivered on syscall return through a
-  kernel-built user signal frame and the compat `sigreturn` trampoline.
+- Custom handlers are entered when the process returns to user mode, from a syscall
+  or from an interrupt, through a kernel-built user signal frame and the compat
+  `sigreturn` trampoline. Leaving a handler with `longjmp` is allowed. Another
+  signal waits until the running handler is done.
+- Ctrl-C on the console raises `SIGINT` in the login session: the first process that
+  read from the console and everything below it in the process tree. Boot services
+  are outside it, and the shell starts `&` jobs with `SIGINT` ignored.
+- A pending signal ends a blocking call with `-EINTR`: console, pipe, PTY, event and
+  socket I/O, `poll`, `accept`, `connect`, `waitpid`, `nanosleep`, `futex` and IPC.
 - `/bin/uvsignalprobe` covers the libuv-shaped watcher path where a handler
   writes a compact message into a nonblocking pipe that the event loop polls.
 - `kill(pid, 0)` probes positive PIDs.
 - `kill(pid, SIGTERM)` terminates a child under the default disposition.
 - `waitpid` reports signaled children with the signal number in the low bits.
 
-Process groups, enforced signal masks, general blocked-syscall interruption,
-remote async custom handler delivery, and complete libuv-style signal watcher
-semantics are not implemented yet. The one interruption path today is a
-blocking PTY read, which returns `-EINTR` when a signal is pending for the
-caller.
+Process groups, enforced signal masks, running another process's custom handler
+through `kill`, and complete libuv-style signal watcher semantics are not
+implemented yet. The blocking form of `spawn` waits for its child even when a
+signal is pending.
 
 ### POSIX-Shaped Event Counters
 
@@ -1717,6 +1725,7 @@ void swiftos_nanosleep(unsigned long sec, unsigned long nsec);
 ```c
 int  swiftos_openpty(int *master, int *slave);
 int  swiftos_pty_set_foreground(int fd, int pid);
+int  swiftos_ignore_interrupt(int on);
 void swiftos_set_echo(int on);
 void swiftos_set_raw(int on);
 ```
@@ -1726,6 +1735,9 @@ void swiftos_set_raw(int on);
 value. `swiftos_pty_set_foreground` sets the foreground process (target of
 tty-generated signals such as Ctrl-C) for the PTY referenced by `fd` (either
 end); a `pid` of 0 clears it.
+`swiftos_ignore_interrupt` makes the calling process ignore Ctrl-C (SIGINT), or
+restores the default action when `on` is 0. Children and exec'd programs inherit
+the setting.
 
 ### Memory
 

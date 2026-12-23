@@ -10071,3 +10071,53 @@ owner is always a live thread.
 then joins or detaches the first; the old library fails there every time. `pthread_test.sh` is now part of
 `make test`. Every program linked with `userland/compat/stubs.c` has to be rebuilt to
 get the fix (busybox, nginx, sqlite, node and the other ports).
+
+### Ctrl-C on the console reaches the foreground command (2026-12-23)
+
+Ctrl-C raised `SIGINT` in whichever process was on the CPU that took the UART
+interrupt. All ordinary processes share CPU 0, so sshd, crond and the foreground
+command take turns there, and the key press often went to a daemon or, between two
+processes, nowhere. It happened on one CPU as well as on four: the old kernel failed
+`console-ctrlc-test` in 4 of 4 runs, always within the first two key presses.
+
+**Who gets it.** The console now has an owner, the first process that reads from it:
+`console-login`, which then becomes the shell. Ctrl-C goes to the owner and all its
+descendants, and each reacts by its own disposition. The shell has a handler, the
+foreground command dies, a pipeline dies as a whole, and a job started with `&` is
+unaffected because ash makes such jobs ignore `SIGINT`. Boot services are siblings of
+the login session, so they are never hit. This is what a terminal does for a shell
+without job control. The PTY way (`pty_set_foreground`, one process id set from user
+space) would need the shell to announce every command, and it cannot name a pipeline.
+
+**Dispositions are per-process.** They were global: starting any command reset the
+handler of the shell, so Ctrl-C at the prompt ended the login session, and one `&` job
+made every process ignore Ctrl-C. `fork` copies them, `exec` and `spawn` keep only
+"ignore", threads share them. `exec` also no longer forgets a pending signal.
+
+**When it is noticed.** A process in user mode is checked on every return from an
+interrupt, so within a tick (10 ms) on any CPU. That includes custom handlers, which
+used to wait for the next syscall. A blocked syscall returns `-EINTR`; the timer tick
+wakes the ones that sleep (`waitpid`, `nanosleep`, `futex`, IPC). The kernel no longer
+kills a process in the middle of a syscall.
+
+**Threads.** A process that dies from a signal first stops its other threads and waits
+until none is running, because reaping it frees the address space they compute in.
+
+ash leaves its `SIGINT` handler with `longjmp` and never calls `sigreturn`. The kernel
+used to treat the handler as still running for good and would have delivered only one
+Ctrl-C per shell. It now compares the stack pointer with the signal frame, on every
+return to user mode, and forgets the frame once the program is back above it.
+
+A sleep can now end early, so `nanosleep` and `sleep` in `userland/compat/stubs.c`
+report the time that was left. They used to say none was. Ports linked with that file
+need a rebuild to get this. `ptysigprobe` checks both this and the `longjmp` case.
+
+`console-login` ignores `SIGINT` at its prompts. Without that, Ctrl-C there would end
+swos-init, and the kernel would start every boot service a second time.
+
+**Not fixed, different cause: the shell hangs after `&`.** After `/bin/httpd &` the
+shell runs one more command and does not come back. `waitpid` ignores its options
+argument. ash reaps the finished command, then asks with `WNOHANG` whether anything
+else has exited, and the kernel blocks until the background job ends. With a trial
+kernel that honours `WNOHANG` the shell comes back every time, on one CPU and on four.
+CR2 above was the same bug seen from another side.
