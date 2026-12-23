@@ -82,21 +82,14 @@ for sym in FEATURE_VI_USE_SIGNALS FEATURE_VI_WIN_RESIZE FEATURE_VI_ASK_TERMINAL;
     unset_sym "$sym"
 done
 
-# --- source patch: let ash's `wait` sleep in waitpid ---------------------------
-# Upstream polls with waitpid(WNOHANG) and sleeps in sigsuspend() until SIGCHLD.
-# The swift-os kernel sends no SIGCHLD and the compat sigsuspend() returns at once,
-# so `wait` would spin forever. Block in waitpid instead; a signal ends it with
-# EINTR, and with a trap pending the retry must not block again. The source tree
-# outlives a build, so both edits only match unpatched lines.
-ASH="$SRC/shell/ash.c"
-perl -i -pe '
-    s{int flags = block == DOWAIT_BLOCK \? 0 : WNOHANG;}
-     {int flags = block == DOWAIT_NONBLOCK ? WNOHANG : 0; /* swift-os: no SIGCHLD */};
-    s{err = waitpid\(-1, status, flags\);}
-     {err = waitpid(-1, status, block == DOWAIT_CHILD_OR_SIG && pending_sig ? flags | WNOHANG : flags); /* swift-os */};
-' "$ASH"
-[[ "$(grep -c '/\* swift-os' "$ASH")" == 2 ]] \
-    || { echo "FAIL: ash.c patch did not apply — waitproc() has changed" >&2; exit 1; }
+# --- unpatched ash -------------------------------------------------------------
+# This script used to edit ash.c, and the source tree outlives a build: put the
+# original file back in a tree that still has the edits. The touch makes it newer
+# than the object built from the edited one.
+if grep -q '/\* swift-os' "$SRC/shell/ash.c"; then
+    tar -xjf "$TARBALL" -C "$WORK" "busybox-${VERSION}/shell/ash.c"
+    touch "$SRC/shell/ash.c"
+fi
 
 # --- compile busybox objects against newlib + compat -------------------------
 make -j"$JOBS" ARCH=arm64 CROSS_COMPILE=aarch64-elf- \
