@@ -13,7 +13,8 @@
 #   kill      — the threads of a killed process end before it is reaped;
 #   slots     — fork and thread creation on four CPUs at once get different slots;
 #   exec      — an exec ends the other threads first, and only the main thread may;
-#   remote    — a process dies of a kill sent from another CPU.
+#   remote    — a process dies of a kill sent from another CPU;
+#   orphans   — a child that ends while its parent is being reaped gets reaped too.
 # SMP_CPUS selects the CPU count (default 1); only 4 is a real test.
 # VM_RACE_MODES limits the modes. KERNEL tests another kernel.
 
@@ -26,7 +27,7 @@ SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
-MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote}"
+MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
   DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
@@ -122,7 +123,7 @@ for mode in $MODES; do
   tag="$(tr '[:lower:]' '[:upper:]' <<<"$mode")"
   send_line "/bin/vmraceprobe $mode; echo RACE-$tag-RC=\$?"
   # The echo of the command line has a $ there, so only the shell's answer matches.
-  await_regex "RACE-$tag-RC=[0-9]" 30 || drive_fail "vmraceprobe $mode did not finish (-smp $SMP_CPU_COUNT)"
+  await_regex "RACE-$tag-RC=[0-9]" 60 || drive_fail "vmraceprobe $mode did not finish (-smp $SMP_CPU_COUNT)"
   { grep -qF "vmraceprobe: $tag-OK" "$LOG" && grep -qE "RACE-$tag-RC=0" "$LOG"; } || drive_fail "vmraceprobe $mode did not pass (-smp $SMP_CPU_COUNT)"
 done
 send_line 'exit'

@@ -44,9 +44,9 @@ the package and update syscalls still use pointers and can still panic.
 
 ## Races around process slots (2026-12-23)
 
-Three places in `process.swift` assumed that only one CPU at a time works on a process
+Four places in `process.swift` assumed that only one CPU at a time works on a process
 slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `exec`,
-`remote`).
+`remote`, `orphans`).
 
 - **Two CPUs got the same free slot.** `allocSlot` looked for one under the lock but did
   not mark it, so two threads that forked or created threads at the same time shared it.
@@ -72,17 +72,26 @@ slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `ex
   A process or thread that has never run takes neither a syscall nor an interrupt on its
   way to user mode, so the three stubs that start one ask for a waiting SIGKILL too.
   Without that, a child killed right after `fork` could still exit normally.
+- **A child that ended while its parent was being reaped kept its slot.** The reap looked
+  for ended children, dropped the lock, and then took it again to leave the others to the
+  kernel. A child that left its CPU in between was missed by both sides: the reap had
+  already looked, and the scheduler still saw a parent. Its slot, address space and
+  kernel stack stayed taken. The last search, the handover and the release of the slot are
+  now one step under the lock (`freeSlotUnlessChildEnded`), and the scheduler decides
+  whether it has an orphan in the step that marks the slot as quiesced
+  (`processLeftCpuForGood`). It used to decide after dropping the lock, when the parent
+  could already have reaped the slot and somebody else claimed it.
+  The gap was well below a microsecond. Processes run on CPU0 only, so it took a thread on
+  another CPU that reaps its child while a grandchild ends. The probe steers the end of
+  the grandchild towards that moment and hits it 6 to 12 times in 2800 attempts.
 
-Because of the last two points a leader now always outlives its threads, and the code
-that handled a missing one is gone.
+Because `exec` and `kill` work this way, a leader now always outlives its threads, and
+the code that handled a missing one is gone.
 
-**Gates.** The three modes are part of `make vm-race-test`.
+**Gates.** The four modes are part of `make vm-race-test`.
 
 **Still open.**
 
-- A child can end just while its parent is being reaped, between the search for ended
-  children and the step that hands the rest to the kernel. Nobody reaps it then, and its
-  slot stays taken. Found by reading.
 - Loading a program is not safe on several CPUs. All loads share one staging buffer
   (`elfBuf`) and one page count (`elfLastLoadPages`), so two threads that spawn at the
   same time can mix up their images. Found by reading.

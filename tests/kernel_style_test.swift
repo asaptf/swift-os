@@ -74,11 +74,11 @@ let rules = [
     Rule(name: "endless loop with an empty body", budget: 0,
          advice: "call kpanic, or wfi() in the loop if waiting forever is intended",
          find: emptyEndlessLoops),
-    Rule(name: "milestone code in a declared name", budget: 158,
+    Rule(name: "milestone code in a declared name", budget: 157,
          advice: "name what it does, not when it was written",
          find: linesMatching(regex(
             #"\b(func|var|let|struct|enum|class)\s+(\w*[a-z]\#(milestoneCode)(?=[A-Z]|\b)|[smcdhkp]\d{1,2}[a-h]?(?=[A-Z]))"#))),
-    Rule(name: "milestone code in a comment", budget: 547,
+    Rule(name: "milestone code in a comment", budget: 533,
          advice: "explain the code; docs/NOTES.md keeps the history",
          find: linesMatching(regex(#"//.*\b(\#(milestoneCode)|V[0-7][a-h]?|TH\d|OS-\d\w*|SU-[ABC]|PT\d\w?|HC\d+)\b"#))),
     Rule(name: "function over \(functionLineLimit) lines", budget: 24,

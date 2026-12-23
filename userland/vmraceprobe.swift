@@ -26,6 +26,8 @@
 //   remote     a thread on another CPU kills a process without threads, which is
 //              running or going to sleep at that moment. It must die of the signal, and
 //              so must a child that is killed before it has run.
+//   orphans    processes end just while another CPU reaps their parent. The kernel must
+//              reap every one of them.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -692,6 +694,75 @@ private func killFromOtherCpu() -> Bool {
     return true
 }
 
+// ---- orphans -----------------------------------------------------------------
+
+private var leaked: UInt = 0
+
+/// The child: fork a grandchild that ends after `delay` steps, and report its id.
+private func orphanChild(_ delay: UInt32, _ out: Int32) {
+    var pid = swiftos_fork()
+    if pid == 0 {
+        for _ in 0..<delay { _ = swiftos_atomic_add(&round, 1) }
+    } else {
+        _ = swiftos_write(out, &pid, 4)
+    }
+    swiftos_thread_exit() // ends the process, it has no other thread
+}
+
+/// Processes run on CPU0. The grandchild gets it when the child has ended, and ends itself
+/// while this thread reaps the child on another CPU. Whether it was still there after the
+/// reap tells if it ended too late or too early, so the delay closes in on the moment at
+/// which the reap stops looking for ended children and leaves the others to the kernel.
+@_cdecl("vmraceprobe_orphan_worker")
+func orphanWorker(_ rounds: UInt) {
+    var delay: UInt32 = 0
+    var step: UInt32 = 1024
+    var wasLate = false
+    var fds: (Int32, Int32) = (-1, -1)
+    if !openPipe(&fds) { swiftos_atomic_store(&bad, 1) }
+    for _ in 0..<rounds {
+        let pid = swiftos_fork()
+        if pid == 0 { orphanChild(delay, fds.1) }
+        var status: Int32 = 0
+        var grandchild: Int32 = 0
+        if pid < 0 || swiftos_waitpid(pid, &status) != pid || status != 0
+            || swiftos_read(fds.0, &grandchild, 4) != 4 || grandchild <= 0 {
+            say("vmraceprobe: fork or waitpid failed\n")
+            swiftos_atomic_store(&bad, 1)
+            break
+        }
+        let late = swiftos_kill(grandchild, 0) == 0
+        if late != wasLate { step = max(step / 2, 16) }
+        wasLate = late
+        delay = late ? delay - min(step, delay) : min(delay + step, 100_000)
+        // Whoever is left now is an orphan, which the kernel reaps as soon as it ends.
+        var ticks = 0
+        while swiftos_kill(grandchild, 0) == 0 && ticks < 50 {
+            swiftos_nanosleep(0, 10_000_000)
+            ticks += 1
+        }
+        if swiftos_kill(grandchild, 0) == 0 { leaked += 1 }
+    }
+    _ = swiftos_close(fds.0)
+    _ = swiftos_close(fds.1)
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func orphans() -> Bool {
+    _ = swiftos_sysinfo_refresh()
+    let rounds: UInt = swiftos_sys_cpu_count() > 1 ? 700 : 20
+    // One after the other, or they would compete for CPU0. Each runs on another CPU.
+    for t in 0..<workers {
+        if !startThread(orphanWorker, rounds) { say("vmraceprobe: cannot start threads\n"); return false }
+        waitDone(t + 1)
+    }
+    if leaked > 0 {
+        say("vmraceprobe: ended processes that nobody reaped: "); printUInt(leaked); say("\n")
+    }
+    return leaked == 0 && swiftos_atomic_load(&bad) == 0
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
@@ -707,6 +778,7 @@ func main(_ argc: Int32,
     case 0x65: name = "EXEC"; ok = execOverThreads()
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
+    case 0x6F: name = "ORPHANS"; ok = orphans()
     case 0x72: name = "REMOTE"; ok = killBeforeFirstRun() && killFromOtherCpu()
     default:
         switch argc == 2 && argv![1]![0] == 0x73 ? argv![1]![1] : 0 { // the modes with an s
@@ -714,7 +786,7 @@ func main(_ argc: Int32,
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans\n")
             return 2
         }
     }

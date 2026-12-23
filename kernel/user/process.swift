@@ -3170,14 +3170,18 @@ private func yieldToScheduler() {
 /// it could look for the child on another CPU, not find it, and sleep for good. The
 /// lock closes the same gap on the parent's side (see processWaitpid) and keeps the
 /// parent's slot from being reused meanwhile.
-private func processLeftCpuForGood(_ slot: Int) {
+///
+/// Returns true for an orphan: its parent was reaped before it, so the caller has to
+/// reap it. In every other case the slot may already have a new owner on return.
+private func processLeftCpuForGood(_ slot: Int) -> Bool {
     let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
     pSchedulerQuiesced[slot] = true
-    if pState[slot] == pZombie && pParent[slot] >= 0 {
-        if !pIsThread[slot] { signalRaiseSlot(pParent[slot], SIGCHLD) }
-        wakeParent(of: slot)
-    }
-    processSlotStorageUnlock(daif)
+    if pState[slot] != pZombie { return false }
+    if pParent[slot] < 0 { return pReparentedOrphan[slot] }
+    if !pIsThread[slot] { signalRaiseSlot(pParent[slot], SIGCHLD) }
+    wakeParent(of: slot)
+    return false
 }
 
 /// `thread` is about to free its slot. Children it forked belong to its process, so
@@ -3232,34 +3236,29 @@ private func reapProcess(_ slot: Int) {
         }
         pKstack[slot] = 0
     }
-    // QW3: adopt this slot's children. A child that has ALREADY exited and is
-    // quiesced is an orphan nobody will ever waitpid() — reap it directly here
-    // rather than leak its zombie slot. Re-scan after every reap because reaping
-    // a child can reparent (and recursively reap) its own descendants, mutating
-    // pParent under us; the scan is bounded by the live-tree depth (<= slot capacity).
-    //
-    // Find one orphan under the storage lock, then drop the lock before the
-    // recursive reap (reapProcess is not re-entrant on the storage lock and may
-    // shrink). Reparent similarly holds the lock only for the table walk.
-    var collected = true
-    while collected {
-        collected = false
-        var orphan = -1
-        let scanDaif = processSlotStorageLock()
-        for i in processSlotRange()
-        where pParent[i] == slot && pState[i] == pZombie && pSchedulerQuiesced[i] {
-            orphan = i
-            break
-        }
-        processSlotStorageUnlock(scanDaif)
-        if orphan >= 0 {
-            reapProcess(orphan)
-            collected = true
-        }
+    // Nobody else will wait for the children. Those that have ended are reaped here,
+    // without the lock, because a reap takes it too. A child that ends meanwhile is
+    // found by the next search.
+    var ended = freeSlotUnlessChildEnded(slot)
+    while ended >= 0 {
+        reapProcess(ended)
+        ended = freeSlotUnlessChildEnded(slot)
     }
-    // Any still-live children become kernel orphans. Flag them so a later exit is
-    // collected by the in-scheduler reaper (nobody waitpid()s a -1 parent).
-    let reparentDaif = processSlotStorageLock()
+}
+
+/// The last step of a reap. Returns a child of `slot` that has ended, or, if there is
+/// none, leaves the others to the kernel, frees the slot and returns -1.
+///
+/// This is one step under the lock. A child that leaves its CPU before it is found here.
+/// One that does so later is an orphan by then, and its scheduler reaps it (see
+/// processLeftCpuForGood).
+private func freeSlotUnlessChildEnded(_ slot: Int) -> Int {
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    for i in processSlotRange()
+    where pParent[i] == slot && pState[i] == pZombie && pSchedulerQuiesced[i] {
+        return i
+    }
     for i in processSlotRange() where pParent[i] == slot {
         pParent[i] = -1
         pReparentedOrphan[i] = true
@@ -3272,7 +3271,7 @@ private func reapProcess(_ slot: Int) {
     // Return trailing empty segment pages to the PMM so a fork-bomb high-water
     // mark does not permanently pin kernel memory.
     processTryShrinkSlotStorageLocked()
-    processSlotStorageUnlock(reparentDaif)
+    return -1
 }
 
 // Run the scheduler until `until()` is satisfied (e.g. a target is a zombie).
@@ -3314,17 +3313,10 @@ private func schedule(until done: () -> Bool) {
         cpu_switch_context(schedulerContext,
                            UnsafeMutableRawPointer(processContextPointer(s)))
         address_space_switch(mmu_kernel_ttbr0())
-        if pState[s] == pZombie || pState[s] == pUnused { processLeftCpuForGood(s) }
+        let ended = pState[s] == pZombie || pState[s] == pUnused
+        let orphaned = ended && processLeftCpuForGood(s)
         setCurrentProcessSlot(-1)
-        // QW3: collect a runtime-orphaned zombie (reparented to the kernel when
-        // its real parent was reaped) that no one will ever waitpid(). This is
-        // gated to pReparentedOrphan so it never races an orchestrator that is
-        // schedule(until:)-waiting on a top-level zombie it created with parent
-        // -1 (those are NOT flagged and are reaped by the orchestrator).
-        if pState[s] == pZombie && pSchedulerQuiesced[s]
-           && pParent[s] == -1 && pReparentedOrphan[s] {
-            reapProcess(s)
-        }
+        if orphaned { reapProcess(s) }
     }
     irq_restore(daif)
 }
