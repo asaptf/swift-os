@@ -173,8 +173,7 @@ tr -d '\r' <"$LOG" | sed -n '/PID.*CMD/,/PS-DONE/p' | grep -q threadsdemo \
   && fail "threads of an interrupted program are still there"
 echo "PASS: no thread outlives its interrupted program"
 
-# Last, because the shell does not come back after a foreground command while a
-# background one is running (waitpid ignores WNOHANG): only the host can look.
+# Last, because the server keeps running and holds port 8080.
 before="$(seen 'httpd: listening on 8080')"
 send_line '/bin/httpd &'
 await 'httpd: listening on 8080' 40 $((before + 1)) || fail "background httpd did not start"
@@ -182,6 +181,7 @@ before="$(seen 'crond: loaded')"
 send_line '/bin/crond'
 await 'crond: loaded' 40 $((before + 1)) || fail "foreground crond did not start next to httpd"
 for (( i = 1; i <= ROUNDS; i++ )); do ctrl_c; sleep 0.3; done
+shell_is_back || fail "the shell did not come back next to a background server"
 body="$(curl -s -m 10 "http://127.0.0.1:$HOST_PORT/hello.txt" || true)"
 [[ "$body" == *"hello from the swift-os static file server"* ]] \
   || fail "Ctrl-C stopped a server that was started in the background"
