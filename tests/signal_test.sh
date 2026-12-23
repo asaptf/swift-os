@@ -47,12 +47,13 @@ await() {
   return 1
 }
 
-# The probe tries to break out to EL1, so also stop as soon as the kernel panics.
+# The probe tries to break out to EL1, so also stop as soon as the kernel panics or
+# the login session is gone.
 await_probe() {
   local n=0
   while (( n < 1200 )); do
     grep -qF "SIGNALPROBE-OK" "$LOG" 2>/dev/null && return 0
-    grep -qE "panic:|signalprobe: FAIL" "$LOG" 2>/dev/null && { sleep 1; return 1; }
+    grep -qE "panic:|signalprobe: FAIL|M12c: session ended" "$LOG" 2>/dev/null && { sleep 1; return 1; }
     sleep 0.1; n=$((n + 1))
   done
   return 1
@@ -110,6 +111,14 @@ for marker in \
   "signalprobe: child SIGTERM status OK" \
   "signalprobe: waitpid WNOHANG OK" \
   "signalprobe: multi-signal default terminate OK" \
+  "signalprobe: ignored SIGCHLD is silent OK" \
+  "signalprobe: SIGCHLD handler collects the child OK" \
+  "signalprobe: sigprocmask holds signals back OK" \
+  "signalprobe: mask and default action, fork, exec OK" \
+  "signalprobe: sigsuspend OK" \
+  "signalprobe: no SIGCHLD lost or early OK" \
+  "signalprobe: child outlives its thread OK" \
+  "signalprobe: threads share an ignored signal OK" \
   "SIGNALPROBE-OK"; do
   if grep -qF "$marker" <<<"$clean"; then
     echo "PASS: $marker"

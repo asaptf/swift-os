@@ -32,8 +32,11 @@ As of 2026-06 the system has a real capability model, real networking, real nati
    blocked-syscall interruption, and remote async custom-handler delivery remain
    incomplete. **Update (2026-12): PARTLY RESOLVED.** Dispositions are per-process,
    blocked syscalls return `-EINTR`, and Ctrl-C reaches the console's login session
-   (`make console-ctrlc-test`). Signal masks, process groups and `kill` running a
-   custom handler in another process are still missing.
+   (`make console-ctrlc-test`). A parent gets `SIGCHLD` when a child ends, each thread
+   has an enforced signal mask, `sigsuspend` sleeps with an atomic mask change, and
+   `kill` runs the handler of another process (`make signal-test`). Process groups,
+   nested handlers, `SA_RESTART`, and `poll`/`select` with an atomic mask change are
+   still missing.
 
 6. **Observability, resource domains, and A/B update/rollback are still only vision.** The CellId tag exists; real per-cell accounting, health, and signed image discipline do not. **Update (2026-12): MOSTLY RESOLVED.** Per-cell accounting and caps exist (C6–C7, `cell_stat`), and signed kernel+base A/B updates with trial boot, confirm, rollback and an anti-rollback floor are delivered (`make os-update-test`, `make os-confirm-test`, [SYSTEM_DISK.md](SYSTEM_DISK.md)). Observability is basic: `/bin/top`, `/bin/logtail`, and `llmd`'s `/health` + `/metrics`; there is no system-wide metrics service yet.
 
@@ -1281,7 +1284,7 @@ Once Phase 1 lands (real handles + IPC, basic SMP, at least one driver out of th
 The C-arc and S-series are complete. The genuinely open items recorded in this document:
 
 - Move virtio-blk, the primary NIC driver, and the TCP/IP stack out of the kernel (risk 3); add IRQ and DMA-window device grants.
-- Remaining signal semantics: signal masks, process groups, general blocked-syscall interruption, remote async custom-handler delivery (risk 5).
+- Remaining signal semantics: process groups, nested handlers, `SA_RESTART`, atomic mask change in `ppoll`/`pselect` (risk 5).
 - Allocator scaling beyond the bitmap PMM and bump heap (risk 7).
 - The Phase 2 items above: update channels, packaged runtimes (Node.js `.swpkg`, JVM), the embedded footprint profile, and richer device support.
 

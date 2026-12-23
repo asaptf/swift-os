@@ -3529,8 +3529,9 @@ uvatfork-test: build $(QEMU_DTB) base-image
 uvspawn-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/uvspawn_test.sh
 
-signal-test: build $(QEMU_DTB) base-image
+signal-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/signal_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/signal_test.sh
 
 socket-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/socket_test.sh

@@ -10253,3 +10253,60 @@ an old base, `wait` spins for good once a job is running.
 pid, a background server next to foreground commands and a pipeline, reaping of a
 finished job, Ctrl-C during `wait` with and without a trap. `signal-test` checks the
 `WNOHANG` results themselves. The old kernel fails both.
+
+### SIGCHLD, signal masks and a sigsuspend that sleeps (2026-12-23)
+
+This closes the gap the previous section left open: ash's `wait` runs unpatched again. The
+edits to `ash.c` are gone from `scripts/build-busybox.sh`. Because an unpacked source tree
+outlives a build, the script puts the original file back where it finds the old edits.
+
+**SIGCHLD has number 20.** The kernel had it as 17, Linux's number. Userland uses newlib's,
+where 17 is `SIGSTOP`, so no handler would ever have run.
+
+**When it is sent.** Not in `exit`, but when the scheduler has left the kernel stack of the
+child (`processLeftCpuForGood`). `waitpid` skips a zombie until then. A parent on another CPU
+that was told earlier could call `waitpid(WNOHANG)`, get 0, and wait for a signal that has
+already been. The wake-up of a parent that sleeps in `waitpid` moved to the same place, and
+`waitpid` and the blocking `spawn` now check and go to sleep under the lock that the wake-up
+takes. Before, a child that ended on another CPU between the two left the parent asleep.
+
+**Ignored means silent.** `SIGCHLD` is ignored by default, so it is dropped when it is raised
+and never ends a blocking call. A blocked signal is kept in any case, and what to do with it
+is decided when it is unblocked.
+
+**Masks belong to a thread**, the pending signals and the dispositions stay where they were.
+Only the thread itself changes its mask, so no lock is needed. `sigsuspend` changes the mask
+first and looks for signals second, and the tick wakes a blocked process for as long as a
+deliverable signal is pending. So the order of events does not matter. The old mask comes back
+after the delivery: at once if no handler runs, otherwise in `sigreturn`.
+
+**`kill` on another process runs its handler** instead of ending the process. Without that,
+`sigsuspend` could not wait for a signal from outside. The signal is marked pending under the
+storage lock, or it could reach a new owner of the slot.
+
+**A thread's children belong to its process.** `fork` makes the calling thread the parent. When
+that thread ends, the group leader takes its children over. Before, they kept pointing at the
+free slot, and their `SIGCHLD` would have gone to whoever got it next.
+
+**`SIGKILL` and `SIGSTOP` keep their action:** `sigaction` returns `EINVAL` for both. The kernel
+stops the threads of a process with `SIGKILL`, and a process that ignored it could not end.
+Ignoring any other signal drops it in all threads that share the handlers.
+
+Costs and limits:
+
+- `sigsuspend` wakes at the next tick, up to 10 ms after the signal, like every other
+  call that a signal ends.
+- A handler for `SIGCHLD` makes blocking calls return `EINTR`, also with `SA_RESTART`.
+- `ppoll` and `pselect` used to ignore their mask. Now that masks work they have to apply it,
+  or a program that unblocks a signal only there would never get it. They do it around the
+  call, not atomically.
+- A signal still waits until the running handler has returned, so `sigsuspend` inside a handler
+  sleeps until the process is killed.
+- busybox and everything else linked with `stubs.c` has to be rebuilt. An old busybox works on
+  the new kernel. The new one on an old kernel spins in `wait`.
+
+`make signal-test` now runs on one CPU and on four. Processes live on CPU 0 even with four, so
+the part that looks for a lost or early `SIGCHLD` also forks from threads, which do run on the
+other CPUs. With natural timing the early signal is too rare to catch. A kernel that sends it
+in `exit` and stalls for a moment before the child can be collected fails the test at
+`-smp 4`; the same stall with the final order passes.
