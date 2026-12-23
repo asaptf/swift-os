@@ -399,7 +399,9 @@ struct TCPConnection {
         }
         rtoDeadline = now &+ tcpRtoTicks
         // Retransmit the oldest unacknowledged item.
-        if state == .synRcvd {
+        if state == .synSent {
+            emit(flags: tcpFlagSYN, seq: iss)
+        } else if state == .synRcvd {
             emit(flags: tcpFlagSYN | tcpFlagACK, seq: iss)
         } else if sndCount > 0 {
             var chunk = sndCount

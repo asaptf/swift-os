@@ -682,6 +682,47 @@ struct NetTest {
             check(y.supersededBy(synSeq: 99) && !y.supersededBy(synSeq: 1000), "only a new SYN supersedes")
         }
 
+        // --- 19h. active open against loss --------------------------------
+        do {
+            // The SYN is lost: it is sent again, unchanged, and the answer to
+            // the second one completes the handshake.
+            var x = TCPConnection()
+            x.activeOpen(localPort: 50006, remoteIP: gwIP, remotePort: 80, now: 0)
+            let syn = x.outSegment(0)
+            x.clearOut()
+            x.tick(now: 99)
+            check(x.outCount == 0, "no SYN retransmission before the timeout")
+            x.tick(now: 100)
+            check(x.outCount == 1 && x.outSegment(0).flags == tcpFlagSYN && x.outSegment(0).seq == syn.seq
+                      && x.outSegment(0).payloadLen == 0, "a lost SYN is sent again with the same sequence number")
+            x.clearOut()
+            let e = feed(&x, tcpFlagSYN | tcpFlagACK, 13000, syn.seq &+ 1, now: 110)
+            check(e.established && x.state == .established && x.outCount == 1
+                      && x.outSegment(0).flags == tcpFlagACK && x.outSegment(0).ack == 13001,
+                  "the answer to the second SYN establishes the connection")
+            x.clearOut()
+            x.tick(now: 100_000)
+            check(x.outCount == 0 && x.state == .established, "the SYN timer stops once connected")
+            sendBytes(&x, 10, now: 100_000)
+            check(x.outCount == 1 && x.outSegment(0).seq == syn.seq &+ 1 && x.outSegment(0).payloadLen == 10,
+                  "data follows the retransmitted SYN's sequence number")
+        }
+        do {
+            // Nobody answers at all: a bounded number of SYNs, then CLOSED.
+            var x = TCPConnection()
+            x.activeOpen(localPort: 50007, remoteIP: gwIP, remotePort: 80, now: 0)
+            x.clearOut()
+            var syns = 0
+            for t in 1...600 {
+                x.tick(now: UInt64(t))
+                for i in 0..<x.outCount where x.outSegment(i).flags == tcpFlagSYN { syns += 1 }
+                x.clearOut()
+            }
+            check(syns == 6 && x.state == .synSent, "an unanswered SYN is sent six more times, one a second")
+            x.tick(now: 700)
+            check(x.state == .closed, "then the attempt is given up")
+        }
+
         // --- 19f. ephemeral-port allocator: rotates + skips in-use --------
         do {
             var cursor: UInt16 = ephemeralPortLow
