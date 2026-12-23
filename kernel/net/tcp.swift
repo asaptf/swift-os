@@ -135,6 +135,11 @@ private let tcpOutCap = 16            // segments queued per drain (16 * 1024 = 
 private let tcpRtoTicks: UInt64 = 100 // ~1s at 100 Hz
 private let tcpTimeWaitTicks: UInt64 = 50
 private let tcpMaxRetries = 6
+// Bounds on a connection whose application has closed it (`detach`): how long it
+// may keep trying to deliver what is still owed, and how long it then waits for
+// the peer to close its side. ~60 s and ~10 s at 100 Hz.
+let tcpDetachedMaxTicks: UInt64 = 6000
+let tcpDetachedFinWaitTicks: UInt64 = 1000
 private let tcpISS: UInt32 = 0x1000   // fixed for net-c1 determinism (net-c2 seeds from RTC)
 
 struct TCPConnection {
@@ -168,6 +173,11 @@ struct TCPConnection {
     private var retries = 0
     private var timeWaitDeadline: UInt64 = 0
 
+    // Set once the application closed its descriptor (`detach`).
+    private(set) var detached = false
+    private var detachDeadline: UInt64 = 0
+    private var discardedInput = false
+
     private var out = [TCPSegmentOut](repeating: TCPSegmentOut(), count: tcpOutCap)
     private(set) var outCount = 0
 
@@ -192,6 +202,9 @@ struct TCPConnection {
         rtoDeadline = 0
         retries = 0
         timeWaitDeadline = 0
+        detached = false
+        detachDeadline = 0
+        discardedInput = false
         outCount = 0
     }
 
@@ -201,6 +214,11 @@ struct TCPConnection {
     func sendSpace() -> Int { tcpSndCap - sndCount }
     func writeOpen() -> Bool { state == .established || state == .closeWait }
     func canAcceptSend() -> Bool { writeOpen() && sendSpace() > 0 }
+    /// The peer has acknowledged everything we sent, our FIN included.
+    func fullyDelivered() -> Bool { state == .finWait2 || state == .timeWait || state == .closed }
+    /// A SYN that starts a new connection on this 4-tuple rather than repeating
+    /// ours, so a peer reusing its port is not held up by a detached remnant.
+    func supersededBy(synSeq: UInt32) -> Bool { detached && synSeq != irs }
     func segmentPayloadByte(_ seg: TCPSegmentOut, _ i: Int) -> UInt8 { sndBuf[seg.payloadOff + i] }
     /// Copy a segment's payload out of the (private) send buffer into `dst`.
     func copySegmentPayload(_ seg: TCPSegmentOut, to dst: UnsafeMutableRawPointer) {
@@ -267,12 +285,36 @@ struct TCPConnection {
         }
     }
 
+    /// The application closed its descriptor: nobody will read or write again.
+    /// Closes our side and, if the peer still has to be told or sent something,
+    /// returns true: the caller must then keep the connection, feeding it segments
+    /// and `tick`s until it reaches CLOSED, which takes at most
+    /// `tcpDetachedMaxTicks`. Returns false when there is nothing left to finish.
+    mutating func detach(now: UInt64) -> Bool {
+        rcvCount = 0                    // unread input; reopens the window as well
+        appClose(now: now)
+        switch state {
+        case .finWait1, .finWait2, .closing, .timeWait, .lastAck:
+            detached = true
+            detachDeadline = now &+ tcpDetachedMaxTicks
+            return true
+        default:
+            return false                // no handshake yet, or already torn down
+        }
+    }
+
     /// Abort: queue a RST for a peer that knows this connection, then go CLOSED.
-    /// Used when no application will ever own the connection (its listener closed
-    /// before accepting it), so the peer gets an answer instead of a silent hang.
+    /// Used when nobody will finish the connection (its listener closed before
+    /// accepting it, or a detached one ran out of time), so the peer gets an
+    /// answer instead of a silent hang.
     mutating func abort() {
         if state != .closed && state != .listen {
             emit(flags: tcpFlagRST | tcpFlagACK, seq: sndNxt)
+            // A peer only obeys a RST at exactly the sequence it expects next.
+            // That is sndUna rather than sndNxt if what we sent since was lost.
+            if state != .synRcvd && state != .synSent && sndUna != sndNxt {
+                emit(flags: tcpFlagRST | tcpFlagACK, seq: sndUna)
+            }
         }
         state = .closed
         rtoActive = false
@@ -309,20 +351,16 @@ struct TCPConnection {
         if finQueued { return }
         finQueued = true
         finSeq = sndUna &+ UInt32(sndCount)
-        // Flush any unsent data first, then the FIN.
         pumpSend(now: now)
-        if seqGEQ(sndNxt, finSeq) {            // all data sent; send the FIN now
-            emit(flags: tcpFlagFIN | tcpFlagACK, seq: finSeq)
-            sndNxt = finSeq &+ 1
-            if !rtoActive { armRTO(now) }
-        }
     }
 
-    /// Transmit unsent buffered data within the window.
+    /// Transmit unsent buffered data within the window, then a queued FIN once all
+    /// data is out. What does not fit now goes out when an ACK or a window update
+    /// calls this again; the timer covers an update that gets lost.
     private mutating func pumpSend(now: UInt64) {
         let dataEnd = sndUna &+ UInt32(sndCount)            // first seq past buffered data
         let limit = sndUna &+ UInt32(sndWnd)                // peer's advertised window edge
-        while seqLT(sndNxt, dataEnd) {
+        while seqLT(sndNxt, dataEnd) && outCount < tcpOutCap {
             if !seqLT(sndNxt, limit) { break }              // window full
             let off = Int(sndNxt &- sndUna)
             var chunk = sndCount - off
@@ -332,8 +370,12 @@ struct TCPConnection {
             if chunk <= 0 { break }
             emit(flags: tcpFlagPSH | tcpFlagACK, seq: sndNxt, payloadOff: off, payloadLen: chunk)
             sndNxt = sndNxt &+ UInt32(chunk)
-            if !rtoActive { armRTO(now) }
         }
+        if finQueued && sndNxt == finSeq && outCount < tcpOutCap {
+            emit(flags: tcpFlagFIN | tcpFlagACK, seq: finSeq)
+            sndNxt = finSeq &+ 1
+        }
+        if !rtoActive && (sndCount > 0 || seqLT(sndUna, sndNxt)) { armRTO(now) }
     }
 
     // ---- RTO ----
@@ -342,12 +384,17 @@ struct TCPConnection {
             state = .closed
             return
         }
+        if detached && state != .closed && now >= detachDeadline {
+            // A peer that has everything we sent only failed to close its side, so
+            // it is dropped quietly: a RST could cost it data it has yet to read.
+            // Anyone else must learn that the stream was cut short.
+            if fullyDelivered() && !discardedInput { state = .closed } else { abort() }
+            return
+        }
         if !rtoActive || now < rtoDeadline { return }
         retries += 1
         if retries > tcpMaxRetries {
-            emit(flags: tcpFlagRST, seq: sndNxt)
-            state = .closed
-            rtoActive = false
+            abort()
             return
         }
         rtoDeadline = now &+ tcpRtoTicks
@@ -357,9 +404,15 @@ struct TCPConnection {
         } else if sndCount > 0 {
             var chunk = sndCount
             if chunk > tcpSegMax { chunk = tcpSegMax }
+            // Stay inside the peer's window; one byte probes a closed one.
+            let room = sndWnd == 0 ? 1 : Int(sndWnd)
+            if chunk > room { chunk = room }
             emit(flags: tcpFlagPSH | tcpFlagACK, seq: sndUna, payloadOff: 0, payloadLen: chunk)
+            let end = sndUna &+ UInt32(chunk)
+            if seqLT(sndNxt, end) { sndNxt = end }
         } else if finQueued && seqLT(sndUna, finSeq &+ 1) {
             emit(flags: tcpFlagFIN | tcpFlagACK, seq: finSeq)
+            sndNxt = finSeq &+ 1
         }
     }
 
@@ -424,12 +477,33 @@ struct TCPConnection {
         }
 
         // States with an established sequence space.
+        let wasDelivered = fullyDelivered()
+        let wasUna = sndUna
         if isACK { processAck(ack: ack, now: now, ev: &ev) }
+        if sndWnd == 0 && window > 0 && sndUna == wasUna && seqLT(sndUna, sndNxt) {
+            // A closed window reopened: whatever was sent into it, a probe byte at
+            // least, was refused. Send it again now instead of leaving a gap. This
+            // is not progress yet, so the retries already used still count.
+            sndNxt = sndUna
+            rtoDeadline = now &+ tcpRtoTicks
+        }
         sndWnd = window
+        if detached && !wasDelivered && fullyDelivered() {
+            let limit = now &+ tcpDetachedFinWaitTicks
+            if limit < detachDeadline { detachDeadline = limit }
+        }
 
         // Accept in-order payload (states where the peer may still send data).
         if payloadLen > 0 && (state == .established || state == .finWait1 || state == .finWait2) {
-            if seq == rcvNxt && rcvSpace() > 0, let payload {
+            if detached {
+                // Nobody will read it. Acknowledge it anyway: a RST now could
+                // destroy a response the peer has not read yet. If the peer keeps
+                // its side open to the deadline, `tick` answers with a RST.
+                if seq == rcvNxt {
+                    rcvNxt = rcvNxt &+ UInt32(payloadLen)
+                    discardedInput = true
+                }
+            } else if seq == rcvNxt && rcvSpace() > 0, let payload {
                 let n = payloadLen > rcvSpace() ? rcvSpace() : payloadLen
                 var i = 0
                 while i < n { rcvBuf[rcvCount + i] = payload.load(fromByteOffset: i, as: UInt8.self); i += 1 }
@@ -457,6 +531,9 @@ struct TCPConnection {
             }
         }
 
+        // The ACK freed window or buffer space: send what was held back.
+        if sndCount > 0 || finQueued { pumpSend(now: now) }
+
         if state == .closed { ev.closed = true }
         return ev
     }
@@ -464,8 +541,9 @@ struct TCPConnection {
     /// Advance snd.una on a valid ACK, freeing acked send bytes and driving the
     /// FIN/close state transitions.
     private mutating func processAck(ack: UInt32, now: UInt64, ev: inout TCPEvent) {
-        let sndMax = sndUna &+ UInt32(sndCount) &+ (finQueued ? 1 : 0)
-        guard seqGT(ack, sndUna) && seqLEQ(ack, sndMax) else { return }
+        // Only what has been sent can be acknowledged: an ACK past that must not
+        // discard buffered data the peer never saw.
+        guard seqGT(ack, sndUna) && seqLEQ(ack, sndNxt) else { return }
 
         let delta = Int(ack &- sndUna)
         let dataAcked = delta > sndCount ? sndCount : delta

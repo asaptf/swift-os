@@ -336,7 +336,7 @@ struct NetTest {
         _ = feed(&w, tcpFlagSYN, 7000, 0)
         let wiss = w.outSegment(0).seq
         w.clearOut()
-        var we = feed(&w, tcpFlagACK, 7001, wiss &+ 1)
+        var we = feed(&w, tcpFlagACK, 7001, wiss &+ 1, window: 65535)
         check(we.established && w.canAcceptSend(), "fresh TCP connection is writable")
         let space0 = w.sendSpace()
         let filler = [UInt8](repeating: 0x51, count: space0 + 17)
@@ -487,6 +487,199 @@ struct NetTest {
             // Now the peer acks our FIN → TIME_WAIT.
             _ = feed(&x, tcpFlagACK, 12002, xFin.seq &+ 1, now: 0)
             check(x.state == .timeWait, "CLOSING → TIME_WAIT once our FIN is acked")
+        }
+
+        // --- 19g. closing with data unsent or unacknowledged (detach) -----
+        do {
+            // Everything lost once: data, then FIN, are retransmitted.
+            var (x, una) = establish()
+            sendBytes(&x, 3000, now: 0)
+            check(x.detach(now: 0) && x.detached && x.state == .finWait1, "close with unacked data keeps the connection")
+            check(x.outCount == 4 && (x.outSegment(3).flags & tcpFlagFIN) != 0, "close sends the data and the FIN")
+            x.clearOut()
+            x.tick(now: 100)
+            check(x.outCount == 1 && x.outSegment(0).seq == una && x.outSegment(0).payloadLen == 1024,
+                  "lost data is retransmitted after the close")
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 3000, now: 110)
+            x.clearOut()
+            x.tick(now: 210)
+            check(x.outCount == 1 && (x.outSegment(0).flags & tcpFlagFIN) != 0 && x.outSegment(0).seq == una &+ 3000,
+                  "a lost FIN is retransmitted after the close")
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 3001, now: 220)
+            check(x.state == .finWait2 && x.fullyDelivered(), "delivered once data and FIN are acked")
+            _ = feed(&x, tcpFlagFIN | tcpFlagACK, 1001, una &+ 3001, now: 230)
+            x.tick(now: 280)
+            check(x.state == .closed, "a finished close ends in CLOSED")
+        }
+        do {
+            // A small window: each ACK releases the next piece, the FIN comes last,
+            // and the timer never has to help.
+            var (x, una) = establish(window: 500)
+            sendBytes(&x, 3000, now: 0)
+            _ = x.detach(now: 0)
+            var got = 0
+            var fin = false
+            var rounds = 0
+            while !fin && rounds < 20 {
+                for i in 0..<x.outCount {
+                    let seg = x.outSegment(i)
+                    if seg.payloadLen > 0 {
+                        check(seg.seq == una &+ UInt32(got), "small window: data goes out in order, once")
+                        for b in 0..<seg.payloadLen where x.segmentPayloadByte(seg, b) != UInt8((got + b) % 251) {
+                            check(false, "small window: payload byte \(got + b)")
+                        }
+                        got += seg.payloadLen
+                    }
+                    if (seg.flags & tcpFlagFIN) != 0 { fin = true }
+                }
+                x.clearOut()
+                _ = feed(&x, tcpFlagACK, 1001, una &+ UInt32(got) &+ (fin ? 1 : 0), window: 500, now: 1)
+                rounds += 1
+            }
+            check(got == 3000 && fin && x.state == .finWait2, "small window: all data, then the FIN")
+        }
+        do {
+            // A closed window is probed with one byte, and a window update releases the rest.
+            var (x, una) = establish(window: 0)
+            sendBytes(&x, 100, now: 0)
+            _ = x.detach(now: 0)
+            check(x.outCount == 0, "nothing is sent into a closed window")
+            x.tick(now: 100)
+            check(x.outCount == 1 && x.outSegment(0).payloadLen == 1, "a closed window is probed with one byte")
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 1, window: 4096, now: 110)
+            check(x.outCount == 2 && x.outSegment(0).seq == una &+ 1 && x.outSegment(0).payloadLen == 99
+                  && (x.outSegment(1).flags & tcpFlagFIN) != 0, "the reopened window takes the rest and the FIN")
+        }
+        do {
+            // The usual receiver refuses the probe; reopening leaves no gap, even
+            // when the last retry was already spent.
+            var (x, una) = establish(window: 0)
+            sendBytes(&x, 100, now: 0)
+            _ = x.detach(now: 0)
+            for i in 1...6 {
+                x.clearOut()
+                x.tick(now: UInt64(i) * 100)
+                check(x.outCount == 1 && x.outSegment(0).seq == una && x.outSegment(0).payloadLen == 1, "probe \(i)")
+                _ = feed(&x, tcpFlagACK, 1001, una, window: 0, now: UInt64(i) * 100)
+            }
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una, window: 4096, now: 699)
+            check(x.outCount == 2 && x.outSegment(0).seq == una && x.outSegment(0).payloadLen == 100
+                  && x.outSegment(1).seq == una &+ 100, "a refused probe byte is sent again when the window opens")
+            x.clearOut()
+            x.tick(now: 700)
+            check(x.state == .finWait1 && x.outCount == 0, "the reopened window gets a full retransmit interval")
+            una = una &+ 101
+            _ = feed(&x, tcpFlagACK, 1001, una, now: 710)
+            check(x.state == .finWait2, "delivered after the window reopened")
+        }
+        do {
+            // An ACK for data that was never sent must not discard it.
+            var (x, una) = establish(window: 64)
+            sendBytes(&x, 3000, now: 0)
+            _ = x.detach(now: 0)
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 3001, window: 64, now: 1)
+            check(x.state == .finWait1 && x.outCount == 0, "an ACK beyond what was sent is ignored")
+            una = una &+ 64
+            _ = feed(&x, tcpFlagACK, 1001, una, window: 64, now: 2)
+            check(x.outCount == 1 && x.outSegment(0).seq == una, "and the data still goes out in order")
+        }
+        do {
+            // A full buffer fills the output queue: the FIN waits for the next ACK.
+            var (x, una) = establish(window: 65535)
+            sendBytes(&x, 16384, now: 0)
+            x.clearOut()
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 1, window: 65535, now: 0)
+            x.clearOut()
+            _ = x.detach(now: 0)
+            check(x.outCount == 1 && x.outSegment(0).seq == una &+ 16384, "FIN follows a full buffer")
+        }
+        do {
+            // The bounds. A silent peer: retries run out, with a RST at both ends of
+            // what it may have received.
+            var (x, una) = establish()
+            sendBytes(&x, 10, now: 0)
+            _ = x.detach(now: 0)
+            x.clearOut()
+            var now: UInt64 = 0
+            while x.state != .closed && now < 2000 { x.clearOut(); now += 1; x.tick(now: now) }
+            check(x.state == .closed && now <= 700, "a peer that never ACKs is given up after the retries")
+            check(x.outCount == 2 && x.outSegment(0).seq == una &+ 11 && x.outSegment(1).seq == una
+                  && (x.outSegment(1).flags & tcpFlagRST) != 0, "giving up resets the peer")
+
+            // One byte of progress at a time cannot hold it past the deadline.
+            (x, una) = establish()
+            sendBytes(&x, 16000, now: 0)
+            _ = x.detach(now: 0)
+            now = 0
+            while x.state != .closed && now < 20000 {
+                x.clearOut()
+                now += 50
+                una = una &+ 1
+                _ = feed(&x, tcpFlagACK, 1001, una, window: 1, now: now)
+                x.tick(now: now)
+            }
+            check(x.state == .closed && now == tcpDetachedMaxTicks, "a trickling peer is cut off at the deadline")
+            check((x.outSegment(x.outCount - 1).flags & tcpFlagRST) != 0, "the cut-off peer is reset")
+
+            // FIN_WAIT_2: quiet for a peer that has it all.
+            (x, una) = establish()
+            _ = x.detach(now: 0)
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 1, now: 5)
+            x.clearOut()
+            x.tick(now: 4 + tcpDetachedFinWaitTicks)
+            check(x.state == .finWait2, "FIN_WAIT_2 waits for the peer to close")
+            x.tick(now: 5 + tcpDetachedFinWaitTicks)
+            check(x.state == .closed && x.outCount == 0, "a peer that never closes is dropped quietly")
+
+            // The application still holds the fd: no FIN_WAIT_2 limit.
+            (x, una) = establish()
+            x.appClose(now: 0)
+            _ = feed(&x, tcpFlagACK, 1001, una &+ 1, now: 5)
+            x.tick(now: 100_000)
+            check(x.state == .finWait2, "FIN_WAIT_2 has no limit while the application owns the connection")
+        }
+        do {
+            // Input after the close is acknowledged and dropped, never delivered.
+            var (x, una) = establish()
+            _ = feed(&x, tcpFlagPSH | tcpFlagACK, 1001, una, [1, 2, 3])
+            x.clearOut()
+            _ = x.detach(now: 0)
+            check(x.availableBytes() == 0, "close drops unread input")
+            x.clearOut()
+            let e = feed(&x, tcpFlagPSH | tcpFlagACK, 1004, una &+ 1, [4, 5], now: 1)
+            check(!e.dataAvailable && x.availableBytes() == 0 && x.outSegment(0).ack == 1006,
+                  "input after the close is acknowledged, not kept")
+            x.clearOut()
+            x.tick(now: 1 + tcpDetachedFinWaitTicks)
+            check(x.state == .closed && x.outCount == 1 && (x.outSegment(0).flags & tcpFlagRST) != 0,
+                  "a peer whose input was dropped is reset at the deadline")
+        }
+        do {
+            // Nothing to finish: no handshake yet, or already reset.
+            var x = TCPConnection()
+            x.activeOpen(localPort: 50005, remoteIP: gwIP, remotePort: 80, now: 0)
+            check(!x.detach(now: 0) && !x.detached, "closing during the handshake leaves nothing behind")
+            var (y, una) = establish()
+            _ = feed(&y, tcpFlagRST, 1001, una)
+            check(!y.detach(now: 0), "closing after a reset leaves nothing behind")
+
+            // The peer closed first: LAST_ACK, then CLOSED.
+            (y, una) = establish()
+            _ = feed(&y, tcpFlagFIN | tcpFlagACK, 1001, una)
+            check(y.detach(now: 0) && y.state == .lastAck, "close after the peer's FIN waits for the last ACK")
+            _ = feed(&y, tcpFlagACK, 1002, una &+ 1)
+            check(y.state == .closed, "the last ACK ends it")
+
+            // Only a different SYN supersedes, and only once detached.
+            (y, una) = establish()
+            check(!y.supersededBy(synSeq: 99), "a live connection is never superseded")
+            _ = y.detach(now: 0)
+            check(y.supersededBy(synSeq: 99) && !y.supersededBy(synSeq: 1000), "only a new SYN supersedes")
         }
 
         // --- 19f. ephemeral-port allocator: rotates + skips in-use --------
@@ -1028,6 +1221,25 @@ struct NetTest {
 
         if failed { exit(1) }
         print("PASS: sans-IO net core (Ethernet/ARP/IPv4/ICMP/UDP/TCP/DHCP/DNS + full IPv6 + ICMPv6 + NDP + pseudo-header + aggressive negative cases + EH chains + full RA/unsol-NA + NDP cache + malformed v6 + cksum edges + DAD sim + many roundtrips + extra RA/UDPv6 hop0 edges)")
+    }
+
+    /// A passively opened connection (peer ISN 1000) and its first data sequence number.
+    static func establish(window: UInt16 = 4096) -> (TCPConnection, UInt32) {
+        var c = TCPConnection()
+        c.passiveOpen(localPort: 80)
+        _ = feed(&c, tcpFlagSYN, 1000, 0, window: window)
+        let first = c.outSegment(0).seq &+ 1
+        c.clearOut()
+        _ = feed(&c, tcpFlagACK, 1001, first, window: window)
+        c.clearOut()
+        return (c, first)
+    }
+
+    /// Queue `n` bytes of a repeating 0...250 pattern.
+    static func sendBytes(_ c: inout TCPConnection, _ n: Int, now: UInt64) {
+        let bytes = (0..<n).map { UInt8($0 % 251) }
+        let sent = bytes.withUnsafeBytes { c.appSend($0.baseAddress!, n, now: now) }
+        check(sent == n, "send buffer accepts \(n) bytes")
     }
 
     /// Feed one TCP segment into a connection (optional payload).
