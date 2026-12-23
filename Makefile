@@ -2623,6 +2623,7 @@ shmring-test: build $(QEMU_DTB_SMP4) disk base-image | $(BUILD)/.dir
 test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixture package-local-install-fixture $(SWPKG) $(UPDATESTORE) $(MODEL_BIN) $(MODEL_TOK) $(MODEL_Q8) $(MODEL15_Q8)
 	@rm -f $(QEMU_HARNESS_RETRY_LOG)
 	./tests/run_qemu_harness_retry_test.sh
+	./tests/exec_redirect_guard_test.sh
 	$(HOST_SWIFTC) tests/page_allocator_test.swift kernel/mm/page_allocator.swift -o $(BUILD)/page_allocator_test
 	$(BUILD)/page_allocator_test
 	$(MAKE) page-allocator-refcount-lifecycle-test

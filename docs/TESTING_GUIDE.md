@@ -629,7 +629,9 @@ when the behavior crosses the kernel boundary or is user-visible in the guest.
 6. Drive login only when the tested path needs a shell.
 7. Assert stable markers, not incidental formatting.
 8. On failure, print the serial tail.
-9. Kill QEMU reliably.
+9. Kill QEMU reliably. Close the console FIFO with plain `exec 3>&-`: a
+   `2>/dev/null` on a bare `exec` silences the rest of the script, `FAIL:` lines
+   included (`tests/exec_redirect_guard_test.sh` rejects it).
 10. Add the script to `make test` when it is stable and product-relevant.
 
 Good serial markers are short, stable, and tied to user-visible behavior:

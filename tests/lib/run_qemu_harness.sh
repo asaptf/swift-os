@@ -40,7 +40,7 @@ is_static_gate() {
     smp_mailbox_layout_test.sh|smp_release_guard_test.sh|smp_state_audit_test.sh|\
     busybox_inputs_guard_test.sh|device_authority_guard_test.sh|userland_elf_test.sh|\
     tls_verify_test.sh|qemu_virt_hardware_map_test.sh|smp_s1_preflight_test.sh|\
-    docs_reference_test.swift|run_qemu_harness_retry_test.sh)
+    docs_reference_test.swift|run_qemu_harness_retry_test.sh|exec_redirect_guard_test.sh)
       return 0
       ;;
   esac
