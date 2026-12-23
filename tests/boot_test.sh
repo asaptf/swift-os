@@ -44,19 +44,6 @@ C4A-ENDPOINT-RECV-XFER-DENY-OK err=-13
 C4A-XFER-RIGHTS-OK
 spawndemo: C4A endpoint rights child exit status 2
 M8a OK: spawn parent exited, code 0
-cat /etc/motd: Welcome to swift-os.
-cwd2=/etc
-tmp/note: hi-tmpfs
-CONFINE-IN-OK
-CONFINE-OUT-OK
-C3-SCOPE-IN-OK
-C3-SCOPE-OPEN-OUT-OK err=-13
-C3-SCOPE-STAT-OUT-OK err=-13
-C3-SCOPE-WIDEN-OK err=-13
-C3-SCOPE-CREATE-OUT-OK err=-13
-C3-SCOPE-OK
-M8b OK: VFS demo exited, code 0
-C3 OK: per-handle rights enforced
 M8c brk: heap read/write OK
 M8c brk: shrink and regrow OK
 M8c brk: refused grow OK
@@ -91,29 +78,6 @@ fdopsdemo: pipe-poll preemption stress OK
 fdopsdemo: rename/unlink/mkdir/rmdir OK
 M8e OK: fdops demo exited, code 0
 C1 OK: fds-as-handles preserved
-drvsvc: C5a supervisor starting
-drvsvc: generation 1 ready
-drvsvc: generation 1 event
-drvsvc: generation 1 stopped
-drvsvc: generation 2 ready
-drvsvc: generation 2 event
-drvsvc: C5c device manifest matched
-drvsvc: C5c discovery exhausted
-drvsvc: C5b device grant claimed
-drvsvc: C5f device grant rights metadata-only
-drvsvc: C5b device grant moved
-drvinputd: C5b device grant accepted
-drvsvc: C5b device busy while service owns grant
-drvsvc: generation 2 stopped
-drvsvc: C5b device grant reclaimed
-C5a OK: restartable driver service recovered over IPC
-C5b OK: opaque device handle transferred and released
-C5c OK: device discovery manifest matched pseudo input
-C5e OK: device authority withheld until explicit handoff
-C5f OK: device grant rights stayed metadata-only
-C5a driver service demo exited, code 0
-securitydemo: syscall abuse checks OK
-security OK: syscall abuse demo exited, code 0
 M12a security: boot principal console session 1
 identitydemo: boot principal/session/caps OK
 identitydemo: child inherited security context
@@ -156,12 +120,6 @@ C3-WRITE-DENY-LEAK
 C3-DUP-DENY-LEAK
 C3-GETDENTS-DENY-LEAK
 C3-FSTAT-DENY-LEAK
-C3-SCOPE-CONFINE-FAIL
-C3-SCOPE-IN-FAIL
-C3-SCOPE-OPEN-OUT-LEAK
-C3-SCOPE-STAT-OUT-LEAK
-C3-SCOPE-WIDEN-LEAK
-C3-SCOPE-CREATE-OUT-LEAK
 C4A-ENDPOINT-RIGHTS-SETUP-FAIL
 C4A-ENDPOINT-WRITE-DENY-LEAK
 C4A-ENDPOINT-WRITE-DENY-FAIL
@@ -173,39 +131,8 @@ C4A-ENDPOINT-RECV-XFER-DENY-LEAK
 C4A-ENDPOINT-RECV-XFER-DENY-FAIL
 forkdemo: IPC-MOVE-ONLY-LEAK
 forkdemo: IPC-MOVE-ONLY-FAIL
-drvinputd: missing endpoint args
-drvinputd: invalid generation
-drvinputd: ready send failed
-drvinputd: command receive failed
-drvinputd: event send failed
-drvinputd: device handle missing
-drvinputd: duplicate device grant
-drvinputd: device info failed
-drvinputd: device info mismatch
-drvinputd: device ack send failed
-drvinputd: unknown command
-drvsvc: endpoint_create failed
-drvsvc: fork failed
-drvsvc: exec drvinputd failed
-drvsvc: ready message mismatch
-drvsvc: ping send failed
-drvsvc: event message mismatch
-drvsvc: device discovery failed
-drvsvc: device manifest mismatch
-drvsvc: device discovery exhaustion failed
-drvsvc: device claim failed
-drvsvc: device info mismatch
-drvsvc: device dup unexpectedly succeeded
-drvsvc: device grant send failed
-drvsvc: moved device fd still valid
-drvsvc: device ack mismatch
-drvsvc: busy claim failed
-drvsvc: reclaim claim failed
 tmpfsdemo: FAIL
-reclaim FAIL
-drvsvc: reclaim info mismatch
-drvsvc: stop send failed
-drvsvc: service wait failed}"
+reclaim FAIL}"
 
 if [[ ! -f "$KERNEL" ]]; then
     echo "FAIL: $KERNEL not found — run 'make build' first." >&2

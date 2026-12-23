@@ -254,12 +254,12 @@ These markers help locate the failing subsystem.
 | `llmd: generation 2 rejected (model size/sha256 mismatch)` | Deliberately corrupt model generation was rejected |
 | `llmd: bundle stories15M generation 1 verified (ed25519+sha256)` | Signed model fallback selected generation 1 |
 | `llmd: served` | LLM request completed and metrics were logged |
-| `C5a OK: restartable driver service recovered over IPC` | `selftest=1` boots: C5a pseudo driver service restarted and recovered |
-| `C5b OK: opaque device handle transferred and released` | `selftest=1` boots: C5b device grant moved to the service and reclaimed |
-| `C5c OK: device discovery manifest matched pseudo input` | `selftest=1` boots: Headless fallback registry metadata was discovered and matched before claiming |
-| `C5c OK: virtio-input device grant discovered and matched` | `selftest=1` boots: Focused C5c gate discovered and matched the metadata-only `virtio-input-meta.0` grant |
-| `C5d OK: virtio input discovery metadata surfaced` | `selftest=1` boots: Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
-| `C5e OK: device authority withheld until explicit handoff` | `selftest=1` boots: Focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
+| `C5a OK: restartable driver service recovered over IPC` | `drvsvcdemo`: C5a pseudo driver service restarted and recovered |
+| `C5b OK: opaque device handle transferred and released` | `drvsvcdemo`: C5b device grant moved to the service and reclaimed |
+| `C5c OK: device discovery manifest matched pseudo input` | `drvsvcdemo`: Headless fallback registry metadata was discovered and matched before claiming |
+| `C5c OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: Focused C5c gate discovered and matched the metadata-only `virtio-input-meta.0` grant |
+| `C5d OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
+| `C5e OK: device authority withheld until explicit handoff` | `drvsvcdemo`: Focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `pkghello: hello from package overlay` | Package overlay was visible and executable |
 | `LOG-EXPORT-BEGIN` | `selftest=1` boots: Kernel log serialization smoke path ran |
 | `panic` | Fatal kernel path; include surrounding register/log lines |

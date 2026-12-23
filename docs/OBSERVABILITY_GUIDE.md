@@ -133,18 +133,18 @@ init.
 | `reclaim OK: no frame leak across fork/exec/exit/reap` | *selftest:* process teardown reclaim self-test passed |
 | `swift-os M12c: starting swos-init` | Boot init was launched |
 | `swos-init: started sshd pid` | Boot init started the configured SSHD service (the default services file also starts `inputd` and `crond`) |
-| `drvsvc: C5a supervisor starting` | *selftest:* C5a driver-service supervisor smoke started |
-| `drvsvc: C5c device manifest matched` | *selftest:* registry metadata matched the expected pseudo or virtio-input manifest |
-| `drvsvc: C5c discovery exhausted` | *selftest:* device discovery reported end-of-registry after the current input grant |
-| `drvsvc: C5d virtio-input metadata discovered` | *selftest:* the focused metadata gate observed a discovered virtio-input MMIO transport |
-| `drvsvc: C5b device grant moved` | *selftest:* opaque device grant was moved out of the supervisor fd table |
-| `drvinputd: C5b device grant accepted` | *selftest:* driver service validated the transferred device grant |
-| `C5a OK: restartable driver service recovered over IPC` | *selftest:* driver service restarted and recovered over endpoint IPC |
-| `C5b OK: opaque device handle transferred and released` | *selftest:* device grant was transferred and reclaimed |
-| `C5c OK: device discovery manifest matched pseudo input` | *selftest:* headless fallback discovery, claim, transfer, and release completed |
-| `C5c OK: virtio-input device grant discovered and matched` | *selftest:* focused C5c gate matched the metadata-only `virtio-input-meta.0` grant and completed handoff/reclaim |
-| `C5d OK: virtio input discovery metadata surfaced` | *selftest:* focused C5d gate surfaced virtio-input discovery metadata without MMIO authority |
-| `C5e OK: device authority withheld until explicit handoff` | *selftest:* focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
+| `drvsvc: C5a supervisor starting` | `drvsvcdemo`: C5a driver-service supervisor smoke started |
+| `drvsvc: C5c device manifest matched` | `drvsvcdemo`: registry metadata matched the expected pseudo or virtio-input manifest |
+| `drvsvc: C5c discovery exhausted` | `drvsvcdemo`: device discovery reported end-of-registry after the current input grant |
+| `drvsvc: C5d virtio-input metadata discovered` | `drvsvcdemo`: the focused metadata gate observed a discovered virtio-input MMIO transport |
+| `drvsvc: C5b device grant moved` | `drvsvcdemo`: opaque device grant was moved out of the supervisor fd table |
+| `drvinputd: C5b device grant accepted` | `drvsvcdemo`: driver service validated the transferred device grant |
+| `C5a OK: restartable driver service recovered over IPC` | `drvsvcdemo`: driver service restarted and recovered over endpoint IPC |
+| `C5b OK: opaque device handle transferred and released` | `drvsvcdemo`: device grant was transferred and reclaimed |
+| `C5c OK: device discovery manifest matched pseudo input` | `drvsvcdemo`: headless fallback discovery, claim, transfer, and release completed |
+| `C5c OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: focused C5c gate matched the metadata-only `virtio-input-meta.0` grant and completed handoff/reclaim |
+| `C5d OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: focused C5d gate surfaced virtio-input discovery metadata without MMIO authority |
+| `C5e OK: device authority withheld until explicit handoff` | `drvsvcdemo`: focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `swift-os login:` | Console login prompt reached |
 | `Welcome to swift-os, root` | Root login succeeded |
 | `M12c: session ended` | Login session exited and init recovered |

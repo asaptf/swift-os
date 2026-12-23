@@ -23,7 +23,6 @@ final class HeapProbe {
 
 private var retainedProbe: HeapProbe? = nil
 private var c2SpawnExplicitPassed = false
-private var c3HandleRightsPassed = false
 private var c4aEndpointRightsPassed = false
 
 /// Enable the MMU using the static boot page tables (kernel/mm/vm.c — these do
@@ -196,7 +195,6 @@ private func runSpawnDemo() {
     uartPuts("\n")
     if code == 0 {
         c2SpawnExplicitPassed = true
-        c3HandleRightsPassed = true
         c4aEndpointRightsPassed = true
     }
 }
@@ -389,20 +387,10 @@ private func runFdOpsDemo() {
     }
 }
 
-private func runDriverServiceDemo() {
-    uartPuts("swift-os C5a: restartable driver-service supervisor\n")
-    let (img, sz) = demoImage("/bin/drvsvcdemo")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["drvsvcdemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("C5a driver service demo exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
 // LA1: the persistent native-Swift supervisor + UserlandService successor to the
-// C5 demo. Runs after the C5 demo releases the input device. Bounded generations
-// so it doubles as a boot self-test; the supervisor exits with the LA1 OK marker.
+// C5 demo. Runs here, before init, because it claims the input device that
+// /bin/inputd holds from then on. Bounded generations so it doubles as a boot
+// self-test; the supervisor exits with the LA1 OK marker.
 private func runUserlandServiceDemo() {
     uartPuts("swift-os LA1: persistent Swift supervisor + userland service\n")
     let (img, sz) = demoImage("/bin/svc-supervisor")
@@ -414,7 +402,8 @@ private func runUserlandServiceDemo() {
     uartPuts("\n")
 }
 
-// LA2: device-MMIO-map authority probe. Runs as a capConsole boot principal:
+// LA2: device-MMIO-map authority probe. Runs as a capConsole boot principal, and
+// before init for the same reason as the LA1 supervisor:
 // claims the mappable virtio-input window, maps it via sys_device_mmap, and reads
 // the virtio identification registers through the Device-nGnRE mapping to prove
 // the path is live. Also exercises the EACCES refusal on the metadata-only
@@ -426,242 +415,6 @@ private func runDeviceMmioMapProbe() {
     let (p, n, argc) = packArgs(["devicemmapprobe"])
     let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
     uartPuts("LA2 device mmap probe exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
-// NS1: network-serviceization probe. Runs as a capConsole boot principal AFTER the
-// in-kernel NIC is up: claims the mappable virtio-net grant, maps the transport
-// window, and reads the device identity + config MAC through it — proving the NIC's
-// MMIO authority reaches userland without disturbing the live kernel net driver.
-// No-ops cleanly on boards without a virtio-net window.
-private func runNetMmioProbe() {
-    uartPuts("swift-os NS1: virtio-net MMIO grant probe\n")
-    let (img, sz) = demoImage("/bin/netmmapprobe")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["netmmapprobe"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("NS1 net mmap probe exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
-// NS2: userland virtio-net driver. Runs as a capConsole boot principal: claims the
-// SECONDARY virtio-net grant (present only when a second NIC is attached), brings
-// up the RX/TX virtqueues entirely from EL0, and does an ARP round-trip against
-// slirp — proving a userland NIC driver does real TX/RX without disturbing the
-// primary kernel-owned NIC. No-ops cleanly when there is no second NIC.
-private func runNetDriverProbe() {
-    uartPuts("swift-os NS2: userland virtio-net driver probe\n")
-    let (img, sz) = demoImage("/bin/netdriverprobe")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["netdriverprobe"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("NS2 net driver probe exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
-// NS3: restartable userland net service over a shmring data plane. The supervisor/
-// client (/bin/netsvc-demo) creates an shmring channel, spawns /bin/netsvc twice
-// (proving kill+restart recovery), and relays an ARP request/reply through the
-// service — which drives the secondary NIC entirely from EL0. No-ops cleanly when
-// there is no second NIC.
-private func runNetSvcDemo() {
-    uartPuts("swift-os NS3: restartable userland net service over shmring\n")
-    let (img, sz) = demoImage("/bin/netsvc-demo")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["netsvc-demo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("NS3 net service demo exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
-// Shared self-test launcher for userland probes. A boot self-test that can fail
-// without saying anything is worse than no self-test: harnesses that only await
-// an OK marker treat silence as "not yet", then time out with no root cause.
-// Missing binary and non-zero exit both emit a distinguishable FAIL line so the
-// probe class cannot complete mutely. (demoImage already logs "demo: missing on
-// disk"; the FAIL line is the harness-visible verdict.)
-private func runSelftestUserlandProbe(
-    tag: StaticString,
-    banner: StaticString,
-    path: StaticString,
-    arg0: StaticString,
-    exitLabel: StaticString
-) {
-    uartPuts(banner)
-    let (img, sz) = demoImage(path)
-    if img == 0 {
-        uartPuts(tag)
-        uartPuts(" FAIL: missing ")
-        uartPuts(path)
-        uartPuts("\n")
-        return
-    }
-    let (p, n, argc) = packArgs([arg0])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts(exitLabel)
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-    if code != 0 {
-        uartPuts(tag)
-        uartPuts(" FAIL: probe exited with non-zero status\n")
-    }
-}
-
-// C6a: per-cell resource-accounting probe. Runs as a capProcessInspect boot
-// principal: forks children (all in globalCell), reads SYS_cell_stat, and proves
-// the aggregate {processes, residentPages, handles} tracks the live processes and
-// drops a reaped process's charge. The whole system still runs in one cell; this
-// exercises the accounting domain the C6b+ cell supervisor will build on.
-private func runCellStatProbe() {
-    runSelftestUserlandProbe(
-        tag: "C6a",
-        banner: "swift-os C6a: per-cell resource-accounting probe\n",
-        path: "/bin/cellstatprobe",
-        arg0: "cellstatprobe",
-        exitLabel: "C6a cell stat probe exited, code ")
-}
-
-// Process-table growth probe: forks past the old fixed 64-slot table while each
-// child parks on a pipe barrier. It asserts the live count crosses that former
-// compile-time cap and that grow-and-reap leaks no slot.
-private func runProcMaxProbe() {
-    runSelftestUserlandProbe(
-        tag: "procmax",
-        banner: "swift-os procmax: process-table growth probe\n",
-        path: "/bin/procmaxprobe",
-        arg0: "procmaxprobe",
-        exitLabel: "procmax probe exited, code ")
-}
-
-// C6b: cell-creation + spawn-into-cell probe. Runs as a capConsole boot principal:
-// a minimal supervisor creates a cell, refuses a spawn without the cell handle,
-// launches /bin/cellchild into the cell, proves the child is charged to the new
-// cell (and not globalCell), then reaps it and proves the charge is reclaimed.
-private func runCellCreateProbe() {
-    runSelftestUserlandProbe(
-        tag: "C6b",
-        banner: "swift-os C6b: cell-creation + spawn-into-cell probe\n",
-        path: "/bin/cellcreateprobe",
-        arg0: "cellcreateprobe",
-        exitLabel: "C6b cell create probe exited, code ")
-}
-
-// C6c: per-cell namespace-root probe. A supervisor creates a cell rooted at /www
-// and launches /bin/cellnschild into it; the child proves it is confined to the
-// subtree (a file inside resolves; /etc and the global root are refused) while the
-// default cell (globalCell) stays unconfined.
-private func runCellNamespaceProbe() {
-    runSelftestUserlandProbe(
-        tag: "C6c",
-        banner: "swift-os C6c: per-cell namespace-root probe\n",
-        path: "/bin/cellnsprobe",
-        arg0: "cellnsprobe",
-        exitLabel: "C6c cell namespace probe exited, code ")
-}
-
-// C6d: cell lifecycle probe. A supervisor creates a cell with a resident-page cap,
-// spawns members until the cap refuses further growth, enumerates them by tag,
-// proves teardown is refused while members live, then releases + reaps them and
-// frees the CellId — proving the domain's accounting is reclaimed and reusable.
-private func runCellLifecycleProbe() {
-    runSelftestUserlandProbe(
-        tag: "C6d",
-        banner: "swift-os C6d: cell lifecycle (cap + enumerate + teardown) probe\n",
-        path: "/bin/cellcapprobe",
-        arg0: "cellcapprobe",
-        exitLabel: "C6d cell lifecycle probe exited, code ")
-}
-
-// C6e: the end-to-end "one service per cell" payoff. A cell supervisor assembles a
-// cell { namespace root + restricted handle set + resource cap }, launches a real
-// request/reply service (/bin/cellhello) inside it, drives a live round-trip, proves
-// the service is isolated + accounted, and tears it down cleanly.
-private func runCellServiceProbe() {
-    runSelftestUserlandProbe(
-        tag: "C6e",
-        banner: "swift-os C6e: one-service-per-cell end-to-end probe\n",
-        path: "/bin/cellsvcprobe",
-        arg0: "cellsvcprobe",
-        exitLabel: "C6e cell service probe exited, code ")
-}
-
-// C7a: intra-member resident-page cap probe. A supervisor creates a capped cell,
-// launches /bin/cellgrower into it, and proves the grower cannot grow its OWN heap
-// (sbrk/mmap) past the cell's cap — the aggregate never exceeds the cap — while an
-// uncapped (global) member is unaffected. Runs single-core and under -smp 4.
-private func runCellPagecapProbe() {
-    runSelftestUserlandProbe(
-        tag: "C7a",
-        banner: "swift-os C7a: intra-member resident-page cap probe\n",
-        path: "/bin/cellgrowprobe",
-        arg0: "cellgrowprobe",
-        exitLabel: "C7a cell pagecap probe exited, code ")
-}
-
-// C7b: per-cell handle cap probe. A supervisor creates a cell with a handle cap,
-// launches /bin/cellopener into it, and proves the opener cannot grow its OWN handle
-// table (open) past the cell's cap — refused with EMFILE, the aggregate never exceeds
-// the cap — while an uncapped (global) member is unaffected. Single-core and -smp 4.
-private func runCellHandlecapProbe() {
-    runSelftestUserlandProbe(
-        tag: "C7b",
-        banner: "swift-os C7b: per-cell handle cap probe\n",
-        path: "/bin/cellhandleprobe",
-        arg0: "cellhandleprobe",
-        exitLabel: "C7b cell handlecap probe exited, code ")
-}
-
-// C7c: persistent restart/FDIR cell supervisor probe. A long-running supervisor hosts
-// a service inside a cell, detects its exit/crash via waitpid, tears the cell down and
-// restarts the service in a FRESH cell (new CellId), and bounds restarts so a crash
-// loop cannot fork-storm. Runs single-core and under -smp 4.
-private func runCellSupervisorProbe() {
-    runSelftestUserlandProbe(
-        tag: "C7c",
-        banner: "swift-os C7c: persistent restart/FDIR cell supervisor probe\n",
-        path: "/bin/cell-supervisor",
-        arg0: "cell-supervisor",
-        exitLabel: "C7c cell supervisor probe exited, code ")
-}
-
-// C7d: lift a REAL in-tree service (/bin/kv) into a supervised cell. The supervisor
-// runs the real key-value store inside a cell with a restricted handle set + caps,
-// drives a live SET/GET round-trip over pipes, then faults it and restarts it in a
-// fresh cell (with fresh state), and tears down cleanly. Single-core and -smp 4.
-private func runCellKvSupervisorProbe() {
-    runSelftestUserlandProbe(
-        tag: "C7d",
-        banner: "swift-os C7d: real service (/bin/kv) in a supervised cell probe\n",
-        path: "/bin/cell-kv-supervisor",
-        arg0: "cell-kv-supervisor",
-        exitLabel: "C7d cell kv-supervisor probe exited, code ")
-}
-
-private func runFsDemo() {
-    uartPuts("swift-os M8b: VFS (dirs, stat, getdents, cwd, tmpfs)\n")
-    let (img, sz) = demoImage("/bin/fsdemo")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["fsdemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("M8b OK: VFS demo exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-    if code == 0 && c3HandleRightsPassed {
-        uartPuts("C3 OK: per-handle rights enforced\n")
-    }
-}
-
-private func runSecurityDemo() {
-    uartPuts("swift-os security: adversarial syscall smoke tests\n")
-    let (img, sz) = demoImage("/bin/securitydemo")
-    if img == 0 { return }
-    let (p, n, argc) = packArgs(["securitydemo"])
-    let code = processRunElf(img, sz, packed: p, packedLen: n, argc: argc)
-    uartPuts("security OK: syscall abuse demo exited, code ")
     uartPutUInt(UInt64(code))
     uartPuts("\n")
 }
@@ -1652,24 +1405,8 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         runForkDemo()
         runExecDemo()
         runFdOpsDemo()
-        runDriverServiceDemo()
         runUserlandServiceDemo()
         runDeviceMmioMapProbe()
-        runNetMmioProbe()
-        runNetDriverProbe()
-        runNetSvcDemo()
-        runProcMaxProbe()
-        runCellStatProbe()
-        runCellCreateProbe()
-        runCellNamespaceProbe()
-        runCellLifecycleProbe()
-        runCellServiceProbe()
-        runCellPagecapProbe()
-        runCellHandlecapProbe()
-        runCellSupervisorProbe()
-        runCellKvSupervisorProbe()
-        runFsDemo()
-        runSecurityDemo()
         runIdentityDemo()
         runReclaimDemo()
         runOrphanReapDemo()

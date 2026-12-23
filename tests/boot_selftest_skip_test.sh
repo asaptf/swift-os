@@ -98,7 +98,6 @@ ABSENT=(
   "M6 OK: ELF process exited"
   "M8a OK: argv delivered"
   "M8a OK: spawn parent exited"
-  "M8b OK: VFS demo exited"
   "M8c OK: newlib program exited"
   "M8d OK: two EL0 processes ran concurrently"
   "M8d OK: fork demo exited"

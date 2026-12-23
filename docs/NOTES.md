@@ -10555,3 +10555,21 @@ initialise it again.
 not, and lets four threads compete for one. `uvmutex_test.sh` accepts `SMP_CPUS` and
 runs in `make test` on one and on four CPUs. Every program linked with
 `userland/compat/stubs.c` has to be rebuilt to get the fix, busybox and Node included.
+
+### Tests run programs from the shell, not from the kernel (2026-12-23)
+
+`kernelMain` used to start 16 programs from `/bin` one after another on a `selftest=1` boot,
+only so that a test could grep the serial log for them: the cell probes, the process-table
+probe, the driver and network services, and the file and security demos. Every one of these
+tests booted through all the demos before its own. The kernel no longer knows about them.
+`tests/lib/guest_shell.sh` boots the normal kernel, logs in as root and runs the program, and
+the test fails if the exit status is not 0.
+
+`multisector_test.sh` uses it too, because it waited for a line that one of the demos printed at
+boot. `make fs-syscalls-test` is new. It covers `/bin/fsdemo` and `/bin/securitydemo`, which only
+`boot_test.sh` ran before.
+
+**Two programs still start in the kernel**: `/bin/svc-supervisor` and `/bin/devicemmapprobe`.
+They claim the keyboard, and `/bin/inputd` holds it once init has run. Nothing can stop
+`inputd` from a shell, because the system has no `kill` command. They move out once it has one,
+which first needs rules on who may signal whom.

@@ -232,7 +232,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/log/log.swift:sourceMinCount`
 - `kernel/log/log.swift:sourceMins`
 - `kernel/main.swift:c2SpawnExplicitPassed`
-- `kernel/main.swift:c3HandleRightsPassed`
 - `kernel/main.swift:c4aEndpointRightsPassed`
 - `kernel/main.swift:kernelPolledKbdActive`
 - `kernel/main.swift:retainedProbe`
