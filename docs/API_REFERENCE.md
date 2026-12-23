@@ -1580,6 +1580,7 @@ int swiftos_mkdir(const char *path);
 int swiftos_rmdir(const char *path);
 int swiftos_unlink(const char *path);
 int swiftos_rename(const char *oldpath, const char *newpath);
+int swiftos_chdir(const char *path);
 int swiftos_chmod(const char *path, unsigned int mode);
 int swiftos_chown(const char *path, unsigned int owner);
 int swiftos_mount(const char *selector, const char *mountpoint, unsigned long flags);

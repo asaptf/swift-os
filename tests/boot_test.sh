@@ -120,7 +120,9 @@ identitydemo: child inherited security context
 identitydemo: parent observed inherited context
 M12a OK: identity demo exited, code 0
 [I] boot: reclaim OK: no frame leak across fork/exec/exit/reap
+tmpfsdemo: deleted files OK
 [I] boot: reclaim OK: no kernel heap leak across fork/exec/exit/reap
+tmpfsdemo: node slots are reused OK
 [I] boot: swift-os userland: Swift ps
  PID PPID STATE CMD
    1    0 RUN   ps
@@ -199,6 +201,8 @@ drvsvc: moved device fd still valid
 drvsvc: device ack mismatch
 drvsvc: busy claim failed
 drvsvc: reclaim claim failed
+tmpfsdemo: FAIL
+reclaim FAIL
 drvsvc: reclaim info mismatch
 drvsvc: stop send failed
 drvsvc: service wait failed}"

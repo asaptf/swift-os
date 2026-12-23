@@ -131,6 +131,10 @@ int swiftos_unlink(const char *path) {
     return (int)__syscall3(SYS_UNLINK, (long)path, 0, 0);
 }
 
+int swiftos_chdir(const char *path) {
+    return (int)__syscall3(SYS_CHDIR, (long)path, 0, 0);
+}
+
 int swiftos_rename(const char *oldpath, const char *newpath) {
     return (int)__syscall3(SYS_RENAME, (long)oldpath, (long)newpath, 0);
 }

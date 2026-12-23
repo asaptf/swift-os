@@ -374,6 +374,7 @@ USER_SPAWNDEMO_ELF := $(BUILD)/spawndemo.elf
 USER_SELFEXECDEMO_ELF := $(BUILD)/selfexecdemo.elf
 USER_FSDEMO_ELF := $(BUILD)/fsdemo.elf
 USER_BRKDEMO_ELF := $(BUILD)/brkdemo.elf
+USER_TMPFSDEMO_ELF := $(BUILD)/tmpfsdemo.elf
 USER_NEWLIBTEST_ELF := $(BUILD)/newlibtest.elf
 USER_CLOCKPROBE_ELF := $(BUILD)/clockprobe.elf
 USER_MPROTECTPROBE_ELF := $(BUILD)/mprotectprobe.elf
@@ -762,6 +763,7 @@ BASE_EXEC_ELFS := \
 	$(USER_SELFEXECDEMO_ELF) \
 	$(USER_FSDEMO_ELF) \
 	$(USER_BRKDEMO_ELF) \
+	$(USER_TMPFSDEMO_ELF) \
 	$(USER_NEWLIBTEST_ELF) \
 	$(USER_CLOCKPROBE_ELF) \
 	$(USER_MPROTECTPROBE_ELF) \
@@ -956,6 +958,9 @@ $(BUILD)/user_fsdemo.o: userland/fsdemo.c userland/lib/syscall.h userland/lib/fs
 
 $(BUILD)/user_brkdemo.o: userland/brkdemo.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/brkdemo.swift -o $@
+
+$(BUILD)/user_tmpfsdemo.o: userland/tmpfsdemo.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/tmpfsdemo.swift -o $@
 
 $(BUILD)/user_coproc.o: userland/coproc.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/coproc.c -o $@
@@ -1418,6 +1423,9 @@ $(USER_FSDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_fsde
 
 $(USER_BRKDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_brkdemo.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_brkdemo.o -o $@
+
+$(USER_TMPFSDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_tmpfsdemo.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_tmpfsdemo.o -o $@
 
 $(USER_COPROC_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_coproc.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_coproc.o -o $@
@@ -4565,6 +4573,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_SELFEXECDEMO_ELF) $(BASE_ROOT)/bin/selfexecdemo
 	cp $(USER_FSDEMO_ELF) $(BASE_ROOT)/bin/fsdemo
 	cp $(USER_BRKDEMO_ELF) $(BASE_ROOT)/bin/brkdemo
+	cp $(USER_TMPFSDEMO_ELF) $(BASE_ROOT)/bin/tmpfsdemo
 	cp $(USER_NEWLIBTEST_ELF) $(BASE_ROOT)/bin/newlibtest
 	cp $(USER_CLOCKPROBE_ELF) $(BASE_ROOT)/bin/clockprobe
 	cp $(USER_MPROTECTPROBE_ELF) $(BASE_ROOT)/bin/mprotectprobe

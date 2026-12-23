@@ -723,15 +723,22 @@ private func runReclaimRound() -> Int {
         _ = processRunElf(bk, bks, packed: p, packedLen: n, argc: c); ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
+    let (tf, tfs) = demoImage("/bin/tmpfsdemo")
+    if tf != 0 {
+        let (p, n, c) = packArgs(["tmpfsdemo"])
+        _ = processRunElf(tf, tfs, packed: p, packedLen: n, argc: c); ran += 1
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
+    }
     return ran
 }
 
 /// Process-teardown reclamation self-test. Runs several rounds of fork/exec/
-/// spawn/exit/reap, plus sbrk grow/shrink cycles, and asserts the PMM free-frame
+/// spawn/exit/reap, plus sbrk grow/shrink cycles and deleted tmpfs files, and asserts the PMM free-frame
 /// count is identical before and after — proving every frame (address space, page tables, kernel stacks) is
 /// returned to the allocator. Regression guard for the ~2 MiB-per-command leak
 /// that previously exhausted RAM after ~100 commands. The kernel heap gets the
-/// same check: a few hundred bytes lost per exec took a server down in days.
+/// same check: a few hundred bytes lost per exec took a server down in days. Last,
+/// more directories are created and deleted than the VFS node table holds.
 private func runReclaimDemo() {
     klog(.info, "boot", "swift-os reclaim: process teardown frees frames")
     // A warm-up round settles any one-time lazy state (e.g. the ELF staging
@@ -769,6 +776,13 @@ private func runReclaimDemo() {
         klog(.info, "boot", "reclaim OK: no kernel heap leak across fork/exec/exit/reap")
     } else {
         uartPuts("reclaim FAIL: leaked kernel heap across process teardown\n")
+    }
+
+    let (tf, tfs) = demoImage("/bin/tmpfsdemo")
+    if tf != 0 {
+        let (p, n, c) = packArgs(["tmpfsdemo", "slots"])
+        _ = processRunElf(tf, tfs, packed: p, packedLen: n, argc: c)
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
 }
 

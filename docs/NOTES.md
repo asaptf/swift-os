@@ -9783,9 +9783,35 @@ or merged: rounding costs about 13% at boot, and each class keeps its peak.
   one was past 2,900 with the live byte count unchanged.
 - `make ci-fast` checks it: the reclaim self-test compares the live heap bytes
   before and after rounds of fork/exec/spawn (`tests/boot_test.sh`).
-- Still lost: a deleted tmpfs file keeps its VNode, name and data buffer (4 KiB
-  or more). `allocNode` never reuses a slot, so `maxNodes` (6144) is a second
-  limit. sshd creates one such file per remote command.
+- Deleted tmpfs files were still lost here; see the next entry.
+
+### Deleted files give their memory back (2026-12-23)
+
+Deleting a tmpfs file freed nothing: its VNode, name and data buffer stayed for
+good, and a file that grew left its old buffer behind. sshd creates one such file
+per remote command, about 6 KB of the 16 MiB heap each time. The slots were never
+reused either, so about 6000 creates since boot, also of SQLite journals on `/data`,
+would have filled the node table.
+
+- A node is freed once it has no name and nothing holds it: an open description, a
+  cwd, a confine root, a cell root, or a removed child that is itself held. The
+  holders are looked up on demand (`nodeIsHeld`), not counted. A new place that
+  keeps a node index must be added there.
+- Freed slots are reused first, so `st_ino` values repeat after the last close, as
+  on other systems.
+- datafs nodes follow the same rule. Their inode is still freed as before.
+- `rename` onto `dir/.` or `dir/..` is EINVAL: it took `dir` itself for the entry to
+  replace, and would have freed a directory that is still in the tree.
+- `vfsKernelFileSize` and `vfsKernelReadFile` (package install) read nodes without
+  the VFS lock, harmless only while nothing was ever freed. They take it now, and so
+  does `vfsMountActivePackageStore`, which adds a package's nodes to the live tree.
+- `tmpfsdemo` runs in the reclaim self-test (`tests/boot_test.sh`): the old kernel
+  loses 1,466,720 heap bytes in five rounds, the new one none. It also outlasts the
+  node table, and uses deleted files and directories that are still held.
+- Over SSH, one command cost 6.3 KB of heap on the old kernel and costs 1.2 KB now.
+- Still lost: the 1 KiB buffer of every closed pipe (`releasePipeRef`), which is that
+  remaining 1.2 KB; and at each runtime unmount the slots and names of the volume's
+  files.
 
 ### sbrk reuses the pages of a shrunk heap (2026-12-23)
 

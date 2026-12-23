@@ -28,6 +28,8 @@ int swiftos_mkdir(const char *path);
 int swiftos_rmdir(const char *path);
 int swiftos_unlink(const char *path);
 int swiftos_rename(const char *oldpath, const char *newpath);
+// Change the current directory. 0 on success, else a negative errno.
+int swiftos_chdir(const char *path);
 int swiftos_chmod(const char *path, unsigned int mode);
 int swiftos_chown(const char *path, unsigned int owner);
 // Current wall-clock time in Unix seconds (0 if no RTC).

@@ -554,6 +554,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/vfs/vfs.swift:endpointRecvWaiters`
 - `kernel/vfs/vfs.swift:endpoints`
 - `kernel/vfs/vfs.swift:eventCounters`
+- `kernel/vfs/vfs.swift:freeNodeHead`
 - `kernel/vfs/vfs.swift:maxVFSProcesses`
 - `kernel/vfs/vfs.swift:mountedPackageStorePayloads`
 - `kernel/vfs/vfs.swift:nodeCount`

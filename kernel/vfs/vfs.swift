@@ -50,15 +50,16 @@ private struct VNode {
     var onDisk = false      // contents live on the virtio-blk disk (M11c)
     var namePtr: UInt = 0   // bytes of the name (not NUL-terminated)
     var nameLen = 0
+    var ownsName = false    // namePtr is this node's own heap copy, freed with it
     var dataPtr: UInt = 0   // file contents (in RAM: static literal or tmpfs)
     var dataLen = 0
-    var dataCap = 0         // tmpfs growth capacity
+    var dataCap = 0         // tmpfs growth capacity; nonzero: dataPtr is our own buffer
     var diskImage = 0       // SWOSBASE image index for on-disk files
     var diskOffset = 0      // byte offset of contents within the disk image
     var dataFs = false      // contents persist on a writable datafs volume (D1)
     var dfsInode = -1       // datafs inode number when dataFs
     var dfsVolume = 0       // datafs volume slot when dataFs (V0: always 0 = /data)
-    var removed = false     // unlinked, but a descriptor or a cwd may still name it
+    var removed = false     // has no name any more; freed once nothing holds it
     var special = 0         // device node: 0 none, 1 = /dev/null, 2 = /dev/zero
     var owner: UInt32 = 1   // owning principal (M13c); 1 = root/boot principal
     var mode: UInt32 = 0    // permission bits (M13c); 0 = unset → use heuristic
@@ -81,7 +82,8 @@ private struct VNode {
 // ~120 B/VNode this is ~0.7 MiB of the 16 MiB kernel heap.
 private let maxNodes = 6144
 private var nodes: UnsafeMutablePointer<VNode>! = nil
-private var nodeCount = 0
+private var nodeCount = 0    // slots ever used; those on the free list have !inUse
+private var freeNodeHead = -1 // freed slots, linked through nextSibling
 private var mountedPackageStorePayloads = 0
 
 // ---- open files, fd table, pipes -----------------------------------------
@@ -406,7 +408,10 @@ private func cwdNode(_ proc: Int) -> Int {
 }
 
 private func setCwdNode(_ proc: Int, _ node: Int) {
-    if vfsProcessValid(proc) { vfsProcessStates[proc].cwd = node }
+    if !vfsProcessValid(proc) { return }
+    let old = vfsProcessStates[proc].cwd
+    vfsProcessStates[proc].cwd = node
+    freeIfUnused(old)
 }
 
 private func confineNode(_ proc: Int) -> Int {
@@ -414,7 +419,10 @@ private func confineNode(_ proc: Int) -> Int {
 }
 
 private func setConfineNode(_ proc: Int, _ node: Int) {
-    if vfsProcessValid(proc) { vfsProcessStates[proc].confine = node }
+    if !vfsProcessValid(proc) { return }
+    let old = vfsProcessStates[proc].confine
+    vfsProcessStates[proc].confine = node
+    freeIfUnused(old)
 }
 
 private var vfsSpinLock = SpinLock("vfs")
@@ -439,12 +447,39 @@ private func vfsAssertLocked() {
 // ---- construction ---------------------------------------------------------
 
 private func allocNode() -> Int {
-    if nodeCount >= maxNodes { return -1 }
-    let i = nodeCount
-    nodeCount += 1
+    var i = freeNodeHead
+    if i != -1 {
+        freeNodeHead = nodes[i].nextSibling
+    } else {
+        if nodeCount >= maxNodes { return -1 }
+        i = nodeCount
+        nodeCount += 1
+    }
     nodes[i] = VNode()
     nodes[i].inUse = true
     return i
+}
+
+private func nodeTableFull() -> Bool { freeNodeHead == -1 && nodeCount >= maxNodes }
+
+// Give back a node's slot, name and data buffer. The node must be out of the tree
+// and nothing may refer to it: the next allocNode returns this slot. A node that had
+// a name goes through freeIfUnused, which checks that.
+private func freeNode(_ node: Int) {
+    freeName(node)
+    if nodes[node].dataCap > 0 {
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: nodes[node].dataPtr))
+    }
+    nodes[node] = VNode()
+    nodes[node].nextSibling = freeNodeHead
+    freeNodeHead = node
+}
+
+private func freeName(_ node: Int) {
+    if nodes[node].ownsName {
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: nodes[node].namePtr))
+    }
+    nodes[node].ownsName = false
 }
 
 private func setName(_ node: Int, _ name: StaticString) {
@@ -455,9 +490,16 @@ private func setName(_ node: Int, _ name: StaticString) {
 private func setNameCopy(_ node: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int) -> Bool {
     let copy = copyName(namePtr, nameLen)
     if copy == 0 { return false }
+    takeName(node, copy, nameLen)
+    return true
+}
+
+// Name the node with a copyName result, which it owns from now on.
+private func takeName(_ node: Int, _ copy: UInt, _ nameLen: Int) {
+    freeName(node)
     nodes[node].namePtr = copy
     nodes[node].nameLen = nameLen
-    return true
+    nodes[node].ownsName = true
 }
 
 // A heap copy of a name, or 0 if it is empty or there is no memory.
@@ -510,7 +552,7 @@ private func addDirNamed(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameL
                          readOnly: Bool) -> Int {
     let n = allocNode()
     if n < 0 { return -1 }
-    if !setNameCopy(n, namePtr, nameLen) { return -1 }
+    if !setNameCopy(n, namePtr, nameLen) { freeNode(n); return -1 }
     nodes[n].isDir = true
     nodes[n].readOnly = readOnly
     linkChild(parent, n)
@@ -1083,6 +1125,7 @@ func vfsInit() {
     }
     nodes = raw.bindMemory(to: VNode.self, capacity: maxNodes)
     nodeCount = 0
+    freeNodeHead = -1
     mountedPackageStorePayloads = 0
 
     let root = allocNode()
@@ -1171,6 +1214,9 @@ private func resetCellRegistry() {
 
 func vfsMountActivePackageStore() -> Int {
     if nodes == nil { return Errno.invalid.code }
+    // This adds nodes to the live tree while others create and delete files.
+    let daif = vfsLock()
+    defer { vfsUnlock(daif) }
     let rawCount = virtioBlkSwosbaseImageCount()
     let storeCount = pkgStoreActivePayloadCount()
     if storeCount < mountedPackageStorePayloads { return Errno.invalid.code }
@@ -1593,7 +1639,7 @@ private func releaseDescription(_ d: Int) -> Bool {
     if desc.kind == .ptyMaster { ptyReleaseEnd(desc.pty, master: true) }
     if desc.kind == .ptySlave { ptyReleaseEnd(desc.pty, master: false) }
     openDescriptions[d] = OpenDescription()
-    return desc.kind == .file ? freeIfLastClose(desc.node) : true
+    return desc.kind == .file ? freeIfUnused(desc.node) : true
 }
 
 private func borrowDescriptionForFD(_ proc: Int, _ fd: Int,
@@ -2047,8 +2093,10 @@ func vfsCellFree(fd: Int) -> Int {
     // the now-dangling handle (and any dup) resolves stale even after the slot is
     // re-allocated. Generation is monotonic across free/reuse — never reset.
     let nextGen = cells[slot].generation &+ 1
+    let root = cells[slot].root
     cells[slot] = CellSlot()           // inUse = false, root/cap cleared
     cells[slot].generation = nextGen
+    freeIfUnused(root)
     return 0
 }
 
@@ -2137,10 +2185,10 @@ func handleClose(_ proc: Int, _ fd: Int) -> Int {
 
 private func createTmpNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
                            isDir: Bool) -> Int {
-    if nodeCount >= maxNodes || nameLen <= 0 { return -1 }
+    if nameLen <= 0 { return -1 }
     let n = allocNode()
     if n < 0 { return -1 }
-    if !setNameCopy(n, namePtr, nameLen) { return -1 }
+    if !setNameCopy(n, namePtr, nameLen) { freeNode(n); return -1 }
     nodes[n].isDir = isDir
     nodes[n].readOnly = false
     // M13c: a tmpfs node is owned by the principal that created it, so `ls -l`
@@ -2150,7 +2198,7 @@ private func createTmpNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nam
     nodes[n].mtime = rtcNow()
     if !isDir {
         let cap = 4096
-        guard let dataBuf = swiftos_kernel_alloc(UInt(cap), 16) else { return -1 }
+        guard let dataBuf = swiftos_kernel_alloc(UInt(cap), 16) else { freeNode(n); return -1 }
         nodes[n].dataPtr = UInt(bitPattern: dataBuf)
         nodes[n].dataLen = 0
         nodes[n].dataCap = cap
@@ -2178,6 +2226,9 @@ private func ensureTmpFileCapacity(_ node: Int, _ needed: Int) -> Bool {
             i += 1
         }
     }
+    if nodes[node].dataCap > 0 {
+        swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: nodes[node].dataPtr))
+    }
     nodes[node].dataPtr = UInt(bitPattern: dataBuf)
     nodes[node].dataCap = cap
     return true
@@ -2190,14 +2241,18 @@ private func ensureTmpFileCapacity(_ node: Int, _ needed: Int) -> Bool {
 // negative errno.
 private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
                               isDir: Bool) -> Int {
-    if nodeCount >= maxNodes || nameLen <= 0 { return Errno.noSpace.code }
+    if nodeTableFull() || nameLen <= 0 { return Errno.noSpace.code }
     let vol = nodes[parent].dfsVolume
     let mode: UInt32 = isDir ? 0o755 : 0o644
     let ino = datafsCreate(vol, nodes[parent].dfsInode, namePtr, nameLen, isDir: isDir, mode: mode)
     if ino < 0 { return ino }
     let n = allocNode()
     if n < 0 { _ = datafsRemove(vol, ino); return Errno.noSpace.code }
-    if !setNameCopy(n, namePtr, nameLen) { _ = datafsRemove(vol, ino); return Errno.noSpace.code }
+    if !setNameCopy(n, namePtr, nameLen) {
+        freeNode(n)
+        _ = datafsRemove(vol, ino)
+        return Errno.noSpace.code
+    }
     nodes[n].isDir = isDir
     nodes[n].readOnly = false
     nodes[n].dataFs = true
@@ -2213,16 +2268,17 @@ private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
 
 // Remove a file or empty directory from disk and from the tree. The tree follows
 // the disk: the name disappears once it is gone there, even if freeing the blocks
-// then failed. An open datafs file only loses its name here; freeIfLastClose does
-// the rest. Returns 0, EIO if any disk write failed, EBUSY for the root of a mounted
-// volume, or ENOENT for a directory already removed (a cwd can still name it).
+// then failed. A node that something still holds only loses its name here;
+// freeIfUnused does the rest. Returns 0, EIO if any disk write failed, EBUSY for the
+// root of a mounted volume, or ENOENT for a directory already removed (a cwd can still
+// name it).
 private func removeNode(_ parent: Int, _ node: Int) -> Int {
     if nodes[node].removed { return Errno.noEntry.code }
     var ok = true
     if nodes[node].dataFs {
         let vol = nodes[node].dfsVolume, ino = nodes[node].dfsInode
         if ino == datafsRootInode() { return Errno.busy.code } // a mountpoint
-        if !nodes[node].isDir && nodeIsOpen(node) {
+        if !nodes[node].isDir && nodeIsHeld(node) {
             if !datafsDetach(vol, ino) { return Errno.io.code }
         } else {
             let removal = datafsRemove(vol, ino)
@@ -2233,28 +2289,47 @@ private func removeNode(_ parent: Int, _ node: Int) -> Int {
     }
     _ = unlinkChild(parent, node)
     nodes[node].removed = true
+    freeIfUnused(node)
     return ok ? 0 : Errno.io.code
 }
 
-// Whether any open description refers to `node`. That covers every way to hold a
-// file: dup, fork, spawn and a handle inside an IPC message all keep a reference to
-// the description. Computed on demand, like mountSubtreeBusy, so it cannot drift.
-private func nodeIsOpen(_ node: Int) -> Bool {
+// Whether anything outside the tree refers to `node` or to something below it (whose
+// parent links lead here): an open description, a cwd, a confine root or a cell root.
+// Descriptions cover every way to hold a file: dup, fork, spawn and a handle inside
+// an IPC message all keep a reference to one. Computed on demand, like
+// mountSubtreeBusy, so it cannot drift. Whoever adds another place that keeps a node
+// index must add it here, and call freeIfUnused when it lets go.
+private func nodeIsHeld(_ node: Int) -> Bool {
     for d in 0..<maxOpenDescriptions where openDescriptions[d].inUse {
-        if openDescriptions[d].kind == .file && openDescriptions[d].node == node { return true }
+        if openDescriptions[d].kind == .file && isDescendant(openDescriptions[d].node, of: node) { return true }
+    }
+    if !nodes[node].isDir { return false }
+    for p in 0..<maxVFSProcesses {
+        if isDescendant(cwdNode(p), of: node) || isDescendant(confineNode(p), of: node) { return true }
+    }
+    for c in 0..<maxCells where cells[c].inUse {
+        if isDescendant(cells[c].root, of: node) { return true }
     }
     return false
 }
 
-// A description of `node` was closed: if the file has no name and this was its last
-// one, free its inode and blocks. False if a disk write failed: the inode is then
-// freed at the next mount, or some blocks stay marked used (see datafsRemove).
-private func freeIfLastClose(_ node: Int) -> Bool {
-    if node < 0 || node >= nodeCount || !nodes[node].removed || nodes[node].dfsInode < 0 ||
-       nodeIsOpen(node) { return true }
-    let ok = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode).ok
-    nodes[node].dfsInode = -1
-    if !ok { klog(.warn, "datafs", "freeing a deleted file failed", UInt64(node)) }
+// Something let go of `node`: if it has no name and that was its last holder, free it,
+// for a datafs file with its inode and blocks. The same then goes for the removed
+// directories above, which it was keeping. False if a disk write failed: the inode is
+// then freed at the next mount, or some blocks stay marked used (see datafsRemove).
+@discardableResult
+private func freeIfUnused(_ node: Int) -> Bool {
+    var ok = true
+    var n = node
+    while n > 0 && nodes[n].removed && !nodeIsHeld(n) {
+        if nodes[n].dfsInode >= 0 && !datafsRemove(nodes[n].dfsVolume, nodes[n].dfsInode).ok {
+            klog(.warn, "datafs", "freeing a deleted file failed", UInt64(n))
+            ok = false
+        }
+        let parent = nodes[n].parent
+        freeNode(n)
+        n = parent
+    }
     return ok
 }
 
@@ -2750,7 +2825,7 @@ func vfsUnmount(mountpoint mpVA: UInt) -> Int {
     if mountSubtreeBusy(node) { return Errno.busy.code }
 
     // Detach the whole mountpoint subtree from /mnt (the name disappears; the
-    // orphaned mirrored vnodes are reclaimed lazily, like every removed vnode),
+    // orphaned mirrored vnodes are never freed, so each unmount costs their slots),
     // then release the datafs slot so the disk can be remounted. The unmount
     // completes even if the final flush fails, but the caller is told.
     _ = unlinkChild(parent, node)
@@ -2905,6 +2980,18 @@ private func allocPipe() -> Int {
     return -1
 }
 
+// Whether `node` and every directory above it are in use. False would mean that a
+// slot was freed while something still referred to it. (Once reused, it looks live.)
+private func nodeIsLive(_ node: Int) -> Bool {
+    var n = node
+    for _ in 0..<maxNodes {
+        if n < 0 || n >= nodeCount || !nodes[n].inUse { return false }
+        if n == 0 { return true }
+        n = nodes[n].parent
+    }
+    return false
+}
+
 private func vfsS4bAccountingSelfTestLocked() -> Bool {
     vfsAssertLocked()
     if nodes == nil || nodeCount <= 0 || !nodes[0].inUse || !nodes[0].isDir {
@@ -2927,6 +3014,7 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
                         }
 
                         for p in 0..<maxVFSProcesses {
+                            if !nodeIsLive(cwdNode(p)) || !nodeIsLive(confineNode(p)) { return false }
                             guard let table = handleTable(p) else { continue }
                             for fd in 0..<maxFDs {
                                 let entry = table[fd]
@@ -2938,6 +3026,10 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
                                     descRefs[d] += 1
                                 }
                             }
+                        }
+
+                        for c in 0..<maxCells where cells[c].inUse {
+                            if !nodeIsLive(cells[c].root) { return false }
                         }
 
                         for ep in 0..<maxEndpoints where endpoints[ep].inUse {
@@ -3007,9 +3099,7 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
                                         endpointRecvRefs[ep] += 1
                                     }
                                 } else if desc.kind == .file {
-                                    if desc.node < 0 || desc.node >= nodeCount || !nodes[desc.node].inUse {
-                                        return false
-                                    }
+                                    if !nodeIsLive(desc.node) { return false }
                                 } else if desc.kind == .device {
                                     let dev = desc.node
                                     if dev < 0 || dev >= maxDevices || !devices[dev].inUse ||
@@ -3468,6 +3558,8 @@ func vfsRead(fd: Int, buffer: UInt, count: UInt) -> Int {
 
 func vfsKernelFileSize(fd: Int) -> Int {
     let proc = currentVFSProcess()
+    let daif = vfsLock()
+    defer { vfsUnlock(daif) }
     guard validFD(proc, fd) else { return Errno.badFD.code }
     let entry = fdEntry(proc, fd)
     guard entry.kind == .file, entry.rights.contains(.read) else { return Errno.badFD.code }
@@ -3480,26 +3572,32 @@ func vfsKernelReadFile(fd: Int, offset: Int, buffer: UnsafeMutableRawPointer?, c
     if count == 0 { return 0 }
     if offset < 0 || count < 0 { return Errno.invalid.code }
     let proc = currentVFSProcess()
-    guard validFD(proc, fd) else { return Errno.badFD.code }
-    let entry = fdEntry(proc, fd)
-    guard entry.kind == .file, entry.rights.contains(.read) else { return Errno.badFD.code }
-    let node = openDescriptions[entry.object].node
-    if node < 0 || nodes[node].isDir { return Errno.invalid.code }
-    if offset >= nodes[node].dataLen { return 0 }
-    guard let dst = buffer else { return Errno.invalid.code }
-    let want = min(count, nodes[node].dataLen - offset)
-    if nodes[node].onDisk {
-        let off = UInt64(nodes[node].diskOffset + offset)
-        let rc = vfsImageReadRange(nodes[node].diskImage, off, dst, UInt32(want))
+    // Another thread may close the descriptor meanwhile, and that can free the node
+    // and its buffer: use both under the lock.
+    let daif = vfsLock()
+    guard validFD(proc, fd), fdEntry(proc, fd).kind == .file, fdEntry(proc, fd).rights.contains(.read) else {
+        vfsUnlock(daif)
+        return Errno.badFD.code
+    }
+    let file = nodes[openDescriptions[fdEntry(proc, fd).object].node]
+    let want = min(count, file.dataLen - offset)
+    if file.isDir || want <= 0 {
+        vfsUnlock(daif)
+        return file.isDir ? Errno.invalid.code : 0
+    }
+    if file.onDisk {
+        vfsUnlock(daif)
+        guard let dst = buffer else { return Errno.invalid.code }
+        let rc = vfsImageReadRange(file.diskImage, UInt64(file.diskOffset + offset), dst, UInt32(want))
         return rc == 0 ? want : Errno.invalid.code
     }
-    let src = UnsafePointer<UInt8>(bitPattern: nodes[node].dataPtr)!
-    let out = dst.bindMemory(to: UInt8.self, capacity: want)
-    var i = 0
-    while i < want {
-        out[i] = src[offset + i]
-        i += 1
+    defer { vfsUnlock(daif) }
+    // A datafs file has no buffer in RAM.
+    guard let dst = buffer, let src = UnsafePointer<UInt8>(bitPattern: file.dataPtr) else {
+        return Errno.invalid.code
     }
+    let out = dst.bindMemory(to: UInt8.self, capacity: want)
+    for i in 0..<want { out[i] = src[offset + i] }
     return want
 }
 
@@ -5129,6 +5227,10 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     var nls = 0, nll = 0
     let dstParent = resolveParent(newPath, &nls, &nll)
     if dstParent == -1 { return Errno.noEntry.code }
+    // "." and ".." are not entries of dstParent: findChild would return dstParent
+    // itself or a directory above it, and removeNode must only get a real child.
+    let leaf = newPath + nls
+    if leaf[0] == 0x2E && (nll == 1 || (nll == 2 && leaf[1] == 0x2E)) { return Errno.invalid.code }
     if !confinedAllows(dstParent) { return Errno.access.code }
     let srcParent = nodes[src].parent
     if nodes[srcParent].readOnly || nodes[dstParent].readOnly { return Errno.readOnly.code }
@@ -5147,6 +5249,8 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     // Everything that can run out of memory comes before the first change.
     let newName = copyName(newPath + nls, nll)
     if newName == 0 { return Errno.noMem.code }
+    var named = false
+    defer { if !named { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: newName)) } }
     if existing != -1 {
         let rc = removeNode(dstParent, existing)
         if rc != 0 { return rc }
@@ -5159,8 +5263,8 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     }
 
     _ = unlinkChild(srcParent, src)
-    nodes[src].namePtr = newName
-    nodes[src].nameLen = nll
+    takeName(src, newName, nll)
+    named = true
     linkChild(dstParent, src)
     return 0
 }
