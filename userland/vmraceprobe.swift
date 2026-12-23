@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// vmraceprobe.swift — regression probe for memory syscalls on several CPUs.
+// vmraceprobe.swift — regression probe for memory and process syscalls on several CPUs.
 //
 // Each mode provokes one way in which the threads of a process, or two processes,
 // used to disturb each other when they changed mappings on different CPUs:
@@ -18,9 +18,11 @@
 //              anything they write after that.
 //   kill       a process is killed while its threads compute. They must have ended
 //              when its parent gets to know of its death.
+//   slots      four threads fork, and then create threads, at the same time. Every
+//              new process and thread must get an id of its own and run.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
-// with 1. With one CPU the modes pass trivially; tests/vm_race_test.sh uses four.
+// with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
 
 private let PROT_R = Int32(SWIFTOS_PROT_READ)
 private let PROT_W = Int32(SWIFTOS_PROT_WRITE)
@@ -475,6 +477,82 @@ private func killThreads() -> Bool {
     return ok
 }
 
+// ---- slots -------------------------------------------------------------------
+
+private var newIds: (Int32, Int32, Int32, Int32) = (0, 0, 0, 0)
+private var slotRounds: UInt32 = 0
+private var ran: UInt32 = 0 // threads made by the workers that have run
+
+private func idCell(_ worker: Int) -> UnsafeMutablePointer<Int32> {
+    withUnsafeMutableBytes(of: &newIds) { $0.baseAddress!.assumingMemoryBound(to: Int32.self) + worker }
+}
+
+@_cdecl("vmraceprobe_short_thread")
+func shortThread(_ arg: UInt) {
+    _ = swiftos_atomic_add(&ran, 1)
+    swiftos_thread_exit()
+}
+
+/// The ids that the workers got in this round must differ. Every worker checks its own.
+private func checkOwnId(_ me: Int, _ what: StaticString) {
+    let id = idCell(me).pointee
+    if id <= 0 { say("vmraceprobe: "); say(what); say(" failed\n"); swiftos_atomic_store(&bad, 1) }
+    for other in 0..<me where idCell(other).pointee == id {
+        say("vmraceprobe: two CPUs got the same slot for a "); say(what); say("\n")
+        swiftos_atomic_store(&bad, 1)
+    }
+}
+
+@_cdecl("vmraceprobe_slot_worker")
+func slotWorker(_ arg: UInt) {
+    let me = Int(arg)
+    var meeting = 0
+    func meetAgain() { meeting += 1; meet(meeting * workers) }
+    for _ in 0..<slotRounds {
+        meetAgain()
+        let pid = swiftos_fork()
+        if pid == 0 { swiftos_thread_exit() } // ends the child, it has no other thread
+        idCell(me).pointee = pid
+        meetAgain() // nobody has reaped yet, so all the children still have their slots
+        checkOwnId(me, "process")
+        meetAgain()
+        if swiftos_atomic_load(&bad) != 0 { break }
+        var status: Int32 = -1
+        if swiftos_waitpid(pid, &status) != pid || status != 0 {
+            say("vmraceprobe: a forked process got lost\n")
+            swiftos_atomic_store(&bad, 1)
+        }
+        meetAgain()
+        if !startThread(shortThread, 0) {
+            say("vmraceprobe: cannot start threads\n")
+            swiftos_atomic_store(&bad, 1)
+        }
+        meetAgain()
+        if swiftos_atomic_load(&bad) != 0 { break }
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func slots() -> Bool {
+    _ = swiftos_sysinfo_refresh()
+    slotRounds = swiftos_sys_cpu_count() > 1 ? 30 : 3 // on one CPU each meeting costs a few ticks
+    for t in 0..<workers where !startThread(slotWorker, UInt(t)) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    waitDone(workers)
+    if swiftos_atomic_load(&bad) != 0 { return false }
+    for _ in 0..<200 where swiftos_atomic_load(&ran) < slotRounds * UInt32(workers) {
+        swiftos_nanosleep(0, 10_000_000)
+    }
+    if swiftos_atomic_load(&ran) != slotRounds * UInt32(workers) {
+        say("vmraceprobe: threads that ran: "); printUInt(UInt(swiftos_atomic_load(&ran)))
+        say(", created: "); printUInt(UInt(slotRounds) * UInt(workers)); say("\n")
+        return false
+    }
+    return true
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
@@ -489,10 +567,12 @@ func main(_ argc: Int32,
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
     default:
-        if argc == 2, let mode = argv?[1], mode[0] == 0x73 { // "shootdown" or "stale"
-            if mode[1] == 0x68 { name = "SHOOTDOWN"; ok = shootdown() } else { name = "STALE"; ok = stale() }
-        } else {
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill\n")
+        switch argc == 2 && argv![1]![0] == 0x73 ? argv![1]![1] : 0 { // the modes with an s
+        case 0x68: name = "SHOOTDOWN"; ok = shootdown()
+        case 0x6C: name = "SLOTS"; ok = slots()
+        case 0x74: name = "STALE"; ok = stale()
+        default:
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots\n")
             return 2
         }
     }

@@ -3,6 +3,31 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Races around process slots (2026-12-23)
+
+`process.swift` assumed that only one CPU at a time works on a process
+slot. `/bin/vmraceprobe` reproduces it on the old kernel (`slots`).
+
+- **Two CPUs got the same free slot.** `allocSlot` looked for one under the lock but did
+  not mark it, so two threads that forked or created threads at the same time shared it.
+  It is now claimed under the lock, and `createProcess`, `processFork` and
+  `processThreadCreate` give it back when they fail. A claimed slot is unused but not
+  quiesced, the same as the slot of a thread that has not left its CPU yet, so every
+  scan already skipped it and no new state was needed. The other end had the same
+  problem: a reap marked the slot unused and then went on clearing it. Now that comes
+  last and happens under the lock.
+
+**Gates.** The mode is part of `make vm-race-test`.
+
+**Still open.**
+
+- A child can end just while its parent is being reaped, between the search for ended
+  children and the step that hands the rest to the kernel. Nobody reaps it then, and its
+  slot stays taken. Found by reading.
+- Loading a program is not safe on several CPUs. All loads share one staging buffer
+  (`elfBuf`) and one page count (`elfLastLoadPages`), so two threads that spawn at the
+  same time can mix up their images. Found by reading.
+
 ## Wake-ups that waited for the timer tick (2026-12-23)
 
 `/bin/llm` made 1 tok/s at `-smp 4`. Its matmul pool wakes three workers and is woken
@@ -93,22 +118,20 @@ heap, PMM. The vfs lock is first because vfs code checks user buffers while it h
 it. So the cell's page cap and the extent of a mapped file are looked up before the
 address-space lock is taken.
 
-**Gates.** `make vm-race-test` runs all six modes of the probe on one CPU and on four.
+**Gates.** `make vm-race-test` runs these six modes of the probe on one CPU and on four.
 `/bin/mmapdemo` no longer sleeps before it unmaps pages that its threads just read.
 
 **Still open.**
 
 - The kernel reads and writes user memory directly. If another thread unmaps or
   write-protects the buffer after it was checked, the kernel takes the fault and panics.
-- `exec` in a process with threads frees the address space while they still run.
-- `allocSlot` returns a free slot without claiming it, so two CPUs that create threads
-  at the same moment can get the same one.
 - A COW copy replaces the frame of a valid entry without break-before-make. As far as
   we know, Arm allows that when the old and the new mapping are both read-only and the
   two frames hold the same bytes, which is the case here. That still has to be checked
   against the Arm ARM. QEMU cannot show a violation.
 - `kill` of a process without threads still changes the slot from outside, and fails
   with EBUSY when the process is running on another CPU.
+- `exec` in a process with threads frees the address space while they still run.
 
 ## Futex wake-ups that went to another process (2026-12-23)
 

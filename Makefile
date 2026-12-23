@@ -3447,7 +3447,8 @@ pthread-test: build $(QEMU_DTB) base-image
 futex-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/futex_test.sh
 
-# Memory syscalls and page faults of several threads, and the flushes between CPUs.
+# Memory and process syscalls of several threads at once, page faults, and the flushes
+# between CPUs.
 .PHONY: vm-race-test
 vm-race-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/vm_race_test.sh

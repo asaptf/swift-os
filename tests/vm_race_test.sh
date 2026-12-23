@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# vm_race_test.sh — memory syscalls and page faults of threads on several CPUs.
+# vm_race_test.sh — memory and process syscalls of threads on several CPUs.
 #
 # Boots the kernel (-kernel) with the packed base image attached, satisfies the
 # M7 tty demo (a line + Ctrl-C), logs in as root, then runs every mode of
@@ -10,9 +10,10 @@
 #   arena     — mmap, mprotect, munmap, file faults and sbrk of four threads;
 #   cow       — four threads write to one page after a fork;
 #   fork      — a fork next to writing threads shows the child nothing newer;
-#   kill      — the threads of a killed process end before it is reaped.
+#   kill      — the threads of a killed process end before it is reaped;
+#   slots     — fork and thread creation on four CPUs at once get different slots.
 # SMP_CPUS selects the CPU count (default 1); only 4 is a real test.
-# VM_RACE_MODES limits the modes.
+# VM_RACE_MODES limits the modes. KERNEL tests another kernel.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,8 +23,8 @@ SEND_CHAR_DELAY="${VM_RACE_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
-KERNEL="$ROOT/build/kernel.elf"
-MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill}"
+KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
+MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
   DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
@@ -86,6 +87,7 @@ await_regex() {  # await_regex REGEX [MAXSEC]
   local regex="$1" max="${2:-30}" n=0
   while (( n < max * 10 )); do
     grep -qE "$regex" "$LOG" 2>/dev/null && return 0
+    grep -qF "panic: rebooting" "$LOG" 2>/dev/null && return 1
     sleep 0.1; n=$((n + 1))
   done
   return 1

@@ -608,6 +608,10 @@ manifest entries left behind after globals move or disappear.
   memory syscalls, file and COW faults, the write check of user buffers and `fork` take
   it. `exec` does not, and frees the address space even if other threads still run in
   it. `fileDemandFaults` is counted atomically.
+- A process slot changes owner only under the process-slot lock. `allocSlot` claims it
+  there (unused, but not quiesced), and a reap frees it there as its last step.
+- Program loading is not protected: `elfBuf`, `elfBufPages` and the page count of the
+  last load are shared by all CPUs.
 - Page-table changes flush the TLBs with broadcast invalidates. The
   `smpTlbShootdown*` globals now belong to the S3c boot self-test alone, which has one
   requester at a time.

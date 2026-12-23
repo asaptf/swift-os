@@ -964,12 +964,6 @@ private func processTryShrinkSlotStorageLocked() {
     }
 }
 
-private func processTryShrinkSlotStorage() {
-    let daif = processSlotStorageLock()
-    processTryShrinkSlotStorageLocked()
-    processSlotStorageUnlock(daif)
-}
-
 private func processNextSlotCapacity() -> Int {
     let current = processSlotCapacity()
     return current <= 0 ? kInitialProcessSlots : current + processSlotGrowChunk
@@ -2939,15 +2933,17 @@ func packArgs(_ args: [StaticString]) -> (UInt, UInt, Int) {
     return (UInt(bitPattern: raw), UInt(total), args.count)
 }
 
+/// Claim a free slot for the caller, who either makes it ready or gives it back with
+/// releaseSlot. Returns -1 if there is none.
+///
+/// Until it is ready, a claimed slot looks like one whose last user has not left its CPU
+/// yet: unused, but not quiesced. So nobody else can claim it, the table does not shrink
+/// below it, and scans for live processes skip it.
 private func allocSlot() -> Int {
-    // Prefer a free slot under the storage lock so a concurrent shrink cannot
-    // retire a segment while we are about to claim a slot in it.
     let daif = processSlotStorageLock()
-    for i in processSlotRange() where pState[i] == pUnused && pSchedulerQuiesced[i] {
-        processSlotStorageUnlock(daif)
-        return i
-    }
+    let free = claimFreeSlotLocked()
     processSlotStorageUnlock(daif)
+    if free >= 0 { return free }
 
     let newCapacity = processNextSlotCapacity()
     // VFS/futex tables still grow on the kernel heap (small, once per capacity
@@ -2955,15 +2951,31 @@ private func allocSlot() -> Int {
     // (never hold process storage while taking vfs/futex locks).
     if !vfsEnsureProcessCapacity(newCapacity) { return -1 }
     if !futexEnsureWaiterCapacity(newCapacity) { return -1 }
-    if !processInstallSlotStorage(capacity: newCapacity) { return -1 }
+    // Claim before the lock is dropped, or a reap could shrink the table again.
+    let growDaif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(growDaif) }
+    return processInstallSlotStorageLocked(capacity: newCapacity) ? claimFreeSlotLocked() : -1
+}
 
-    let daif2 = processSlotStorageLock()
+private func claimFreeSlotLocked() -> Int {
+    processSlotStorageAssertLocked()
     for i in processSlotRange() where pState[i] == pUnused && pSchedulerQuiesced[i] {
-        processSlotStorageUnlock(daif2)
+        pSchedulerQuiesced[i] = false
+        // What the last user left here must not make the slot count as a thread or a
+        // child of some process while the new one is being set up.
+        pIsThread[i] = false
+        pThreadLeader[i] = -1
+        pParent[i] = -1
         return i
     }
-    processSlotStorageUnlock(daif2)
     return -1
+}
+
+/// Give back a claimed slot that did not become a process or a thread.
+private func releaseSlot(_ slot: Int) {
+    let daif = processSlotStorageLock()
+    pSchedulerQuiesced[slot] = true
+    processSlotStorageUnlock(daif)
 }
 
 private func setProcessName(slot: Int, packed: UInt, argc: Int) {
@@ -3046,6 +3058,8 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
                            homeCpu: UInt32 = unassignedCpu) -> Int {
     let slot = allocSlot()
     if slot < 0 { return -1 }
+    var created = false
+    defer { if !created { releaseSlot(slot) } }
 
     let ttbr0 = address_space_create()
     if ttbr0 == 0 { return -1 }
@@ -3109,7 +3123,6 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     pStartTick[slot] = systemTicks
     pResPages[slot] = Int(elfLastLoadPages()) + userStackPages
     pWakeTick[slot] = 0
-    pSchedulerQuiesced[slot] = false
     pReparentedOrphan[slot] = false
     clearProcessSchedulerSlot(slot)
     setProcessName(slot: slot, packed: packed, argc: argc)
@@ -3120,7 +3133,6 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
         freeKernelStackPages(kstack)
         pTtbr0[slot] = 0
         pKstack[slot] = 0
-        pSchedulerQuiesced[slot] = true
         pReparentedOrphan[slot] = false
         pRunNext[slot] = noProcessSlot
         pRunQueued[slot] = false
@@ -3131,6 +3143,7 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
         return -1
     }
     let targetCpu = homeCpu == unassignedCpu ? processHomeCpuForNewReadySlot(slot) : homeCpu
+    created = true
     markProcessReady(slot, cpu: targetCpu)
     return slot
 }
@@ -3297,14 +3310,15 @@ private func reapProcess(_ slot: Int) {
         pParent[i] = -1
         pReparentedOrphan[i] = true
     }
-    processSlotStorageUnlock(reparentDaif)
-    pState[slot] = pUnused
+    // The state comes last and under the lock: from then on another CPU can claim the
+    // slot, and nothing here may write to it any more.
     clearProcessSchedulerSlot(slot)
-    pSchedulerQuiesced[slot] = true
     pReparentedOrphan[slot] = false
+    pState[slot] = pUnused
     // Return trailing empty segment pages to the PMM so a fork-bomb high-water
     // mark does not permanently pin kernel memory.
-    processTryShrinkSlotStorage()
+    processTryShrinkSlotStorageLocked()
+    processSlotStorageUnlock(reparentDaif)
 }
 
 // Run the scheduler until `until()` is satisfied (e.g. a target is a zombie).
@@ -4250,6 +4264,8 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     guard parent >= 0 else { return Errno.again.code }
     let child = allocSlot()
     if child < 0 { return Errno.again.code } // EAGAIN
+    var created = false
+    defer { if !created { releaseSlot(child) } }
 
     // The page tables and what describes them have to be copied in one go, and from the
     // leader: a thread that forks has only stale copies of the break and the VMAs.
@@ -4304,7 +4320,6 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     // lazily on write.
     pResPages[child] = residentPages
     pWakeTick[child] = 0
-    pSchedulerQuiesced[child] = false
     pReparentedOrphan[child] = false
     copyProcessName(from: parent, to: child)
     copyProcessSecurity(from: parent, to: child)
@@ -4313,7 +4328,6 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
         freeKernelStackPages(kstack)
         pTtbr0[child] = 0
         pKstack[child] = 0
-        pSchedulerQuiesced[child] = true
         pReparentedOrphan[child] = false
         pRunNext[child] = noProcessSlot
         pRunQueued[child] = false
@@ -4323,6 +4337,7 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
         processSignalClearAllPending(child)
         return Errno.noMem.code
     }
+    created = true
     markProcessReadyOnHomeCpu(child)
     return child + 1 // pid
 }
@@ -4347,6 +4362,8 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
 
     let slot = allocSlot()
     if slot < 0 { return Errno.again.code } // EAGAIN: process table full
+    var created = false
+    defer { if !created { releaseSlot(slot) } }
     if !anonVmasCopy(slot, creator) { return Errno.noMem.code }
 
     let kstack = pmmAllocPages(kernelStackPages)
@@ -4388,7 +4405,6 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     processSignalClearAllPending(slot)
     processSignalInheritMask(from: creator, to: slot)
     pWakeTick[slot] = 0
-    pSchedulerQuiesced[slot] = false
     pReparentedOrphan[slot] = false
     pHomeCpu[slot] = unassignedCpu
     pRunNext[slot] = noProcessSlot
@@ -4426,6 +4442,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     let memDaif = processAddressSpaceLock(leader)
     pThreadCpuMask[leader] |= UInt64(1) << UInt64(home)
     processAddressSpaceUnlock(leader, memDaif)
+    created = true
     markProcessReady(slot, cpu: home)
     return slot + 1 // thread id (a pid in the shared table)
 }
