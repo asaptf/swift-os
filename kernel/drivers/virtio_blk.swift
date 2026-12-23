@@ -65,6 +65,34 @@ private let OFF_BOUNCE: UInt = 0x000  // 512 bytes (lines 0..7), device-write
 private let OFF_HDR: UInt    = 0x200  // 16 bytes (line 8), device-read
 private let OFF_STATUS: UInt = 0x240  // 1 byte (line 9), device-write
 
+// The selected device, its request slot, the bounce sector and the DMA buffer are
+// shared by everything that uses a disk. The range functions (base image reads and
+// page faults, exec, datafs, the package store) hold this lock for one request at a
+// time, so a long read does not keep IRQs masked from start to end. Every request
+// selects its device again, because another CPU may have used a different one in
+// between. A leaf lock: only the PMM lock is taken under it.
+//
+// Boot code and the update and ESP paths, which select a device and then make
+// several calls, do not take it.
+private var blkSpinLock = SpinLock("virtio-blk")
+
+@inline(__always)
+private func blkLock() -> UInt64 {
+    withUnsafeMutablePointer(to: &blkSpinLock) { spinLockAcquire($0) }
+}
+
+@inline(__always)
+private func blkUnlock(_ daif: UInt64) {
+    withUnsafeMutablePointer(to: &blkSpinLock) { spinLockRelease($0, daif) }
+}
+
+/// Select the base/store device again after using another one.
+private func blkRestoreServedDevice() {
+    let daif = blkLock()
+    if blkServedDevice >= 0 { _ = blkSelectDevice(blkServedDevice) }
+    blkUnlock(daif)
+}
+
 private var blkMmio: UInt = 0
 private var blkRingBase: UInt = 0   // PA of the page holding desc/avail/used
 private var blkDataBase: UInt = 0   // PA of the page holding bounce/hdr/status
@@ -913,7 +941,7 @@ func virtioBlkVolumeCapacitySectors(_ dev: Int) -> UInt64 {
 func virtioBlkVolumeReadRange(_ dev: Int, _ byteOff: UInt64, _ buf: UnsafeMutableRawPointer?, _ len: UInt32) -> Int32 {
     if dev < 0 { return -1 }
     let rc = virtioBlkReadRangeFromDevice(dev, byteOff, buf, len)
-    if blkServedDevice >= 0 { _ = blkSelectDevice(blkServedDevice) }
+    blkRestoreServedDevice()
     return rc
 }
 // Write `buf` to [byteOff, byteOff+len) on `dev` (read-modify-write for partial
@@ -923,7 +951,7 @@ func virtioBlkVolumeWriteRange(_ dev: Int, _ byteOff: UInt64, _ buf: UnsafeRawPo
     let cap = blkDeviceCapacity[dev] * UInt64(SECTOR_SIZE)
     if byteOff + UInt64(len) > cap { return -2 }
     let rc = virtioBlkWriteRangeToDevice(dev, byteOff, buf, len)
-    if blkServedDevice >= 0 { _ = blkSelectDevice(blkServedDevice) }
+    blkRestoreServedDevice()
     return rc
 }
 // Flush `dev`'s write cache to stable media. Pairs with a preceding write so it
@@ -931,6 +959,8 @@ func virtioBlkVolumeWriteRange(_ dev: Int, _ byteOff: UInt64, _ buf: UnsafeRawPo
 // its compatibility wrapper below. 0 on success.
 func virtioBlkVolumeFlush(_ dev: Int) -> Int32 {
     if dev < 0 { return -1 }
+    let daif = blkLock()
+    defer { blkUnlock(daif) }
     if !blkSelectDevice(dev) { return -1 }
     let rc = blkDoFlush()
     if rc == 0 && dev == blkDataDevice { blkDataFlushes &+= 1 }
@@ -1006,7 +1036,7 @@ func virtioBlkStoreWriteRange(_ byteOff: UInt64, _ buf: UnsafeRawPointer?, _ len
     let cap = blkDeviceCapacity[blkStoreDevice] * UInt64(SECTOR_SIZE)
     if byteOff + UInt64(len) > cap { return -2 }
     let rc = virtioBlkWriteRangeToDevice(blkStoreDevice, byteOff, buf, len)
-    if blkServedDevice >= 0 { _ = blkSelectDevice(blkServedDevice) }
+    blkRestoreServedDevice()
     return rc
 }
 
@@ -1141,11 +1171,13 @@ private func virtioBlkReadRangeFromDevice(_ device: Int, _ byteOff: UInt64,
                                           _ buf: UnsafeMutableRawPointer?, _ len: UInt32,
                                           applyBaseOffset: Bool = false) -> Int32 {
     if device < 0 || device >= blkDeviceCount { return -1 }
-    if !blkSelectDevice(device) { return -1 }
     guard let out = buf else { return -1 }
-    let multi = UnsafeRawPointer(bitPattern: blkMultiBase)!
     var done: UInt32 = 0
     while done < len {
+        let daif = blkLock()
+        defer { blkUnlock(daif) }
+        if !blkSelectDevice(device) { return -1 }
+        let multi = UnsafeRawPointer(bitPattern: blkMultiBase)!
         // U1a: reads are relative to the active A/B slot's image offset (0 for
         // the legacy single-image disk), so the VFS mount/verify path is slot
         // agnostic.
@@ -1186,12 +1218,15 @@ private func virtioBlkWriteRangeToDevice(_ device: Int, _ byteOff: UInt64,
                                          _ buf: UnsafeRawPointer?, _ len: UInt32) -> Int32 {
     if len == 0 { return 0 }
     if device < 0 || device >= blkDeviceCount { return -1 }
-    if !blkSelectDevice(device) { return -1 }
     guard let input = buf else { return -1 }
 
-    let bounce = UnsafeMutableRawPointer(bitPattern: blkDataBase + OFF_BOUNCE)!
     var done: UInt32 = 0
     while done < len {
+        // One sector at a time: a partial one is read, changed and written back.
+        let daif = blkLock()
+        defer { blkUnlock(daif) }
+        if !blkSelectDevice(device) { return -1 }
+        let bounce = UnsafeMutableRawPointer(bitPattern: blkDataBase + OFF_BOUNCE)!
         let pos = byteOff + UInt64(done)
         let sec = pos / UInt64(SECTOR_SIZE)
         let within = UInt32(pos % UInt64(SECTOR_SIZE))
