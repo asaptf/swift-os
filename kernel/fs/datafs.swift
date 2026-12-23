@@ -30,6 +30,13 @@
 // volume's bound device, which do per-sector read-modify-write, so sub-block
 // writes are safe. Native little-endian stores/loads are used directly: the data
 // we read back is only ever written by us, on the same aarch64 (LE) target.
+//
+// Write errors: every write goes to the disk before the call returns, so the call
+// that hit an error is the one that reports it (a negative Errno, EIO for the
+// disk). Nothing is deferred to a later fsync, which only reports its own flush.
+// Two orderings keep a failed call from corrupting other files: a block is marked
+// used on disk before anything points at it, and is marked free only after the
+// last pointer to it is gone. The worst outcome is a block that stays marked used.
 
 private let DFS_BS = 4096
 private let DFS_INODE_SIZE = 128
@@ -86,6 +93,7 @@ private struct DfsVolume {
     var bitmapBlocks = 0
     var dataStart = 0
     var bitmapPtr: UInt = 0  // in-memory copy of the block bitmap
+    var bitmapCap = 0        // bytes allocated at bitmapPtr; kept across mounts
     var zeroPtr: UInt = 0    // a zeroed block, for zero-fills / zeroing
     var idxPtr: UInt = 0     // one file index block
     var inoPtr: UInt = 0     // one 128-byte inode record
@@ -143,9 +151,9 @@ private func dfsZeroBuf(_ p: UInt, _ len: Int) {
     var i = 0
     while i < len { m.storeBytes(of: UInt8(0), toByteOffset: i, as: UInt8.self); i += 1 }
 }
-// Zero a whole data block on disk (used right after allocation).
-private func dfsZeroBlock(_ vol: Int, _ b: Int) {
-    _ = dfsWriteAt(vol, dfsBlockOff(b), dfsVolumes[vol].zeroPtr, DFS_BS)
+// Zero a whole data block on disk (used right before allocation).
+private func dfsZeroBlock(_ vol: Int, _ b: Int) -> Bool {
+    dfsWriteAt(vol, dfsBlockOff(b), dfsVolumes[vol].zeroPtr, DFS_BS)
 }
 
 // --- block bitmap ------------------------------------------------------------
@@ -158,33 +166,42 @@ private func dfsBitSet(_ vol: Int, _ blk: Int, _ v: Bool) {
     let mask = UInt8(1) << UInt8(blk & 7)
     if v { p[blk >> 3] |= mask } else { p[blk >> 3] &= ~mask }
 }
-private func dfsBitmapFlush(_ vol: Int, changedBit: Int? = nil) {
-    // Allocation/free changes one bitmap block, even on a large hosting disk.
-    // Formatting still writes the complete bitmap once.
-    let first = changedBit.map { $0 / (DFS_BS * 8) } ?? 0
-    let count = changedBit == nil ? dfsVolumes[vol].bitmapBlocks : 1
-    _ = dfsWriteAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock + first),
-                   dfsVolumes[vol].bitmapPtr + UInt(first * DFS_BS), count * DFS_BS)
+// Write the whole bitmap (formatting).
+private func dfsBitmapFlush(_ vol: Int) -> Bool {
+    dfsWriteAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock),
+               dfsVolumes[vol].bitmapPtr, dfsVolumes[vol].bitmapBlocks * DFS_BS)
 }
-// Allocate a free data block, zero it, write the bitmap through. -1 if full.
+// Change one bit in memory and on disk. Only the sector holding the bit is written,
+// so the change reaches the disk completely or not at all; if the disk refuses it
+// the bit goes back, and the in-memory bitmap still matches what is written.
+private func dfsBitStore(_ vol: Int, _ blk: Int, _ v: Bool) -> Bool {
+    let old = dfsBitGet(vol, blk)
+    dfsBitSet(vol, blk, v)
+    let sector = blk / (512 * 8) * 512 // byte offset of that sector in the bitmap
+    if dfsWriteAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock) + UInt64(sector),
+                  dfsVolumes[vol].bitmapPtr + UInt(sector), 512) { return true }
+    dfsBitSet(vol, blk, old)
+    return false
+}
+// Zero a free data block, then mark it used. Returns the block number, or a
+// negative errno: ENOSPC if the volume is full, EIO if the disk refused a write
+// (the block then stays free).
 private func dfsAllocBlock(_ vol: Int) -> Int {
     var b = dfsVolumes[vol].dataStart
     while b < dfsVolumes[vol].totalBlocks {
         if !dfsBitGet(vol, b) {
-            dfsBitSet(vol, b, true)
-            dfsBitmapFlush(vol, changedBit: b)
-            dfsZeroBlock(vol, b)
-            return b
+            return dfsZeroBlock(vol, b) && dfsBitStore(vol, b, true) ? b : Errno.io.code
         }
         b += 1
     }
-    return -1
+    return Errno.noSpace.code
 }
-private func dfsFreeBlock(_ vol: Int, _ b: Int) {
-    if b >= dfsVolumes[vol].dataStart && b < dfsVolumes[vol].totalBlocks {
-        dfsBitSet(vol, b, false)
-        dfsBitmapFlush(vol, changedBit: b)
-    }
+// Mark a block free. The caller has already removed the last pointer to it on
+// disk. False on a disk error; the block then stays used, which wastes it but
+// cannot hand it to a second file.
+private func dfsFreeBlock(_ vol: Int, _ b: Int) -> Bool {
+    if b < dfsVolumes[vol].dataStart || b >= dfsVolumes[vol].totalBlocks { return true }
+    return dfsBitStore(vol, b, false)
 }
 
 // --- inode records -----------------------------------------------------------
@@ -202,6 +219,16 @@ private func dfsStoreInode(_ vol: Int, _ ino: Int) -> Bool {
 }
 
 // --- mount / format ----------------------------------------------------------
+// Make bitmapPtr hold at least `bytes`. The kernel heap never takes memory back, so
+// a slot keeps its buffer across unmounts and failed mounts, and only a larger disk
+// needs a new one.
+private func dfsReserveBitmap(_ vol: Int, _ bytes: Int) -> Bool {
+    if dfsVolumes[vol].bitmapCap >= bytes { return true }
+    guard let bm = swiftos_kernel_alloc(UInt(bytes), 16) else { return false }
+    dfsVolumes[vol].bitmapPtr = UInt(bitPattern: bm)
+    dfsVolumes[vol].bitmapCap = bytes
+    return true
+}
 private func dfsAllocScratch(_ vol: Int) -> Bool {
     if dfsVolumes[vol].zeroPtr == 0 {
         guard let z = swiftos_kernel_alloc(UInt(DFS_BS), 16) else { return false }
@@ -285,7 +312,8 @@ private func dfsGenUuid(_ vol: Int) {
     dfsVolumes[vol].uuidHi = hi
 }
 
-// Write the superblock header (only sector 0, so the D0 boot counter survives).
+// Write an empty filesystem and flush it. Only sector 0 of block 0 is written, so
+// the D0 boot counter survives.
 private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     let inodeCount = totalBlocks >= 128 ? DFS_INODE_COUNT : 256
     let inodeBlocks = (inodeCount * DFS_INODE_SIZE + DFS_BS - 1) / DFS_BS
@@ -304,7 +332,30 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     dfsVolumes[vol].bitmapBlocks = bitmapBlocks
     dfsVolumes[vol].dataStart = dataStart
 
-    // Superblock header in sector 0 (magic at 0 is already stamped on disk).
+    // Zero the inode table (type 0 = free) and the bitmap region.
+    var b = inodeBlock
+    while b < bitmapBlock {
+        if !dfsWriteAt(vol, dfsBlockOff(b), dfsVolumes[vol].zeroPtr, DFS_BS) { return false }
+        b += 1
+    }
+    // Bitmap: clear all, then mark metadata blocks [0, dataStart) used.
+    if !dfsReserveBitmap(vol, bitmapBlocks * DFS_BS) { return false }
+    dfsZeroBuf(dfsVolumes[vol].bitmapPtr, bitmapBlocks * DFS_BS)
+    var i = 0
+    while i < dataStart { dfsBitSet(vol, i, true); i += 1 }
+    if !dfsBitmapFlush(vol) { return false }
+
+    // Root directory = inode 0.
+    dfsZeroBuf(dfsVolumes[vol].inoPtr, DFS_INODE_SIZE)
+    dfsSetU8(dfsVolumes[vol].inoPtr, DI_TYPE, DFS_T_DIR)
+    dfsSetU16(dfsVolumes[vol].inoPtr, DI_PARENT, 0)
+    dfsSetU32(dfsVolumes[vol].inoPtr, DI_MODE, 0o755)
+    dfsSetU64(dfsVolumes[vol].inoPtr, DI_MTIME, rtcNow())
+    if !dfsStoreInode(vol, 0) || virtioBlkVolumeFlush(dfsVolumes[vol].device) != 0 { return false }
+
+    // Superblock header in sector 0 (magic at 0 is already stamped on disk). It
+    // goes last: its version field is what makes the next boot mount the disk
+    // instead of formatting it, so a format that failed above is simply redone.
     let sb = dfsVolumes[vol].zeroPtr  // reuse the zero block as scratch (re-zeroed after)
     dfsZeroBuf(sb, 512)
     let magic: StaticString = "SWDATAFS"
@@ -328,28 +379,7 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     if lp != 0 { var i = 0; while i < ll { dfsSetU8(sb, SB_LABEL + i, dfsU8(lp, i)); i += 1 } }
     let okSb = dfsWriteAt(vol, 0, sb, 512)
     dfsZeroBuf(dfsVolumes[vol].zeroPtr, DFS_BS) // restore the all-zero scratch
-    if !okSb { return false }
-
-    // Zero the inode table (type 0 = free) and the bitmap region.
-    var b = inodeBlock
-    while b < bitmapBlock {
-        if !dfsWriteAt(vol, dfsBlockOff(b), dfsVolumes[vol].zeroPtr, DFS_BS) { return false }
-        b += 1
-    }
-    // Bitmap: clear all, then mark metadata blocks [0, dataStart) used.
-    guard dfsVolumes[vol].bitmapPtr != 0 else { return false }
-    dfsZeroBuf(dfsVolumes[vol].bitmapPtr, bitmapBlocks * DFS_BS)
-    var i = 0
-    while i < dataStart { dfsBitSet(vol, i, true); i += 1 }
-    dfsBitmapFlush(vol)
-
-    // Root directory = inode 0.
-    dfsZeroBuf(dfsVolumes[vol].inoPtr, DFS_INODE_SIZE)
-    dfsSetU8(dfsVolumes[vol].inoPtr, DI_TYPE, DFS_T_DIR)
-    dfsSetU16(dfsVolumes[vol].inoPtr, DI_PARENT, 0)
-    dfsSetU32(dfsVolumes[vol].inoPtr, DI_MODE, 0o755)
-    dfsSetU64(dfsVolumes[vol].inoPtr, DI_MTIME, rtcNow())
-    return dfsStoreInode(vol, 0)
+    return okSb && virtioBlkVolumeFlush(dfsVolumes[vol].device) == 0
 }
 
 // Mount volume `vol`'s datafs on `device`, formatting it on first boot. Returns
@@ -391,16 +421,8 @@ func datafsMount(_ vol: Int, _ device: Int,
         // captured label into the new superblock.
         if usePinned { dfsVolumes[vol].uuidLo = pinnedLo; dfsVolumes[vol].uuidHi = pinnedHi }
         else { dfsGenUuid(vol) }
-        // Allocate the bitmap before format (format fills it).
-        if dfsVolumes[vol].bitmapPtr == 0 {
-            let bitsPerBlock = DFS_BS * 8
-            let bmBlocks = (totalBlocks + bitsPerBlock - 1) / bitsPerBlock
-            guard let bm = swiftos_kernel_alloc(UInt(bmBlocks * DFS_BS), 16) else { dfsZeroBuf(z, DFS_BS); return false }
-            dfsVolumes[vol].bitmapPtr = UInt(bitPattern: bm)
-        }
         dfsZeroBuf(z, DFS_BS)
         if !dfsFormat(vol, totalBlocks) { return false }
-        _ = virtioBlkVolumeFlush(device)
     } else {
         // Already V2-formatted: load the persisted UUID (label already captured).
         dfsVolumes[vol].uuidLo = dfsU64(z, SB_UUID)
@@ -423,10 +445,7 @@ func datafsMount(_ vol: Int, _ device: Int,
             dfsZeroBuf(z, DFS_BS); return false
         }
         dfsZeroBuf(z, DFS_BS)
-        if dfsVolumes[vol].bitmapPtr == 0 {
-            guard let bm = swiftos_kernel_alloc(UInt(dfsVolumes[vol].bitmapBlocks * DFS_BS), 16) else { return false }
-            dfsVolumes[vol].bitmapPtr = UInt(bitPattern: bm)
-        }
+        if !dfsReserveBitmap(vol, dfsVolumes[vol].bitmapBlocks * DFS_BS) { return false }
         if !dfsReadAt(vol, dfsBlockOff(dfsVolumes[vol].bitmapBlock),
                       dfsVolumes[vol].bitmapPtr, dfsVolumes[vol].bitmapBlocks * DFS_BS) { return false }
     }
@@ -548,10 +567,11 @@ func datafsInodeNameCopy(_ vol: Int, _ ino: Int, _ dst: UnsafeMutablePointer<UIn
 }
 
 // --- create / remove / rename -----------------------------------------------
-// Create a child inode under `parent`. Returns the new inode number, or -1.
+// Create a child inode under `parent`. Returns the new inode number, or a negative
+// errno.
 func datafsCreate(_ vol: Int, _ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
                   isDir: Bool, mode: UInt32) -> Int {
-    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || nameLen <= 0 || nameLen > DFS_NAME_MAX { return -1 }
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || nameLen <= 0 || nameLen > DFS_NAME_MAX { return Errno.noSpace.code }
     let ino0 = dfsVolumes[vol].inoPtr
     // Find a free inode (skip 0 = root).
     var ino = 1
@@ -560,7 +580,7 @@ func datafsCreate(_ vol: Int, _ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
         if dfsLoadInode(vol, ino) && dfsU8(ino0, DI_TYPE) == DFS_T_FREE { free = ino; break }
         ino += 1
     }
-    if free < 0 { return -1 }
+    if free < 0 { return Errno.noSpace.code }
     dfsZeroBuf(ino0, DFS_INODE_SIZE)
     dfsSetU8(ino0, DI_TYPE, isDir ? DFS_T_DIR : DFS_T_FILE)
     dfsSetU8(ino0, DI_NAMELEN, UInt8(nameLen))
@@ -569,39 +589,49 @@ func datafsCreate(_ vol: Int, _ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
     dfsSetU64(ino0, DI_MTIME, rtcNow())
     var i = 0
     while i < nameLen { dfsSetU8(ino0, DI_NAME + i, namePtr[i]); i += 1 }
-    if !dfsStoreInode(vol, free) { return -1 }
+    if !dfsStoreInode(vol, free) { return Errno.io.code }
     return free
 }
 
 // Free a file/dir inode and any data it owns. The caller guarantees a directory
-// is empty. Returns false on a bad/free inode.
-func datafsRemove(_ vol: Int, _ ino: Int) -> Bool {
-    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || ino <= 0 { return false }
-    if !dfsLoadInode(vol, ino) { return false }
-    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) == DFS_T_FREE { return false }
+// is empty. `gone` says whether the inode is free on disk, so the VFS mirror can
+// follow the disk; `ok` is false if any disk access failed. Both can hold at once:
+// the file is removed, but some of its blocks could not be marked free.
+func datafsRemove(_ vol: Int, _ ino: Int) -> (gone: Bool, ok: Bool) {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || ino <= 0 { return (false, false) }
+    if !dfsLoadInode(vol, ino) { return (false, false) }
+    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) == DFS_T_FREE { return (true, true) }
     let index = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_INDEX))
-    if index != 0 {
-        if dfsReadAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS) {
-            var k = 0
-            while k < DFS_PTRS_PER_INDEX {
-                let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, k * 4))
-                if dblk != 0 { dfsFreeBlock(vol, dblk) }
-                k += 1
-            }
-        }
-        dfsFreeBlock(vol, index)
-    }
-    // Mark the inode free (reload to be safe; idxPtr work above didn't touch it).
-    if !dfsLoadInode(vol, ino) { return false }
+    // Free the inode before its blocks: they must not look free while a file on
+    // disk still points at them.
     dfsSetU8(dfsVolumes[vol].inoPtr, DI_TYPE, DFS_T_FREE)
-    return dfsStoreInode(vol, ino)
+    if !dfsStoreInode(vol, ino) { return (false, false) }
+    if index == 0 { return (true, true) }
+    var ok = dfsReadAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS)
+    if ok { ok = dfsFreePointers(vol, from: 0) }
+    if !dfsFreeBlock(vol, index) { ok = false }
+    return (true, ok)
 }
 
-// Update an inode's parent and name (rename within datafs).
+// Free every data block listed in the loaded index block (idxPtr) from entry
+// `first` on. Keeps going after a failure so one bad write wastes one block.
+private func dfsFreePointers(_ vol: Int, from first: Int) -> Bool {
+    var ok = true
+    var k = first
+    while k < DFS_PTRS_PER_INDEX {
+        let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, k * 4))
+        if dblk != 0 && !dfsFreeBlock(vol, dblk) { ok = false }
+        k += 1
+    }
+    return ok
+}
+
+// Update an inode's parent and name (rename within datafs). Returns 0 or a negative
+// errno; a name that does not fit an inode is ENOSPC, as in datafsCreate.
 func datafsSetParentName(_ vol: Int, _ ino: Int, _ newParent: Int,
-                         _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int) -> Bool {
-    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || ino < 0 || nameLen <= 0 || nameLen > DFS_NAME_MAX { return false }
-    if !dfsLoadInode(vol, ino) { return false }
+                         _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int) -> Int {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || ino < 0 || nameLen <= 0 || nameLen > DFS_NAME_MAX { return Errno.noSpace.code }
+    if !dfsLoadInode(vol, ino) { return Errno.io.code }
     let ino0 = dfsVolumes[vol].inoPtr
     dfsSetU16(ino0, DI_PARENT, UInt16(newParent))
     dfsSetU8(ino0, DI_NAMELEN, UInt8(nameLen))
@@ -609,18 +639,19 @@ func datafsSetParentName(_ vol: Int, _ ino: Int, _ newParent: Int,
     while i < nameLen { dfsSetU8(ino0, DI_NAME + i, namePtr[i]); i += 1 }
     // Clear any stale tail of the old (possibly longer) name.
     while i < DFS_NAME_MAX { dfsSetU8(ino0, DI_NAME + i, 0); i += 1 }
-    return dfsStoreInode(vol, ino)
+    return dfsStoreInode(vol, ino) ? 0 : Errno.io.code
 }
 
 // --- file read / write / truncate -------------------------------------------
-// Ensure the file inode has an index block; returns its block number, or -1.
+// Ensure the file inode has an index block; returns its block number, or a
+// negative errno.
 private func dfsEnsureIndex(_ vol: Int, _ ino: Int) -> Int {
     var index = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_INDEX))
     if index == 0 {
         index = dfsAllocBlock(vol)
-        if index < 0 { return -1 }
+        if index < 0 { return index }
         dfsSetU32(dfsVolumes[vol].inoPtr, DI_INDEX, UInt32(index))
-        if !dfsStoreInode(vol, ino) { dfsFreeBlock(vol, index); return -1 }
+        if !dfsStoreInode(vol, ino) { _ = dfsFreeBlock(vol, index); return Errno.io.code }
     }
     return index
 }
@@ -661,15 +692,39 @@ func datafsRead(_ vol: Int, _ ino: Int, _ off: Int, _ dst: UnsafeMutableRawPoint
     return done
 }
 
+// Zero [from, to) of a file that is about to grow over it. Blocks past the end of a
+// file can hold data: a write that failed before its size was stored leaves its bytes
+// there. Holes stay holes.
+private func dfsZeroGap(_ vol: Int, _ index: Int, _ from: Int, _ to: Int) -> Bool {
+    if from >= to { return true }
+    if !dfsReadAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS) { return false }
+    var pos = from
+    while pos < to {
+        let within = pos % DFS_BS
+        var chunk = DFS_BS - within
+        if chunk > to - pos { chunk = to - pos }
+        let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, pos / DFS_BS * 4))
+        if dblk != 0 && !dfsWriteAt(vol, dfsBlockOff(dblk) + UInt64(within),
+                                    dfsVolumes[vol].zeroPtr, chunk) { return false }
+        pos += chunk
+    }
+    return true
+}
+
+// Write `len` bytes at `off`. Returns the byte count, or a negative errno. A count
+// below `len` means the rest failed; the bytes counted were written, together with
+// the size and mtime that cover them.
 func datafsWrite(_ vol: Int, _ ino: Int, _ off: Int, _ src: UnsafeRawPointer, _ len: Int) -> Int {
     if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || off < 0 || len <= 0 { return 0 }
-    if !dfsLoadInode(vol, ino) { return -1 }
-    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) != DFS_T_FILE { return -1 }
-    if off + len > DFS_PTRS_PER_INDEX * DFS_BS { return -1 } // file size cap
+    if !dfsLoadInode(vol, ino) { return Errno.io.code }
+    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) != DFS_T_FILE { return Errno.io.code }
+    if off + len > DFS_PTRS_PER_INDEX * DFS_BS { return Errno.noSpace.code } // file size cap
     let index = dfsEnsureIndex(vol, ino)
-    if index < 0 { return -1 }
+    if index < 0 { return index }
+    if !dfsZeroGap(vol, index, Int(dfsU32(dfsVolumes[vol].inoPtr, DI_SIZE)), off) { return Errno.io.code }
     let inBytes = src.assumingMemoryBound(to: UInt8.self)
     var done = 0
+    var failure = Errno.io.code
     while done < len {
         let pos = off + done
         let fb = pos / DFS_BS
@@ -680,56 +735,61 @@ func datafsWrite(_ vol: Int, _ ino: Int, _ off: Int, _ src: UnsafeRawPointer, _ 
         var dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, fb * 4))
         if dblk == 0 {
             dblk = dfsAllocBlock(vol)
-            if dblk < 0 { break }
+            if dblk < 0 { failure = dblk; break }
+            // Write just this pointer: one sector, so after an error it is not on
+            // disk and the block can be freed again.
             dfsSetU32(dfsVolumes[vol].idxPtr, fb * 4, UInt32(dblk))
-            if !dfsWriteAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS) { dfsFreeBlock(vol, dblk); break }
+            if !dfsWriteAt(vol, dfsBlockOff(index) + UInt64(fb * 4),
+                           dfsVolumes[vol].idxPtr + UInt(fb * 4), 4) { _ = dfsFreeBlock(vol, dblk); break }
         }
         if !dfsWriteAt(vol, dfsBlockOff(dblk) + UInt64(within),
                        UInt(bitPattern: inBytes + done), chunk) { break }
         done += chunk
     }
-    if done > 0 {
-        // Grow the recorded size and refresh mtime.
-        if !dfsLoadInode(vol, ino) { return done }
-        let size = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_SIZE))
-        if off + done > size { dfsSetU32(dfsVolumes[vol].inoPtr, DI_SIZE, UInt32(off + done)) }
-        dfsSetU64(dfsVolumes[vol].inoPtr, DI_MTIME, rtcNow())
-        _ = dfsStoreInode(vol, ino)
-    }
+    if done == 0 { return failure }
+    // Grow the recorded size and refresh mtime. Without this write the new bytes
+    // may lie past the end of the file, so its failure fails the whole call.
+    if !dfsLoadInode(vol, ino) { return Errno.io.code }
+    let size = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_SIZE))
+    if off + done > size { dfsSetU32(dfsVolumes[vol].inoPtr, DI_SIZE, UInt32(off + done)) }
+    dfsSetU64(dfsVolumes[vol].inoPtr, DI_MTIME, rtcNow())
+    if !dfsStoreInode(vol, ino) { return Errno.io.code }
     return done
 }
 
-func datafsTruncate(_ vol: Int, _ ino: Int, _ newLen: Int) -> Bool {
-    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || newLen < 0 || newLen > DFS_PTRS_PER_INDEX * DFS_BS { return false }
-    if !dfsLoadInode(vol, ino) { return false }
-    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) != DFS_T_FILE { return false }
+// Set the file length. Returns 0 or a negative errno. After an error the length on
+// disk may be the old or the new one; the caller re-reads it.
+func datafsTruncate(_ vol: Int, _ ino: Int, _ newLen: Int) -> Int {
+    if !dfsValidVol(vol) || !dfsVolumes[vol].mounted || newLen < 0 || newLen > DFS_PTRS_PER_INDEX * DFS_BS { return Errno.noSpace.code }
+    if !dfsLoadInode(vol, ino) { return Errno.io.code }
+    if dfsU8(dfsVolumes[vol].inoPtr, DI_TYPE) != DFS_T_FILE { return Errno.io.code }
     let old = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_SIZE))
     let index = Int(dfsU32(dfsVolumes[vol].inoPtr, DI_INDEX))
+    var freed = true
     if newLen < old && index != 0 {
-        if dfsReadAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS) {
-            // Zero the partial tail of the boundary block so a regrow reads zeros.
-            let within = newLen % DFS_BS
-            if within != 0 {
-                let fb = newLen / DFS_BS
-                let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, fb * 4))
-                if dblk != 0 {
-                    _ = dfsWriteAt(vol, dfsBlockOff(dblk) + UInt64(within), dfsVolumes[vol].zeroPtr, DFS_BS - within)
-                }
-            }
-            // Free whole blocks beyond newLen.
-            var fb = (newLen + DFS_BS - 1) / DFS_BS
-            while fb < DFS_PTRS_PER_INDEX {
-                let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, fb * 4))
-                if dblk != 0 { dfsFreeBlock(vol, dblk); dfsSetU32(dfsVolumes[vol].idxPtr, fb * 4, 0) }
-                fb += 1
-            }
-            _ = dfsWriteAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS)
+        if !dfsReadAt(vol, dfsBlockOff(index), dfsVolumes[vol].idxPtr, DFS_BS) { return Errno.io.code }
+        // Zero the partial tail of the boundary block so a regrow reads zeros.
+        let within = newLen % DFS_BS
+        if within != 0 {
+            let dblk = Int(dfsU32(dfsVolumes[vol].idxPtr, newLen / DFS_BS * 4))
+            if dblk != 0 && !dfsWriteAt(vol, dfsBlockOff(dblk) + UInt64(within),
+                                        dfsVolumes[vol].zeroPtr, DFS_BS - within) { return Errno.io.code }
         }
+        // Drop the pointers to whole blocks beyond newLen on disk, then free the
+        // blocks from the old copy still in idxPtr.
+        let first = (newLen + DFS_BS - 1) / DFS_BS
+        if first < DFS_PTRS_PER_INDEX {
+            if !dfsWriteAt(vol, dfsBlockOff(index) + UInt64(first * 4),
+                           dfsVolumes[vol].zeroPtr, DFS_BS - first * 4) { return Errno.io.code }
+            freed = dfsFreePointers(vol, from: first)
+        }
+    } else if index != 0 && !dfsZeroGap(vol, index, old, newLen) {
+        return Errno.io.code
     }
-    if !dfsLoadInode(vol, ino) { return false }
+    if !dfsLoadInode(vol, ino) { return Errno.io.code }
     dfsSetU32(dfsVolumes[vol].inoPtr, DI_SIZE, UInt32(newLen))
     dfsSetU64(dfsVolumes[vol].inoPtr, DI_MTIME, rtcNow())
-    return dfsStoreInode(vol, ino)
+    return dfsStoreInode(vol, ino) && freed ? 0 : Errno.io.code
 }
 
 // Flush volume `vol`'s data disk write cache to stable media (D2 fsync builds on
@@ -739,31 +799,32 @@ func datafsFlush(_ vol: Int) -> Int32 {
     return virtioBlkVolumeFlush(dfsVolumes[vol].device)
 }
 
-// Flush every mounted datafs volume to stable media (D2 sync()).
-func datafsSyncAll() {
+// Flush every mounted datafs volume to stable media (D2 sync()). One failing disk
+// does not keep the others from being flushed; false if any flush failed.
+func datafsSyncAll() -> Bool {
+    var ok = true
     var vol = 0
     while vol < DFS_MAX_VOLUMES {
-        if dfsVolumes[vol].mounted { _ = virtioBlkVolumeFlush(dfsVolumes[vol].device) }
+        if dfsVolumes[vol].mounted && virtioBlkVolumeFlush(dfsVolumes[vol].device) != 0 { ok = false }
         vol += 1
     }
+    return ok
 }
 
 // V3: release a runtime-mounted datafs volume slot so the slot — and its disk —
 // can be remounted later. Flush first for durability, then clear the binding. The
-// fixed scratch buffers (zero/idx/inode/label) are kept for reuse; the block
-// bitmap is dropped (its size tracks the disk, so a later mount of a different
-// disk into this slot reallocates a correctly sized one).
+// heap buffers are kept for reuse. The slot is released even if the flush fails, so
+// a broken disk can be detached; false reports that failure.
 func datafsUnmount(_ vol: Int) -> Bool {
     if !dfsValidVol(vol) || !dfsVolumes[vol].mounted { return false }
-    _ = virtioBlkVolumeFlush(dfsVolumes[vol].device)
+    let flushed = virtioBlkVolumeFlush(dfsVolumes[vol].device) == 0
     dfsVolumes[vol].mounted = false
     dfsVolumes[vol].device = -1
-    dfsVolumes[vol].bitmapPtr = 0   // size tracks the disk; reallocate on remount
     dfsVolumes[vol].totalBlocks = 0
     dfsVolumes[vol].uuidLo = 0
     dfsVolumes[vol].uuidHi = 0
     dfsVolumes[vol].labelLen = 0
-    return true
+    return flushed
 }
 
 // V3: the first unmounted (free) datafs slot, or -1 if all slots are in use. The

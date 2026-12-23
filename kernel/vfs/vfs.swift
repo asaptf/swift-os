@@ -452,13 +452,20 @@ private func setName(_ node: Int, _ name: StaticString) {
 }
 
 private func setNameCopy(_ node: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int) -> Bool {
-    if nameLen <= 0 { return false }
-    guard let nameBuf = swiftos_kernel_alloc(UInt(nameLen), 1) else { return false }
-    let nb = nameBuf.bindMemory(to: UInt8.self, capacity: nameLen)
-    for i in 0..<nameLen { nb[i] = namePtr[i] }
-    nodes[node].namePtr = UInt(bitPattern: nameBuf)
+    let copy = copyName(namePtr, nameLen)
+    if copy == 0 { return false }
+    nodes[node].namePtr = copy
     nodes[node].nameLen = nameLen
     return true
+}
+
+// A heap copy of a name, or 0 if it is empty or there is no memory.
+private func copyName(_ namePtr: UnsafePointer<UInt8>, _ nameLen: Int) -> UInt {
+    if nameLen <= 0 { return 0 }
+    guard let nameBuf = swiftos_kernel_alloc(UInt(nameLen), 1) else { return 0 }
+    let nb = nameBuf.bindMemory(to: UInt8.self, capacity: nameLen)
+    for i in 0..<nameLen { nb[i] = namePtr[i] }
+    return UInt(bitPattern: nameBuf)
 }
 
 private func linkChild(_ parent: Int, _ child: Int) {
@@ -2162,17 +2169,18 @@ private func ensureTmpFileCapacity(_ node: Int, _ needed: Int) -> Bool {
 // ---- datafs (/data) integration (D1) --------------------------------------
 
 // Create a persistent /data node (file or dir) under a datafs-backed parent,
-// allocating both the on-disk inode and its mirror VNode.
+// allocating both the on-disk inode and its mirror VNode. Returns the VNode, or a
+// negative errno.
 private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
                               isDir: Bool) -> Int {
-    if nodeCount >= maxNodes || nameLen <= 0 { return -1 }
+    if nodeCount >= maxNodes || nameLen <= 0 { return Errno.noSpace.code }
     let vol = nodes[parent].dfsVolume
     let mode: UInt32 = isDir ? 0o755 : 0o644
     let ino = datafsCreate(vol, nodes[parent].dfsInode, namePtr, nameLen, isDir: isDir, mode: mode)
-    if ino < 0 { return -1 }
+    if ino < 0 { return ino }
     let n = allocNode()
-    if n < 0 { _ = datafsRemove(vol, ino); return -1 }
-    if !setNameCopy(n, namePtr, nameLen) { _ = datafsRemove(vol, ino); return -1 }
+    if n < 0 { _ = datafsRemove(vol, ino); return Errno.noSpace.code }
+    if !setNameCopy(n, namePtr, nameLen) { _ = datafsRemove(vol, ino); return Errno.noSpace.code }
     nodes[n].isDir = isDir
     nodes[n].readOnly = false
     nodes[n].dataFs = true
@@ -2184,6 +2192,37 @@ private func createDataFsNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ 
     nodes[n].dataLen = 0
     linkChild(parent, n)
     return n
+}
+
+// Remove a file or empty directory from disk and from the tree. The tree follows
+// the disk: the name disappears once the inode is free there, even if freeing its
+// blocks then failed. Returns 0, EIO if any disk write failed, or EBUSY for the
+// root of a mounted volume.
+private func removeNode(_ parent: Int, _ node: Int) -> Int {
+    var ok = true
+    if nodes[node].dataFs {
+        if nodes[node].dfsInode == datafsRootInode() { return Errno.busy.code } // a mountpoint
+        let removal = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode)
+        if !removal.gone { return Errno.io.code }
+        ok = removal.ok
+    }
+    _ = unlinkChild(parent, node)
+    return ok ? 0 : Errno.io.code
+}
+
+// Truncate a datafs file and keep the mirrored length equal to the one on disk,
+// which a failed truncate may or may not have changed. Returns 0 or a negative
+// errno.
+private func truncateDataFsNode(_ node: Int, _ length: Int) -> Int {
+    let vol = nodes[node].dfsVolume, ino = nodes[node].dfsInode
+    let rc = datafsTruncate(vol, ino, length)
+    if rc == 0 {
+        nodes[node].dataLen = length
+        nodes[node].mtime = rtcNow()
+    } else if datafsInodeUsed(vol, ino) {
+        nodes[node].dataLen = datafsInodeSize(vol, ino)
+    }
+    return rc
 }
 
 // Build mirror VNodes for every datafs inode whose parent is `parentInode`,
@@ -2656,9 +2695,13 @@ func vfsUnmount(mountpoint mpVA: UInt) -> Int {
 
     // Detach the whole mountpoint subtree from /mnt (the name disappears; the
     // orphaned mirrored vnodes are reclaimed lazily, like every removed vnode),
-    // then release the datafs slot so the disk can be remounted.
+    // then release the datafs slot so the disk can be remounted. The unmount
+    // completes even if the final flush fails, but the caller is told.
     _ = unlinkChild(parent, node)
-    _ = datafsUnmount(slot)
+    if !datafsUnmount(slot) {
+        uartPuts("V3: runtime unmount: final flush failed\n")
+        return Errno.io.code
+    }
     uartPuts("V3 OK: runtime unmount\n")
     return 0
 }
@@ -2754,12 +2797,11 @@ private func persistMountEntry(_ label: UnsafePointer<UInt8>, _ labelLen: Int,
             dst[outLen] = 0x0a; outLen += 1
             // Rewrite the file (truncate to 0 + write), update the mirror length,
             // and flush so the entry survives the reboot.
-            if !datafsTruncate(vol, ino, 0) { return false }
+            if truncateDataFsNode(mountsNode, 0) != 0 { return false }
             let wrote = datafsWrite(vol, ino, 0, UnsafeRawPointer(dst.baseAddress!), outLen)
             if wrote != outLen { return false }
             nodes[mountsNode].dataLen = outLen
-            _ = datafsFlush(vol)
-            return true
+            return datafsFlush(vol) == 0
         }
     }
 }
@@ -3109,16 +3151,17 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
             if !isDescendant(parent, of: confineRoot) { return Errno.access.code } // C3 confinement
             if nodes[parent].readOnly { return Errno.readOnly.code }
             if findChild(parent, path + ls, ll) != -1 { return Errno.exists.code }
-            node = nodes[parent].dataFs
-                ? createDataFsNode(parent, path + ls, ll, isDir: false)
-                : createTmpNode(parent, path + ls, ll, isDir: false)
-            if node == -1 {
-                // Debug-gated (default min level is INFO): names a failed /data
-                // create without flooding healthy boots. detail = negative errno.
-                if nodes[parent].dataFs {
-                    klog(.debug, "datafs", "open creat failed", UInt64(bitPattern: Int64(Errno.noSpace.code)))
+            if nodes[parent].dataFs {
+                node = createDataFsNode(parent, path + ls, ll, isDir: false)
+                if node < 0 {
+                    // Debug-gated (default min level is INFO): names a failed /data
+                    // create without flooding healthy boots. detail = negative errno.
+                    klog(.debug, "datafs", "open creat failed", UInt64(bitPattern: Int64(node)))
+                    return node
                 }
-                return Errno.noSpace.code
+            } else {
+                node = createTmpNode(parent, path + ls, ll, isDir: false)
+                if node == -1 { return Errno.noSpace.code }
             }
         } else {
             return Errno.noEntry.code
@@ -3134,7 +3177,13 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     // O_TRUNC on a writable tmpfs file resets it to empty (shell `>` redirects).
     // Base/disk files are read-only, so truncation never applies to them.
     if (f & oTrunc) != 0 && !nodes[node].isDir && !nodes[node].readOnly {
-        if nodes[node].dataFs { _ = datafsTruncate(nodes[node].dfsVolume, nodes[node].dfsInode, 0) }
+        if nodes[node].dataFs {
+            let rc = truncateDataFsNode(node, 0)
+            if rc != 0 {
+                klog(.debug, "datafs", "open trunc failed", UInt64(bitPattern: Int64(rc)))
+                return rc
+            }
+        }
         nodes[node].dataLen = 0
     }
 
@@ -3579,7 +3628,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             openDescriptions[d] = current
             result = w
         } else {
-            result = w == 0 ? 0 : Errno.noSpace.code
+            result = w // 0, or ENOSPC / EIO from datafs
             // Debug-gated: a healthy D3 boot never logs here (the D3 readonly
             // failure was SQLITE_READONLY_DBMOVED from garbage st_ino, not a
             // datafs write errno).
@@ -3626,13 +3675,9 @@ func vfsFtruncate(fd: Int, length: Int) -> Int {
     let node = file.node
     if nodes[node].isDir { return Errno.isDir.code }
     if nodes[node].dataFs {
-        if !datafsTruncate(nodes[node].dfsVolume, nodes[node].dfsInode, length) {
-            klog(.debug, "datafs", "ftruncate failed", UInt64(bitPattern: Int64(Errno.noSpace.code)))
-            return Errno.noSpace.code
-        }
-        nodes[node].dataLen = length
-        nodes[node].mtime = rtcNow()
-        return 0
+        let rc = truncateDataFsNode(node, length)
+        if rc != 0 { klog(.debug, "datafs", "ftruncate failed", UInt64(bitPattern: Int64(rc))) }
+        return rc
     }
     if nodes[node].readOnly { return Errno.readOnly.code }
     if length > nodes[node].dataCap { return Errno.noSpace.code }
@@ -3648,7 +3693,9 @@ func vfsFtruncate(fd: Int, length: Int) -> Int {
 
 // D2: fsync(fd)/fdatasync(fd). Flush the fd's filesystem to stable media. For a
 // /data (datafs) file this issues the data-disk cache flush; for tmpfs/base or
-// non-file fds there is nothing durable to flush, so it succeeds as a no-op.
+// non-file fds there is nothing durable to flush, so it succeeds as a no-op. A
+// failed flush is EIO. An earlier failed write is not repeated here: datafs writes
+// through, so that write already returned its own error.
 func vfsFsync(fd: Int) -> Int {
     let proc = currentVFSProcess()
     let daif = vfsLock()
@@ -3660,8 +3707,8 @@ func vfsFsync(fd: Int) -> Int {
     if node >= 0 && node < nodeCount && nodes[node].dataFs {
         let fr = datafsFlush(nodes[node].dfsVolume)
         if fr != 0 {
-            klog(.debug, "datafs", "fsync failed", UInt64(bitPattern: Int64(Errno.invalid.code)))
-            return Errno.invalid.code
+            klog(.debug, "datafs", "fsync failed", UInt64(bitPattern: Int64(Errno.io.code)))
+            return Errno.io.code
         }
         return 0
     }
@@ -3669,12 +3716,12 @@ func vfsFsync(fd: Int) -> Int {
 }
 
 // D2: sync(). Flush every writable filesystem to stable media. Only datafs
-// volumes are durable, so this flushes each mounted one (when present).
+// volumes are durable, so this flushes each mounted one (when present). EIO if
+// any of them failed to flush.
 func vfsSyncAll() -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
-    datafsSyncAll()
-    return 0
+    return datafsSyncAll() ? 0 : Errno.io.code
 }
 
 func vfsClose(fd: Int) -> Int {
@@ -4960,9 +5007,7 @@ func vfsUnlink(path pathVA: UInt) -> Int {
     if nodes[node].isDir { return Errno.isDir.code }
     let parent = nodes[node].parent
     if nodes[parent].readOnly { return Errno.readOnly.code }
-    if nodes[node].dataFs { _ = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode) }
-    _ = unlinkChild(parent, node)
-    return 0
+    return removeNode(parent, node)
 }
 
 func vfsMkdir(path pathVA: UInt) -> Int {
@@ -4979,10 +5024,11 @@ func vfsMkdir(path pathVA: UInt) -> Int {
     if !confinedAllows(parent) { return Errno.access.code }
     if nodes[parent].readOnly { return Errno.readOnly.code }
     if findChild(parent, path + ls, ll) != -1 { return Errno.exists.code }
-    let made = nodes[parent].dataFs
-        ? createDataFsNode(parent, path + ls, ll, isDir: true)
-        : createTmpNode(parent, path + ls, ll, isDir: true)
-    return made == -1 ? Errno.noSpace.code : 0
+    if nodes[parent].dataFs {
+        let made = createDataFsNode(parent, path + ls, ll, isDir: true)
+        return made < 0 ? made : 0
+    }
+    return createTmpNode(parent, path + ls, ll, isDir: true) == -1 ? Errno.noSpace.code : 0
 }
 
 func vfsRmdir(path pathVA: UInt) -> Int {
@@ -4997,9 +5043,7 @@ func vfsRmdir(path pathVA: UInt) -> Int {
     if nodes[node].firstChild != -1 { return Errno.notEmpty.code }
     let parent = nodes[node].parent
     if nodes[parent].readOnly { return Errno.readOnly.code }
-    if nodes[node].dataFs { _ = datafsRemove(nodes[node].dfsVolume, nodes[node].dfsInode) }
-    _ = unlinkChild(parent, node)
-    return 0
+    return removeNode(parent, node)
 }
 
 func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
@@ -5030,16 +5074,25 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     if existing != -1 {
         if nodes[existing].isDir != nodes[src].isDir { return Errno.invalid.code }
         if nodes[existing].isDir && nodes[existing].firstChild != -1 { return Errno.notEmpty.code }
-        if nodes[existing].dataFs { _ = datafsRemove(nodes[existing].dfsVolume, nodes[existing].dfsInode) }
-        _ = unlinkChild(dstParent, existing)
+    }
+    // Everything that can run out of memory comes before the first change.
+    let newName = copyName(newPath + nls, nll)
+    if newName == 0 { return Errno.noMem.code }
+    if existing != -1 {
+        let rc = removeNode(dstParent, existing)
+        if rc != 0 { return rc }
+    }
+    // Rename on disk first: if that fails, `src` keeps its old name in both places.
+    if nodes[src].dataFs {
+        let rc = datafsSetParentName(nodes[src].dfsVolume, nodes[src].dfsInode,
+                                     nodes[dstParent].dfsInode, newPath + nls, nll)
+        if rc != 0 { return rc }
     }
 
     _ = unlinkChild(srcParent, src)
-    if !setNameCopy(src, newPath + nls, nll) { return Errno.noMem.code }
+    nodes[src].namePtr = newName
+    nodes[src].nameLen = nll
     linkChild(dstParent, src)
-    if nodes[src].dataFs {
-        _ = datafsSetParentName(nodes[src].dfsVolume, nodes[src].dfsInode, nodes[dstParent].dfsInode, newPath + nls, nll)
-    }
     return 0
 }
 
