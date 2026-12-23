@@ -12,6 +12,10 @@
 // thread waits for them on the join futex. tests/console_ctrlc_test.sh stops it with
 // Ctrl-C while the workers run on other CPUs.
 //
+// `threadsdemo crash` has one worker write to an unmapped address while the other
+// computes and the main thread waits on the join futex. The whole process must die of
+// SIGSEGV.
+//
 // The lock is the classic 3-state futex mutex (Drepper, "Futexes Are Tricky"):
 //   0 = unlocked, 1 = locked (no known waiters), 2 = locked (possible waiters).
 // Atomic CAS/swap come from the C bridge (LL/SC the Swift layer can't express).
@@ -89,14 +93,25 @@ func spinner(_ arg: UInt) {
     }
 }
 
+@_cdecl("threadsdemo_crasher")
+func crasher(_ arg: UInt) {
+    if arg == 0 { spinner(arg) }
+    swiftos_nanosleep(0, 50_000_000) // the main thread is waiting by now
+    UnsafeMutablePointer<UInt32>(bitPattern: 0x10)!.pointee = 1
+    swiftos_puts("threadsdemo: CRASH breach: the write did not fault\n")
+    swiftos_thread_exit()
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
-    let spin = argc >= 2 && argv?[1]?[0] == 0x73 // "spin"
+    let mode = argc >= 2 ? argv?[1]?[0] ?? 0 : 0
+    let spin = mode == 0x73  // "spin"
+    let crash = mode == 0x63 // "crash"
 
-    let entry = UInt(bitPattern: unsafeBitCast((spin ? spinner : worker) as (@convention(c) (UInt) -> Void),
+    let entry = UInt(bitPattern: unsafeBitCast((spin ? spinner : crash ? crasher : worker) as (@convention(c) (UInt) -> Void),
                                                to: UnsafeRawPointer.self))
 
     let top0 = stack0.withUnsafeMutableBytes { UInt(bitPattern: $0.baseAddress) + UInt($0.count) }

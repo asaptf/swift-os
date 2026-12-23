@@ -2890,6 +2890,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(MAKE) c7-cell-realservice-test
 	$(RUNTEST) ./tests/busybox_test.sh
 	$(RUNTEST) ./tests/threads_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/threads_test.sh
 	$(RUNTEST) ./tests/mmap_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmap_test.sh
 	$(RUNTEST) ./tests/vi_test.sh

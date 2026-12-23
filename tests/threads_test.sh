@@ -6,6 +6,10 @@
 # two EL0 threads share the address space and each increment a shared counter
 # 2000 times under a futex mutex, joining via a futex. The final counter must be
 # 2*2000 = 4000, printed as `threadsdemo: counter=4000`.
+#
+# Then /bin/threadsdemo crash: a fault in one thread must end the whole process with
+# SIGSEGV, although a second thread computes and the main thread waits on a futex.
+# SMP_CPUS selects the CPU count (default 1).
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +20,12 @@ SEND_SEND_DELAY="${THREADS_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="$ROOT/build/kernel.elf"
-DTB="$ROOT/build/virt.dtb"
+SMP_CPU_COUNT="${SMP_CPUS:-1}"
+if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
+  DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
+else
+  DTB="${SMP_DTB:-$ROOT/build/virt.dtb}"
+fi
 QEMU="${QEMU:-qemu-system-aarch64}"
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 
@@ -77,7 +86,7 @@ drive_fail() {
 }
 
 
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+"$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPU_COUNT" -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" "${dtb_args[@]}" "${blk_args[@]}" -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!
 exec 3<>"$INFIFO"
@@ -94,6 +103,13 @@ await "M12c: shell ready" 120 || drive_fail "root shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line '/bin/threadsdemo'
 await "threadsdemo: counter=4000" 90 || drive_fail "threadsdemo did not complete"
+for round in 1 2 3; do
+  send_line "/bin/threadsdemo crash; echo CRASH-$round-RC=\$?"
+  await "CRASH-$round-RC=139" 30 || drive_fail "a fault in one thread did not end the process with SIGSEGV"
+done
+# Nothing of the crashed processes may be left behind.
+send_line 'ps; echo PS-DONE-""2'
+await "PS-DONE-2" 30 || drive_fail "ps did not finish"
 send_line 'exit'
 await "M12c: session ended" 60 || true
 
@@ -105,8 +121,11 @@ ok=1
 grep -qF "threadsdemo: counter=" "$LOG" || { echo "FAIL: no threadsdemo output" >&2; ok=0; }
 grep -qF "threadsdemo: counter=4000" "$LOG" || { echo "FAIL: counter != 4000 (race or join bug)" >&2; ok=0; }
 
+sed 's/\r//' "$LOG" | sed -n '/CRASH-3-RC=139/,/PS-DONE-2/p' | grep -v 'CRASH-\|echo ' | grep -q threadsdemo \
+  && { echo "FAIL: threads of a crashed process are still there" >&2; ok=0; }
+
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000 (rt-a acceptance)"
+  echo "PASS: threadsdemo two threads + futex mutex/join, counter=4000; a crashing thread ends the process (-smp $SMP_CPU_COUNT)"
   exit 0
 fi
 echo "--- serial (threadsdemo region) ---" >&2

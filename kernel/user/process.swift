@@ -73,6 +73,7 @@ private var processOffTtbr0 = 0
 private var processOffKstack = 0
 private var processOffExit = 0
 private var processOffKilled = 0
+private var processOffThreadFatalSignal = 0
 private var processOffWait = 0
 private var processOffBrk = 0
 private var processOffMmapTop = 0
@@ -216,6 +217,8 @@ private var pTtbr0 = ProcessSlotField<UInt>()
 private var pKstack = ProcessSlotField<UInt>() // kernel stack base (kernelStackPages frames), freed on reap
 private var pExit = ProcessSlotField<Int>()
 private var pKilled = ProcessSlotField<Bool>()
+// The signal a thread of this process died of, or 0. The leader takes it over.
+private var pThreadFatalSignal = ProcessSlotField<Int>()
 private var pWait = ProcessSlotField<Int>() // slot waited on / waitAny
 private var pBrk = ProcessSlotField<UInt>()
 // Track B — descending mmap cursor. Next anonymous mmap is placed just below
@@ -623,6 +626,7 @@ private func processEnsureSlotLayout() {
     processOffKstack = place(UInt.self, count: n)
     processOffExit = place(Int.self, count: n)
     processOffKilled = place(Bool.self, count: n)
+    processOffThreadFatalSignal = place(Int.self, count: n)
     processOffWait = place(Int.self, count: n)
     processOffBrk = place(UInt.self, count: n)
     processOffMmapTop = place(UInt.self, count: n)
@@ -665,6 +669,7 @@ private func processBindFieldFacades() {
     pKstack.fieldOffset = processOffKstack
     pExit.fieldOffset = processOffExit
     pKilled.fieldOffset = processOffKilled
+    pThreadFatalSignal.fieldOffset = processOffThreadFatalSignal
     pWait.fieldOffset = processOffWait
     pBrk.fieldOffset = processOffBrk
     pMmapTop.fieldOffset = processOffMmapTop
@@ -722,6 +727,7 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pKstack[slot] = 0
         pExit[slot] = 0
         pKilled[slot] = false
+        pThreadFatalSignal[slot] = 0
         pWait[slot] = waitNone
         pBrk[slot] = 0
         pMmapTop[slot] = 0
@@ -2936,6 +2942,7 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     pKstack[slot] = kstack
     pExit[slot] = 0
     pKilled[slot] = false
+    pThreadFatalSignal[slot] = 0
     pWait[slot] = waitNone
     pBrk[slot] = userHeapBase
     pThreadLeader[slot] = slot // a process owns its own address space / mmap arena
@@ -4066,6 +4073,7 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     pKstack[child] = kstack
     pExit[child] = 0
     pKilled[child] = false
+    pThreadFatalSignal[child] = 0
     pWait[child] = waitNone
     pBrk[child] = pBrk[parent]
     // The COW clone preserves every mapped user page (including mmap'd regions),
@@ -4150,6 +4158,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     pTtbr0[slot] = pTtbr0[creator] // SHARED — not a clone
     pExit[slot] = 0
     pKilled[slot] = false
+    pThreadFatalSignal[slot] = 0
     pWait[slot] = waitNone
     pBrk[slot] = pBrk[creator]
     // A thread SHARES the creator's address space, so it must share ONE mmap
@@ -4918,10 +4927,32 @@ func processCurrentIsThread() -> Bool {
     return me >= 0 && pIsThread[me]
 }
 
-/// Fatal-signal termination of the current process (status 128+signo).
+/// The signal the current process has to die of when SIGKILL is pending for it: the
+/// one that killed one of its threads, or SIGKILL itself.
+func processPendingFatalSignal() -> Int {
+    let sig = pThreadFatalSignal[currentProcessSlot()]
+    return sig != 0 ? sig : SIGKILL
+}
+
+/// Fatal-signal termination of the current process (status 128+signo). In a thread
+/// it ends the whole process: the others may be waiting for this thread or for a lock
+/// it holds. The leader does it, because the parent waits for the leader's slot.
 func processTerminateBySignal(_ sig: Int) {
     let me = currentProcessSlot()
-    if !pIsThread[me] { processStopSiblingThreads(me) }
+    if pIsThread[me] {
+        let leader = pThreadLeader[me]
+        let daif = processSlotStorageLock()
+        // A leader that has exited does not take its threads along. Its slot may belong
+        // to another process by now, which must not die for this thread.
+        if pState[leader] != pUnused && pState[leader] != pZombie && pTtbr0[leader] == pTtbr0[me] {
+            if pThreadFatalSignal[leader] == 0 { pThreadFatalSignal[leader] = sig }
+            // Wakes a blocked leader on the next tick, see processOnTick.
+            processSignalMarkPending(leader, SIGKILL)
+        }
+        processSlotStorageUnlock(daif)
+        processExit(0)
+    }
+    processStopSiblingThreads(me)
     vfsProcessCloseAll(slot: me)
     pExit[me] = 128 + sig
     pKilled[me] = true

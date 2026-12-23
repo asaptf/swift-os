@@ -469,6 +469,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:pSignalRestorers`
 - `kernel/user/process.swift:pStartTick`
 - `kernel/user/process.swift:pState`
+- `kernel/user/process.swift:pThreadFatalSignal`
 - `kernel/user/process.swift:pThreadLeader`
 - `kernel/user/process.swift:pTtbr0`
 - `kernel/user/process.swift:pWait`
@@ -509,6 +510,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffSignalFrameSP`
 - `kernel/user/process.swift:processOffStartTick`
 - `kernel/user/process.swift:processOffState`
+- `kernel/user/process.swift:processOffThreadFatalSignal`
 - `kernel/user/process.swift:processOffThreadLeader`
 - `kernel/user/process.swift:processOffTtbr0`
 - `kernel/user/process.swift:processOffWait`

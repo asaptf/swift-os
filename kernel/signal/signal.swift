@@ -71,10 +71,11 @@ func signalDeliverToCurrentFrame(_ frame: UnsafeMutablePointer<UInt>) {
     if !processSignalHasPending(me) { return }
 
     if processSignalIsPending(me, SIGKILL) {
-        // Raised only for the threads of a process that is being terminated.
+        // Raised only for the threads of a process that is being terminated, and for
+        // its leader when one of the threads died of a signal.
         processSignalClearPending(me, SIGKILL)
         if processCurrentIsThread() { processExit(0) }
-        processTerminateBySignal(SIGKILL) // never returns
+        processTerminateBySignal(processPendingFatalSignal()) // never returns
     }
 
     for sig in 1..<signalCount where processSignalIsPending(me, sig) {
