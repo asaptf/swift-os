@@ -4247,6 +4247,15 @@ ports-sqlite-repo-fixture: $(SWPORT) $(SWPKG) $(PKGREPO) $(SYSROOT)/lib/libc.a p
 # never be silently reused).
 .PORT_INPUTS_FORCE: ;
 
+# The stamp covers a port's own inputs, not the libraries it links: libc.a, and
+# another port's output (nginx links openssl, mc links ncurses and glib). A port
+# is rebuilt when one of those is newer, even if its stamp matches.
+port_newer_deps = $(strip $(filter-out .PORT_INPUTS_FORCE %.inputs-expected,$?))
+
+# Each port recipe below is one shell, because Make runs every recipe line in its
+# own: an `exit 0` on a separate line would skip nothing. The old stamp is removed
+# before building, so a failed build is never taken for a fresh one.
+
 $(BUILD)/sqlite.inputs-expected: .PORT_INPUTS_FORCE | $(BUILD)/.dir
 	@./scripts/artifact-inputs-hash.sh sqlite >$@.tmp
 	@if ! cmp -s $@.tmp $@ 2>/dev/null; then mv $@.tmp $@; else rm -f $@.tmp; fi
@@ -4263,34 +4272,44 @@ $(BUILD)/openssl.inputs-expected: .PORT_INPUTS_FORCE | $(BUILD)/.dir
 # Content stamp covers tree-owned runtime + recipe; tool prereqs are order-only
 # so a swport rebuild does not force a slow sqlite recompile when the stamp matches.
 $(SQLITE_BIN): $(BUILD)/sqlite.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
-	@if [ -f $@ ] && [ -f $(BUILD)/sqlite.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/sqlite.inputs-hash ] \
 	    && cmp -s $(BUILD)/sqlite.inputs-hash $(BUILD)/sqlite.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/sqlite.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/sqlite.inputs-hash ]; then \
 		echo "sqlite is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/sqlite.inputs-hash $(BUILD)/sqlite.inputs-expected; then \
 		echo "sqlite is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/sqlite.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/sqlite.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "sqlite is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/sqlite.inputs-hash; \
+	echo ./scripts/build-sqlite.sh; \
 	./scripts/build-sqlite.sh
 
 # W3: build the openssl static dev libs (and headers) for nginx TLS linking.
 # Tool prereqs are order-only so rebuilding swport/swpkg/pkgrepo does not force a
 # (slow) openssl recompile; content stamp covers runtime + recipe.
 $(OPENSSL_DEV): $(BUILD)/openssl.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
-	@if [ -f $@ ] && [ -f $(BUILD)/openssl.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/openssl.inputs-hash ] \
 	    && cmp -s $(BUILD)/openssl.inputs-hash $(BUILD)/openssl.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/openssl.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/openssl.inputs-hash ]; then \
 		echo "openssl is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/openssl.inputs-hash $(BUILD)/openssl.inputs-expected; then \
 		echo "openssl is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/openssl.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/openssl.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "openssl is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/openssl.inputs-hash; \
+	echo ./scripts/build-openssl.sh; \
 	./scripts/build-openssl.sh
 
 # W3: a build-time self-signed cert for the HTTPS demo (CN=swift-os, 10y).
@@ -4301,17 +4320,22 @@ $(NGINX_CERT): | $(BUILD)/.dir
 # W1: build the nginx server binary (+ staged config and index.html) for baking
 # into base.img. Content stamp covers runtime + overlay + recipe.
 $(NGINX_BIN): $(OPENSSL_DEV) $(BUILD)/nginx.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
-	@if [ -f $@ ] && [ -f $(BUILD)/nginx.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/nginx.inputs-hash ] \
 	    && cmp -s $(BUILD)/nginx.inputs-hash $(BUILD)/nginx.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/nginx.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/nginx.inputs-hash ]; then \
 		echo "nginx is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/nginx.inputs-hash $(BUILD)/nginx.inputs-expected; then \
 		echo "nginx is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/nginx.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/nginx.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "nginx is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/nginx.inputs-hash; \
+	echo ./scripts/build-nginx.sh; \
 	./scripts/build-nginx.sh
 
 # NPM26: assert the current Node.js cross-build frontier. Vanilla Node
@@ -4751,17 +4775,22 @@ ncurses:
 # ncdemo.elf is produced by `make ncurses` (slow; needs newlib + network + host
 # tic/infocmp). Content stamp covers tree-owned runtime + recipe + ncdemo.c.
 $(BUILD)/ncdemo.elf: $(BUILD)/ncurses.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a
-	@if [ -f $@ ] && [ -f $(BUILD)/ncurses.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/ncurses.inputs-hash ] \
 	    && cmp -s $(BUILD)/ncurses.inputs-hash $(BUILD)/ncurses.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/ncurses.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/ncurses.inputs-hash ]; then \
 		echo "ncurses is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/ncurses.inputs-hash $(BUILD)/ncurses.inputs-expected; then \
 		echo "ncurses is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/ncurses.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/ncurses.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "ncurses is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/ncurses.inputs-hash; \
+	echo ./scripts/build-ncurses.sh; \
 	./scripts/build-ncurses.sh
 
 # GL1 dep: static zlib staged under build/zlib-root (GLib core links -lz;
@@ -4782,17 +4811,22 @@ glib: $(BUILD)/zlib-root/usr/lib/libz.a
 # Content stamp covers tree-owned runtime + recipe + glibdemo.c.
 $(BUILD)/glibdemo.elf: $(BUILD)/glib.inputs-expected .PORT_INPUTS_FORCE \
 		$(SYSROOT)/lib/libc.a $(BUILD)/zlib-root/usr/lib/libz.a
-	@if [ -f $@ ] && [ -f $(BUILD)/glib.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/glib.inputs-hash ] \
 	    && cmp -s $(BUILD)/glib.inputs-hash $(BUILD)/glib.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/glib.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/glib.inputs-hash ]; then \
 		echo "glib is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/glib.inputs-hash $(BUILD)/glib.inputs-expected; then \
 		echo "glib is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/glib.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/glib.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "glib is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/glib.inputs-hash; \
+	echo ./scripts/build-glib.sh; \
 	./scripts/build-glib.sh
 
 # MC1: cross-build Midnight Commander.
@@ -4805,17 +4839,22 @@ mc: $(BUILD)/ncdemo.elf $(BUILD)/glibdemo.elf $(BUILD)/zlib-root/usr/lib/libz.a
 $(BUILD)/mc.elf: $(BUILD)/mc.inputs-expected .PORT_INPUTS_FORCE \
 		$(BUILD)/ncdemo.elf $(BUILD)/glibdemo.elf \
 		$(BUILD)/zlib-root/usr/lib/libz.a $(SYSROOT)/lib/libc.a
-	@if [ -f $@ ] && [ -f $(BUILD)/mc.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/mc.inputs-hash ] \
 	    && cmp -s $(BUILD)/mc.inputs-hash $(BUILD)/mc.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/mc.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/mc.inputs-hash ]; then \
 		echo "mc is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/mc.inputs-hash $(BUILD)/mc.inputs-expected; then \
 		echo "mc is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/mc.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/mc.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "mc is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/mc.inputs-hash; \
+	echo ./scripts/build-mc.sh; \
 	./scripts/build-mc.sh
 
 # SH1: cross-build GNU bash (needs `make ncurses` first for readline + curses).
@@ -4833,17 +4872,22 @@ bash-test: build $(QEMU_DTB)
 # Depends on content-fresh ncdemo.elf so libncurses.a exists when rebuilding.
 $(BUILD)/bash.elf: $(BUILD)/bash.inputs-expected .PORT_INPUTS_FORCE \
 		$(BUILD)/ncdemo.elf $(SYSROOT)/lib/libc.a
-	@if [ -f $@ ] && [ -f $(BUILD)/bash.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/bash.inputs-hash ] \
 	    && cmp -s $(BUILD)/bash.inputs-hash $(BUILD)/bash.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/bash.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/bash.inputs-hash ]; then \
 		echo "bash is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/bash.inputs-hash $(BUILD)/bash.inputs-expected; then \
 		echo "bash is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/bash.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/bash.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "bash is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/bash.inputs-hash; \
+	echo ./scripts/build-bash.sh; \
 	./scripts/build-bash.sh
 
 # SH2: cross-build zsh (needs `make ncurses` first for ZLE + terminal library).
@@ -4861,17 +4905,22 @@ zsh-test: build $(QEMU_DTB)
 # Depends on content-fresh ncdemo.elf so libncurses.a exists when rebuilding.
 $(BUILD)/zsh.elf: $(BUILD)/zsh.inputs-expected .PORT_INPUTS_FORCE \
 		$(BUILD)/ncdemo.elf $(SYSROOT)/lib/libc.a
-	@if [ -f $@ ] && [ -f $(BUILD)/zsh.inputs-hash ] \
+	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/zsh.inputs-hash ] \
 	    && cmp -s $(BUILD)/zsh.inputs-hash $(BUILD)/zsh.inputs-expected; then \
 		exit 0; \
-	fi
-	@if [ -f $@ ] && [ ! -f $(BUILD)/zsh.inputs-hash ]; then \
+	elif [ ! -f $@ ]; then \
+		:; \
+	elif [ ! -f $(BUILD)/zsh.inputs-hash ]; then \
 		echo "zsh is UNSTAMPED (no inputs-hash); rebuilding" >&2; \
-	elif [ -f $@ ]; then \
+	elif ! cmp -s $(BUILD)/zsh.inputs-hash $(BUILD)/zsh.inputs-expected; then \
 		echo "zsh is STALE (tree inputs changed since it was built); rebuilding" >&2; \
 		echo "  recorded: $$(tr -d '[:space:]' < $(BUILD)/zsh.inputs-hash 2>/dev/null)" >&2; \
 		echo "  expected: $$(cat $(BUILD)/zsh.inputs-expected)" >&2; \
-	fi
+	else \
+		echo "zsh is older than $(port_newer_deps); rebuilding" >&2; \
+	fi; \
+	rm -f $(BUILD)/zsh.inputs-hash; \
+	echo ./scripts/build-zsh.sh; \
 	./scripts/build-zsh.sh
 
 busybox-check:

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# busybox_inputs_guard_test.sh — static guard for every CI-cached artifact that
+# busybox_inputs_guard_test.sh — guard for every CI-cached artifact that
 # embeds the freestanding runtime (busybox, sqlite, nginx, openssl, and the
 # weekly heavy ports: ncurses, glib, mc, bash, zsh).
 #
 # For each covered build script, every tree-owned source that is compiled/linked
 # (or fed via -isystem / -T) must be covered by scripts/artifact-inputs-hash.sh,
 # and the Makefile / CI bootstrap / cache config must refuse or rebuild an
-# unstamped or content-stale artifact.
+# unstamped or content-stale artifact. The Makefile's port recipes also run against
+# stub build scripts, to prove that a matching stamp skips the build.
 #
 # This is intentionally non-tautological: adding e.g.
 #   $GCC -c "$ROOT/userland/lib/newfile.c" ...
@@ -411,5 +412,116 @@ for name in sqlite nginx openssl ncurses glib mc bash zsh; do
     exit 1
   fi
 done
+
+# --- a matching stamp must really skip the port build ------------------------
+# The checks above only read the Makefile. This one runs its port recipes in a
+# scratch tree where each build script is a stub that records that it ran.
+SANDBOX="$TMPDIR_GUARD/tree"
+BUILT="$SANDBOX/built.log"
+PORTS="sqlite openssl nginx ncurses glib mc bash zsh"
+
+artifact_of() {
+  case "$1" in
+    sqlite)  echo build/sqlite-root/usr/bin/sqlite3 ;;
+    openssl) echo build/openssl-root/usr/lib/libssl.a ;;
+    nginx)   echo build/nginx-root/usr/sbin/nginx ;;
+    ncurses) echo build/ncdemo.elf ;;
+    glib)    echo build/glibdemo.elf ;;
+    *)       echo "build/$1.elf" ;;
+  esac
+}
+
+mkdir -p "$SANDBOX"/{scripts,inputs,kernel,userland,base,ports/archivers/zlib} \
+  "$SANDBOX/build/zlib-root/usr/lib" "$SANDBOX/sysroot/aarch64-elf/lib"
+cp "$MAKEFILE" "$SANDBOX/Makefile"
+cp -R "$ROOT/ci" "$SANDBOX/ci"
+touch "$SANDBOX/sysroot/aarch64-elf/lib/libc.a" "$SANDBOX/build/zlib-root/usr/lib/libz.a" \
+  "$SANDBOX/ports/archivers/zlib/Port.json" "$SANDBOX/scripts/build-zlib.sh" \
+  "$SANDBOX"/build/{swport,swpkg,pkgrepo}
+printf '#!/bin/sh\ncat "inputs/$1"\n' >"$SANDBOX/scripts/artifact-inputs-hash.sh"
+targets=""
+for name in $PORTS; do
+  artifact="$(artifact_of "$name")"
+  targets="$targets $artifact"
+  echo "inputs of $name" >"$SANDBOX/inputs/$name"
+  cat >"$SANDBOX/scripts/build-$name.sh" <<EOF
+#!/bin/sh
+echo $name >>built.log
+[ ! -e fail-$name ] || exit 1
+mkdir -p "\$(dirname $artifact)"
+echo built >$artifact
+cat inputs/$name >build/$name.inputs-hash
+EOF
+done
+chmod +x "$SANDBOX"/scripts/*.sh
+
+# Runs make for every port. All files get one old mtime first, so whatever is
+# touched or built after that is newer, whatever the clock resolution.
+age_tree() { find "$SANDBOX" -type f -exec touch -t 202001010000 {} +; }
+run_make() {
+  : >"$BUILT"
+  # shellcheck disable=SC2086
+  (cd "$SANDBOX" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES \
+    make -o build/swport -o build/swpkg -o build/pkgrepo $targets) \
+    >"$TMPDIR_GUARD/make.log" 2>&1
+}
+expect_builds() {
+  local what="$1" want="$2" got
+  if ! run_make; then
+    echo "FAIL: $what: make failed" >&2
+    tail -20 "$TMPDIR_GUARD/make.log" >&2
+    exit 1
+  fi
+  got="$(LC_ALL=C sort "$BUILT" | tr '\n' ' ')"
+  want="$(printf '%s\n' $want | LC_ALL=C sort | tr '\n' ' ')"
+  [[ -n "${want// /}" ]] || want=""
+  if [[ "$got" != "$want" ]]; then
+    echo "FAIL: $what: expected port builds [ $want], got [ $got]" >&2
+    cat "$TMPDIR_GUARD/make.log" >&2
+    exit 1
+  fi
+}
+# A rebuilt port also rebuilds the ports that link its output.
+with_dependents() {
+  case "$1" in
+    openssl) echo "openssl nginx" ;;
+    ncurses) echo "ncurses mc bash zsh" ;;
+    glib)    echo "glib mc" ;;
+    *)       echo "$1" ;;
+  esac
+}
+
+expect_builds "nothing built yet" "$PORTS"
+age_tree
+expect_builds "matching stamps" ""
+for name in $PORTS; do
+  age_tree
+  echo changed >>"$SANDBOX/inputs/$name"
+  expect_builds "changed $name input" "$(with_dependents "$name")"
+  age_tree
+  rm "$SANDBOX/build/$name.inputs-hash"
+  expect_builds "missing $name stamp" "$(with_dependents "$name")"
+done
+age_tree
+touch "$SANDBOX/sysroot/aarch64-elf/lib/libc.a"
+expect_builds "newer libc.a" "$PORTS"
+# The input hash still matches here, so only the removed stamp can tell make
+# that the build it interrupted did not finish.
+age_tree
+touch "$SANDBOX/sysroot/aarch64-elf/lib/libc.a" "$SANDBOX/fail-sqlite"
+if run_make; then
+  echo "FAIL: make succeeded although build-sqlite.sh failed" >&2
+  exit 1
+fi
+rm "$SANDBOX/fail-sqlite"
+age_tree
+run_make || { echo "FAIL: make failed after a repaired sqlite build" >&2; exit 1; }
+if ! grep -Fxq sqlite "$BUILT"; then
+  echo "FAIL: a failed sqlite build was taken for a fresh one" >&2
+  exit 1
+fi
+age_tree
+expect_builds "matching stamps again" ""
+echo "  OK skip: a port is built only when its stamp or a linked library says so"
 
 echo "PASS: ported/runtime inputs are content-tracked for busybox sqlite nginx openssl ncurses glib mc bash zsh"
