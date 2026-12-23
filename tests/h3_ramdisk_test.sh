@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# h3_ramdisk_test.sh — H3 acceptance: boot to login from a RAM base image with
-# NO block driver bound.
+# h3_ramdisk_test.sh — H3 acceptance: boot to login from a RAM base image.
 #
 # Boots the GPT disk under UEFI on the Hetzner-faithful device model — GICv3,
-# the boot disk on virtio-scsi-pci (which the kernel does NOT drive) — so there
-# is no virtio-blk disk at all. The loader reads base.img from the ESP into RAM
-# and hands the kernel a ramdisk; the kernel mounts the read-only base FS from
-# RAM, runs the userland from it, and reaches the login prompt. This proves the
-# root FS works without writing a virtio-scsi driver (the H3 plan).
+# the boot disk on virtio-scsi-pci. The disk holds only an ESP: no raw base image
+# and no SwiftOS partitions, so the kernel has nothing on it to mount. The loader
+# reads base.img from the ESP into RAM and hands the kernel a ramdisk; the kernel
+# mounts the read-only base FS from RAM, runs the userland from it, and reaches
+# the login prompt.
 #
-# Asserts, in order: the loader staged base.img into RAM, no virtio-blk disk was
-# bound, the base mounted (signature-verified) from RAM, and the system reached
-# login — then logs in and runs a command served from the RAM base.
+# Asserts, in order: the loader staged base.img into RAM, the boot disk is the
+# only disk and carries no base image, the base mounted (signature-verified) from
+# RAM, and the system reached login — then logs in and runs a command served from
+# the RAM base.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -54,8 +54,8 @@ send_text() {
 }
 
 # Hetzner-faithful: GICv3, boot disk on virtio-scsi-pci (no virtio-blk), virtio
-# over PCIe. The firmware reads the ESP (kernel + base.img); the kernel binds no
-# block device and serves the base from the RAM image the loader staged.
+# over PCIe. The firmware reads the ESP (kernel + base.img); the kernel serves the
+# base from the RAM image the loader staged.
 "$QEMU" -M virt,gic-version=3 -cpu max -smp 2 -m 4G -nographic -no-reboot \
         -bios "$AAVMF_CODE" \
         -drive "file=$DISK_IMG,format=raw,if=none,id=hdd" \
@@ -86,14 +86,18 @@ ok=1
 check() { grep -qF "$1" "$LOG" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 check "base.img staged in RAM"                 # loader read base.img from the ESP
 check "H3 ramdisk: base"                       # kernel received the ramdisk handoff
-check "M11b: no virtio-blk disk attached"      # no block driver bound
+check "virtio-scsi: disk ready, target 0 LUN 0" # the kernel sees the boot disk ...
+if [[ "$(grep -c "virtio-scsi: disk ready" "$LOG")" != 1 ]] \
+        || grep -qE "SWOSBASE magic verified|SWOSBOOT manifest valid" "$LOG"; then
+    echo "FAIL: a block device offered a base image, so the RAM base is not proven" >&2; ok=0
+fi                                             # ... and it holds no base image
 check "base image signature verified"          # RAM base read + ed25519-verified
 check "M11c: read-only base mounted from disk" # base FS mounted (from RAM)
 check "swift-os login:"                        # booted to login
 check "H3-RAMDISK-OK"                           # a command ran, served from the RAM base
 
 if [[ "$ok" == 1 ]]; then
-    echo "PASS: booted to login from a RAM base image with no block driver bound"
+    echo "PASS: booted to login from a RAM base image; the only disk holds no base"
     exit 0
 fi
 echo "--- tail ---"; sed 's/\r//' "$LOG" | tail -30
