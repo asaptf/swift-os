@@ -134,6 +134,10 @@ func execResolve(_ pathVA: UInt) -> (addr: UInt, len: UInt, setuid: Bool, owner:
 /// Read a NULL-terminated argv array (of user VAs) from the caller's address
 /// space and pack the strings as NUL-separated bytes in a kernel buffer.
 /// Returns (buffer address, total length, argc).
+///
+/// Another thread may change the array and the strings between the two passes. The
+/// second one therefore stops at the size that the first one allocated, and reports
+/// what it really packed.
 func packUserArgv(_ argvVA: UInt) -> (UInt, UInt, Int) {
     guard argvVA != 0, let arr8 = userReadableBuffer(argvVA, 8) else {
         return (0, 0, 0)
@@ -159,12 +163,20 @@ func packUserArgv(_ argvVA: UInt) -> (UInt, UInt, Int) {
     guard let raw = swiftos_kernel_alloc(UInt(total), 16) else { return (0, 0, 0) }
     let buf = raw.bindMemory(to: UInt8.self, capacity: total)
     var off = 0
-    for i in 0..<argc {
-        guard let s = userCString(arr[i]) else { break }
+    var packed = 0
+    while packed < argc && off < total {
+        guard let s = userCString(arr[packed]) else { break }
         var j = 0
-        while s[j] != 0 { buf[off] = s[j]; off += 1; j += 1 }
+        while off < total - 1 {
+            let byte = s[j]
+            if byte == 0 { break }
+            buf[off] = byte
+            off += 1
+            j += 1
+        }
         buf[off] = 0
         off += 1
+        packed += 1
     }
-    return (UInt(bitPattern: raw), UInt(total), argc)
+    return (UInt(bitPattern: raw), UInt(off), packed)
 }
