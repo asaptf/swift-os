@@ -115,6 +115,20 @@ func spinLockIsLocked(_ lock: UnsafeMutablePointer<SpinLock>) -> Bool {
     withUnsafeMutablePointer(to: &lock.pointee.word) { smpAtomicLoad($0) } != 0
 }
 
+/// True as soon as `lock` is seen free, false if it stays held for two seconds.
+/// For self-tests that look for a stuck lock while other CPUs are live: those
+/// take their locks all the time, so finding one held at some instant is normal.
+func spinLockSeenFree(_ lock: UnsafeMutablePointer<SpinLock>) -> Bool {
+    let start = read_cntpct_el0()
+    var timeout = read_cntfrq_el0() * 2
+    if timeout == 0 { timeout = 100_000_000 }
+    while spinLockIsLocked(lock) {
+        if read_cntpct_el0() &- start >= timeout { return false }
+        smpLoadBarrier()
+    }
+    return true
+}
+
 @inline(__always)
 func spinLockAcquireCount(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
     withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { smpAtomicLoad($0) }

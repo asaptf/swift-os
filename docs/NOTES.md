@@ -10149,3 +10149,23 @@ ever entered at EL0, where a bad address is an ordinary fault of the process.
 Tests: `make signal-test` and `make user-access-test`. `SMP_CPUS=4 ./tests/signal_test.sh`
 runs the probe on four CPUs (needs `build/virt-smp4.dtb`); the ptysig, uvsignal and tty
 tests take the same variable.
+
+### A healthy multi-CPU boot could panic in the S5g check (2026-12-23)
+
+`S5g default placement fail 14`, seen once with four CPUs and not again in 720 boots.
+The check wanted every run-queue lock to be free at the moment it looked. From S5g on
+the secondary CPUs stay in their scheduler loop, and an idle one takes its own queue
+lock on every tick to see whether there is work. If the check looked right then, a
+healthy kernel panicked.
+
+The check now waits up to two seconds to see each lock free (`spinLockSeenFree`). A
+live CPU lets go long before that, and a stuck lock still fails with code 14.
+
+A throwaway kernel whose idle CPUs held the lock for 8 ms of every 10 ms tick panicked
+in 5 of 6 boots with the old check and in none of 40 with the new one. With CPU 1 made
+to keep its lock for good, the new check panicked in 3 of 3 boots.
+
+S5c to S5f keep the strict test. They stop each secondary and wait until it has left
+its scheduler loop before they check, so nobody else can hold a queue lock; the 40
+forced boots passed them too. S5b does not look at the locks. The S4a to S4e lock
+checks run after S5g, but an idle CPU takes none of those locks.

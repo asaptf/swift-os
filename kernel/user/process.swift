@@ -3858,7 +3858,9 @@ func processS5gDefaultPlacementSelfTest() -> Bool {
     while cpu < processRunQueueCpuCount {
         let idx = Int(cpu)
         let bit = processCpuBit(cpu)
-        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
+        // The secondaries are live here, unlike in the S5c-S5f checks, and an idle
+        // one takes its queue lock on every tick. Only a lock that stays held is wrong.
+        if !withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockSeenFree($0) }) {
             return processS5gDefaultPlacementFail(14)
         }
         if processRunQueueHead[idx] != noProcessSlot ||
