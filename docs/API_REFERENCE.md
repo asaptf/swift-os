@@ -1562,7 +1562,9 @@ path. `selector` names a volume by 32-hex UUID or label; `mountpoint` must be
 durability, returning 0 on success; `swiftos_sync` does the same for every
 mounted volume. datafs writes through to the disk, so a failed write is reported
 as `EIO` by the call that made it (`write`, `ftruncate`, `open` with `O_CREAT` or
-`O_TRUNC`, `mkdir`, `unlink`, `rename`, `chmod`), not by a later `fsync`. The mutation helpers (`swiftos_mkdir`
+`O_TRUNC`, `mkdir`, `unlink`, `rename`, `chmod`), not by a later `fsync`. A file
+deleted or replaced while open stays usable through its descriptors; the last
+`close` frees it, and returns `EIO` if that fails (the descriptor is closed anyway). The mutation helpers (`swiftos_mkdir`
 through `swiftos_chown`) apply to tmpfs and datafs; the base image is
 read-only. On datafs, `chmod` is written through to the inode, while `chown`
 changes only the in-memory node.

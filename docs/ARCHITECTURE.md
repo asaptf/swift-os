@@ -226,6 +226,8 @@ State that must survive reboot but is not system policy lives on the persistent
   journaling;
 - writes go straight to the disk, so the call whose write failed returns `EIO`;
   `fsync` and `sync` return `EIO` when the flush itself fails;
+- a file deleted while open is freed on its last close, or at the next mount if the
+  machine stopped before that;
 - mounted at `/data` only after the base image is verified, so the immutable base
   stays the trust root.
 

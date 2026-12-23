@@ -9889,3 +9889,40 @@ together. `httpd_test.sh` sends 10 such pairs and requires every request to succ
 `net_zero_copy_throughput_test.sh`, which had the same flaw, uses 8 ports.
 `httpd_load_test.sh` still shares one port: it overloads the server on purpose and
 does not expect every request to win.
+
+### datafs keeps a deleted file until its last close (2026-12-23)
+
+`unlink` freed the inode of a datafs file even when a program still had it open. The
+next file created got the same inode number, and the old descriptor then worked on
+that file: writes overwrote it and `ftruncate` emptied it. `rename` over an open file
+did the same. Programs do this routinely (temporary files, replacing a file that is
+being served).
+
+Now the name goes at once, and the inode and blocks are freed when the last
+descriptor closes. "Last" is decided by looking for open descriptions of the file,
+only when a file is deleted or a deleted one is closed. `dup`, `fork`, `spawn` and a
+descriptor inside an IPC message all hold a reference to the description, so they
+need no code of their own. File mappings are not a case: `mmap_file` accepts only
+files of the read-only base image, never datafs files.
+
+**Power loss before the close.** On disk the deleted file gets parent `0xffff`, a
+number no directory has, in the same single-sector write that removes the name. The
+next writable mount frees every such inode before it builds the tree (32 extra block
+reads on a full-size inode table). The other options were worse: keeping the name on
+disk until the close would bring deleted files back after a crash, and a list of
+deleted files kept only in memory would leak the inode for good. The disk format version stays the same. An older kernel (after an
+A/B rollback) finds no directory `0xffff`, so it does not show such a file and leaves
+it for a newer kernel to free.
+
+**Errors.** If the disk refuses the write that removes the name, `unlink` returns
+`EIO` and the file stays. If it refuses a write on the last close, `close` returns
+`EIO`; the descriptor is closed anyway. When the last close is an exit, `exec` or
+`dup2`, there is no call to report it, so the kernel logs a warning.
+
+**Removed directories** had the same flaw: a shell whose working directory was removed
+could create a file in it, which landed in whichever directory got that inode next.
+Creating or renaming anything there is now `ENOENT`, on tmpfs too. The directory's
+inode is still freed at once, because nothing uses it afterwards.
+
+`make datafs-unlink-open-test` runs these cases, with a killed QEMU as the power loss; `datafs-write-error-test` covers the two error cases. The previous kernel fails
+9 of the probe's steps.

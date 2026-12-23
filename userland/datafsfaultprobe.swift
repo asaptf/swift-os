@@ -94,6 +94,14 @@ private func nonZero(_ path: StaticString, _ offset: Int) -> Int {
     return n
 }
 
+// Unlink a file while it is open; returns the results of unlink() and close().
+private func unlinkOpen(_ path: StaticString) -> (unlink: Int, close: Int) {
+    let fd = swiftos_open(cstr(path), oWrOnly)
+    if fd < 0 { return (Int(fd), Int(fd)) }
+    let rc = Int(swiftos_unlink(cstr(path)))
+    return (rc, Int(swiftos_close(fd)))
+}
+
 private func fsync(_ path: StaticString) -> Int {
     let fd = swiftos_open(cstr(path), oWrOnly)
     if fd < 0 { return Int(fd) }
@@ -106,6 +114,7 @@ private func seed() {
     let create = oWrOnly | oCreat
     expect("seed bitmap/f1", writeAt("/mnt/bitmap/f1", create, 0, 5), 5)
     expect("seed bitmap/f2", writeAt("/mnt/bitmap/f2", create, 0, 3 * block), 3 * block)
+    expect("seed bitmap/f3", writeAt("/mnt/bitmap/f3", create, 0, 5), 5)
     // Six files take inodes 1-6: 1-3 share a healthy sector with the root, 4-6 are
     // in the sector that will fail, together with inode 7, the next free one.
     expect("seed inode/f1", writeAt("/mnt/inode/f1", create, 0, 5), 5)
@@ -129,6 +138,11 @@ private func check() {
     expect("bitmap: size after it", size("/mnt/bitmap/f2"), 0)
     expect("bitmap: unlink", Int(swiftos_unlink(cstr("/mnt/bitmap/f1"))), eIO)
     expect("bitmap: name after it", tryOpen("/mnt/bitmap/f1", 0), eNoEntry)
+    // An open file frees its blocks on the last close, so close() reports that.
+    let deleted = unlinkOpen("/mnt/bitmap/f3")
+    expect("bitmap: unlink an open file", deleted.unlink, 0)
+    expect("bitmap: its last close", deleted.close, eIO)
+    expect("bitmap: name after it", tryOpen("/mnt/bitmap/f3", 0), eNoEntry)
 
     // Zeroing one free data block fails, once.
     expect("zero: write needing that block", writeAt("/mnt/inode/f1", oWrOnly, block, 5), eIO)
@@ -147,6 +161,10 @@ private func check() {
     expect("inode: target after it", size("/mnt/inode/f6"), 5)
     expect("inode: unlink", Int(swiftos_unlink(cstr("/mnt/inode/f6"))), eIO)
     expect("inode: name after it", tryOpen("/mnt/inode/f6", 0), 0)
+    let kept = unlinkOpen("/mnt/inode/f6")
+    expect("inode: unlink an open file", kept.unlink, eIO)
+    expect("inode: its last close", kept.close, 0)
+    expect("inode: file after it", size("/mnt/inode/f6"), 5)
     expect("inode: create", tryOpen("/mnt/inode/new", oWrOnly | oCreat), eIO)
     expect("inode: mkdir", Int(swiftos_mkdir(cstr("/mnt/inode/dir"))), eIO)
     expect("inode: healthy file still writes", writeAt("/mnt/inode/f3", oWrOnly, 5, 5), 5)

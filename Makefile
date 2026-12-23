@@ -557,13 +557,14 @@ KINSTALL_TEST_DEPS :=
 KINSTALL_TEST_PACK_CMD := true
 endif
 
-# datafs write-error test: the guest-side probe is baked in only on request, so
-# production images do not carry it.
+# datafs write-error and unlink tests: the guest-side probes are baked in only on
+# request, so production images do not carry them.
 USER_DATAFSFAULTPROBE_ELF := $(BUILD)/datafsfaultprobe.elf
+USER_DATAFSUNLINKPROBE_ELF := $(BUILD)/datafsunlinkprobe.elf
 INCLUDE_DATAFS_FAULT_TEST ?= 0
 ifeq ($(INCLUDE_DATAFS_FAULT_TEST),1)
-DATAFS_FAULT_DEPS := $(USER_DATAFSFAULTPROBE_ELF)
-DATAFS_FAULT_PACK_CMD := cp $(USER_DATAFSFAULTPROBE_ELF) $(BASE_ROOT)/bin/datafsfaultprobe
+DATAFS_FAULT_DEPS := $(USER_DATAFSFAULTPROBE_ELF) $(USER_DATAFSUNLINKPROBE_ELF)
+DATAFS_FAULT_PACK_CMD := cp $(USER_DATAFSFAULTPROBE_ELF) $(BASE_ROOT)/bin/datafsfaultprobe && cp $(USER_DATAFSUNLINKPROBE_ELF) $(BASE_ROOT)/bin/datafsunlinkprobe
 else
 DATAFS_FAULT_DEPS :=
 DATAFS_FAULT_PACK_CMD := true
@@ -1072,6 +1073,10 @@ $(BUILD)/user_cellstatprobe.o: userland/cellstatprobe.swift userland/lib/swift_u
 $(BUILD)/user_datafsfaultprobe.o: userland/datafsfaultprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/datafsfaultprobe.swift -o $@
 
+# Uses datafs files after their names are gone (datafs-unlink-open-test).
+$(BUILD)/user_datafsunlinkprobe.o: userland/datafsunlinkprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/datafsunlinkprobe.swift -o $@
+
 # V3: runtime mount/unmount driver (invokes SYS_mount/SYS_unmount for v3-mount-test).
 $(BUILD)/user_mountprobe.o: userland/mountprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/mountprobe.swift -o $@
@@ -1518,6 +1523,9 @@ $(USER_CELLSTATPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUI
 
 $(USER_DATAFSFAULTPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_datafsfaultprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_datafsfaultprobe.o -o $@
+
+$(USER_DATAFSUNLINKPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_datafsunlinkprobe.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_datafsunlinkprobe.o -o $@
 
 $(USER_MOUNTPROBE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_mountprobe.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_swift_user.o $(BUILD)/user_mountprobe.o -o $@
@@ -2796,6 +2804,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/init_restart_rate_test.sh
 	$(RUNTEST) ./tests/datafs_fsync_test.sh
 	$(RUNTEST) ./tests/datafs_write_error_test.sh
+	$(RUNTEST) ./tests/datafs_unlink_open_test.sh
 # The prod base above is headless by design (swos-init supervises and never opens
 # a console session), but the tests below drive a serial login. Restore a default
 # base image while keeping $(DISK_IMG) — the /data disk the datafs/nginx tests need.
@@ -3153,6 +3162,13 @@ datafs-fsync-test: build $(QEMU_DTB)
 # syscall return EIO and never corrupts the volume. Builds its own base image.
 datafs-write-error-test: build $(QEMU_DTB)
 	$(RUNTEST) ./tests/datafs_write_error_test.sh
+
+# A file deleted or replaced while open stays usable through its descriptors and is
+# freed on the last close, or at the next mount after a power loss. Builds its own
+# base image.
+.PHONY: datafs-unlink-open-test
+datafs-unlink-open-test: build $(QEMU_DTB)
+	$(RUNTEST) ./tests/datafs_unlink_open_test.sh
 
 # D3: a SQLite database stored on /data survives reboot (headline acceptance).
 # Needs the base image (which bakes in /bin/sqlite3).

@@ -6,7 +6,9 @@
 // Every block an inode points at must be marked used in the bitmap and belong to
 // one file only; otherwise a later write would destroy that file's data. Blocks
 // marked used that nothing points at only waste space, so they are counted but are
-// not errors. Prints one line per image and exits 1 if any image has errors.
+// not errors. So are deleted files that were still open when the machine stopped
+// (parent 0xffff); the next mount frees them. Prints one line per image and exits 1
+// if any image has errors.
 import Foundation
 
 private func check(_ path: String) throws -> Bool {
@@ -23,7 +25,7 @@ private func check(_ path: String) throws -> Bool {
     func used(_ b: Int) -> Bool { disk[bitmap + b / 8] >> (b % 8) & 1 == 1 }
 
     var owner = [Int: Int]() // block -> inode
-    var errors = 0
+    var errors = 0, deleted = 0
     func claim(_ b: Int, _ ino: Int) {
         if b < dataStart || b >= total {
             print("\(path): inode \(ino) points at block \(b), outside the data area"); errors += 1
@@ -38,6 +40,7 @@ private func check(_ path: String) throws -> Bool {
     for ino in 0..<inodeCount {
         let at = blockSize + ino * 128
         let index = u32(at + 12)
+        if disk[at] != 0 && disk[at + 2] == 0xff && disk[at + 3] == 0xff { deleted += 1 }
         if disk[at] == 0 || index == 0 { continue } // free, or no data
         claim(index, ino)
         if index < dataStart || index >= total { continue }
@@ -47,7 +50,7 @@ private func check(_ path: String) throws -> Bool {
         }
     }
     let wasted = (dataStart..<total).filter { used($0) && owner[$0] == nil }.count
-    print("\(URL(fileURLWithPath: path).lastPathComponent): errors=\(errors) wasted=\(wasted)")
+    print("\(URL(fileURLWithPath: path).lastPathComponent): errors=\(errors) wasted=\(wasted) deleted=\(deleted)")
     return errors == 0
 }
 

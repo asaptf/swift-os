@@ -896,7 +896,8 @@ journal). Full design + decisions are in `docs/NOTES.md` (D-series).
   to disk. Gate: `make datafs-test`.
 - **D2** (`4a61aef`): `fsync`/`fdatasync`/`sync` syscalls flush the data disk to
   stable media. Gate: `make datafs-fsync-test`. Disk write and flush errors reach
-  the caller as `EIO`: `make datafs-write-error-test`.
+  the caller as `EIO`: `make datafs-write-error-test`. Files deleted while open:
+  `make datafs-unlink-open-test`.
 - **D3** (`4bcb6d4`): the packaged `sqlite3` shell baked into the base image;
   POSIX record locks accepted (no-op) in `vfsFcntl`. Acceptance:
   `make datafs-sqlite-test` — a database on `/data` survives reboot.
