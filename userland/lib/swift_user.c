@@ -602,6 +602,10 @@ int swiftos_waitpid(int pid, int *status) {
     return waitpid(pid, status, 0);
 }
 
+int swiftos_kill(int pid, int sig) {
+    return (int)__syscall3(SYS_KILL, pid, sig, 0);
+}
+
 void swiftos_set_echo(int on) {
     // termios is four 32-bit words; c_lflag is word 3 (offset 12). ECHO = 1<<1.
     unsigned int t[4] = { 0, 0, 0, 0 };

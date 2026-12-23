@@ -1676,6 +1676,7 @@ int swiftos_exec_shell(const char *path);
 int swiftos_execv(const char *path, char *const argv[]);
 int swiftos_pty_spawn_shell(const char *path, int slave_fd);
 int swiftos_waitpid(int pid, int *status);
+int swiftos_kill(int pid, int sig);
 long swiftos_getpid(void);
 int swiftos_recovery_mode(void);
 ```
@@ -1695,6 +1696,11 @@ child pid in the parent, or a negative value on fork error, and never returns in
 the child. `swiftos_waitpid` blocks until `pid` exits and writes the wait-encoded
 status to `*status` (the exit code is `(status >> 8) & 0xff`); it returns the
 pid, or a negative value on error.
+
+`swiftos_kill` sends `sig` to a process; with 0 it only checks that the process
+exists. The id of a thread stands for its process. If the target has several
+threads, the call returns before they have ended, so use `swiftos_waitpid` to wait.
+It returns 0 or a negative errno.
 
 ### System And Process Stats
 

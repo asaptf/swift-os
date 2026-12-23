@@ -7,7 +7,7 @@ Newest notes at the top of each section.
 
 The threads of a process may run on any CPU, but mmap, munmap, mprotect, `sbrk`,
 copy-on-write and `kill` still assumed that one CPU at a time works on an address
-space. `/bin/vmraceprobe` shows each gap below on the old kernel.
+space. `/bin/vmraceprobe` shows each of the five gaps below on the old kernel.
 
 - **Two TLB shootdowns at once.** The IPI protocol has one global request, so the
   second initiator overwrote the first, whose mmap then failed with a timeout. It is
@@ -28,13 +28,17 @@ space. `/bin/vmraceprobe` shows each gap below on the old kernel.
   the page already writable and counted as fatal. It is now retried. A copy is first
   mapped read-only on every CPU and then made writable, so no CPU reads the old frame
   while another writes to the new one. The old frame is released last.
+- **`kill` removed only the main thread.** The parent then freed the memory that the
+  other threads were running in. A process with threads now ends the way it does after
+  a fault: the leader stops the threads and then dies of the signal. `kill` returns
+  before that has happened. The id of a thread stands for its process.
 
 Lock order: `vfs`, `address-space`, then package store, `virtio-blk`, process slots,
 heap, PMM. The vfs lock is first because vfs code checks user buffers while it holds
 it. So the cell's page cap and the extent of a mapped file are looked up before the
 address-space lock is taken.
 
-**Gates.** `make vm-race-test` runs the probe on one CPU and on four.
+**Gates.** `make vm-race-test` runs all six modes of the probe on one CPU and on four.
 `/bin/mmapdemo` no longer sleeps before it unmaps pages that its threads just read.
 
 **Still open.**
@@ -48,6 +52,8 @@ address-space lock is taken.
   we know, Arm allows that when the old and the new mapping are both read-only and the
   two frames hold the same bytes, which is the case here. That still has to be checked
   against the Arm ARM. QEMU cannot show a violation.
+- `kill` of a process without threads still changes the slot from outside, and fails
+  with EBUSY when the process is running on another CPU.
 
 ## Futex wake-ups that went to another process (2026-12-23)
 
@@ -112,8 +118,6 @@ resident count and the free pages. `make llm-smp-test` is the full workload.
 
 **Still open.**
 
-- `kill` from another process removes only the main thread's slot. The other threads
-  keep running on an address space that its parent frees.
 - The update and ESP disk paths run on a live system too, but do not take the
   `virtio-blk` lock. An update that runs next to other disk reads can disturb them.
 - `/bin/llm` makes about 1 tok/s on four CPUs and about 250 on one. The likely

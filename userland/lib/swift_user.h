@@ -321,6 +321,9 @@ int  swiftos_pty_spawn_shell(const char *path, int slave_fd);
 // Wait for `pid` to exit; writes the wait-encoded status to *status (use
 // (status >> 8) & 0xff for the exit code). Returns the pid, or <0 on error.
 int  swiftos_waitpid(int pid, int *status);
+// Send `sig` to process `pid`; 0 only asks whether it exists. Returns 0 or a negative
+// errno.
+int  swiftos_kill(int pid, int sig);
 // Toggle terminal echo on fd 0 (off while reading a password). Non-zero = on.
 void swiftos_set_echo(int on);
 // Toggle raw mode on fd 0 (off = canonical). Raw clears ICANON+ECHO so a single

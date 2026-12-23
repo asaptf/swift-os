@@ -16,6 +16,8 @@
 //              must survive, and the child must not see any of them.
 //   fork       the main thread forks while the others write. The child must not see
 //              anything they write after that.
+//   kill       a process is killed while its threads compute. They must have ended
+//              when its parent gets to know of its death.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU the modes pass trivially; tests/vm_race_test.sh uses four.
@@ -26,6 +28,7 @@ private let pageBytes: UInt = 4096
 private let stackBytes: UInt = 64 * 1024
 private let workers = 4
 private let segv: Int32 = 11
+private let term: Int32 = 15
 
 private typealias Entry = @convention(c) (UInt) -> Void
 private typealias Word = UnsafeMutablePointer<UInt32>
@@ -50,11 +53,14 @@ private func printUInt(_ v: UInt) {
 
 private func word(_ va: UInt) -> UnsafeMutablePointer<UInt> { UnsafeMutablePointer(bitPattern: va)! }
 
-private func startThread(_ entry: Entry, _ arg: UInt) -> Bool {
+private func startThread(_ entry: Entry, _ arg: UInt) -> Bool { startThreadId(entry, arg) > 0 }
+
+/// The id of the new thread, or a value below 1.
+private func startThreadId(_ entry: Entry, _ arg: UInt) -> Int32 {
     let stack = swiftos_mmap(stackBytes, PROT_R | PROT_W)
-    if stack == 0 { return false }
+    if stack == 0 { return -1 }
     let pc = UInt(bitPattern: unsafeBitCast(entry, to: UnsafeRawPointer.self))
-    return swiftos_thread_create(pc, arg, stack + stackBytes) > 0
+    return swiftos_thread_create(pc, arg, stack + stackBytes)
 }
 
 private func finishThread() {
@@ -424,6 +430,51 @@ private func forkSnapshot() -> Bool {
     return ok
 }
 
+// ---- kill --------------------------------------------------------------------
+
+@_cdecl("vmraceprobe_kill_worker")
+func killWorker(_ arg: UInt) {
+    _ = swiftos_atomic_add(&arrived, 1)
+    while true { _ = swiftos_atomic_add(&round, 1) }
+}
+
+private func killThreads() -> Bool {
+    var ok = true
+    for _ in 0..<5 where ok {
+        var fds: (Int32, Int32) = (-1, -1)
+        if !openPipe(&fds) { return false }
+        let pid = swiftos_fork()
+        if pid < 0 { say("vmraceprobe: fork failed\n"); return false }
+        var ids: (Int32, Int32, Int32, Int32) = (0, 0, 0, 0)
+        ok = withUnsafeMutableBytes(of: &ids) { raw -> Bool in
+            let id = raw.baseAddress!.assumingMemoryBound(to: Int32.self)
+            if pid == 0 {
+                for t in 0..<workers { id[t] = startThreadId(killWorker, 0) }
+                while swiftos_atomic_load(&arrived) < UInt32(workers) { swiftos_nanosleep(0, 1_000_000) }
+                _ = swiftos_write(fds.1, id, UInt(raw.count))
+                waitDone(1) // for ever
+                return false
+            }
+            if swiftos_read(fds.0, id, UInt(raw.count)) != raw.count { return false }
+            swiftos_nanosleep(0, 30_000_000) // the child's main thread sleeps by now
+            var status: Int32 = 0
+            if swiftos_kill(pid, term) != 0 || swiftos_waitpid(pid, &status) != pid || status & 0x7f != term {
+                say("vmraceprobe: the process did not die of the signal\n")
+                return false
+            }
+            for t in 0..<workers where swiftos_kill(id[t], 0) == 0 {
+                say("vmraceprobe: a thread outlived its process\n")
+                return false
+            }
+            return true
+        }
+        if pid == 0 { return false }
+        _ = swiftos_close(fds.0)
+        _ = swiftos_close(fds.1)
+    }
+    return ok
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
@@ -436,11 +487,12 @@ func main(_ argc: Int32,
     case 0x61: name = "ARENA"; ok = arena()
     case 0x63: name = "COW"; ok = cow()
     case 0x66: name = "FORK"; ok = forkSnapshot()
+    case 0x6B: name = "KILL"; ok = killThreads()
     default:
         if argc == 2, let mode = argv?[1], mode[0] == 0x73 { // "shootdown" or "stale"
             if mode[1] == 0x68 { name = "SHOOTDOWN"; ok = shootdown() } else { name = "STALE"; ok = stale() }
         } else {
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill\n")
             return 2
         }
     }

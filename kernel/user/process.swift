@@ -4552,7 +4552,7 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
 func processKill(_ pid: Int, _ sig: Int) -> Int {
     if !signalIsValid(sig) && sig != 0 { return Errno.invalid.code } // EINVAL
     if pid <= 0 { return Errno.invalid.code } // process groups are not modeled yet
-    let slot = pid - 1
+    var slot = pid - 1
     if !processSlotValid(slot) || pState[slot] == pUnused { return Errno.srch.code } // ESRCH
     if sig == 0 { return 0 }
 
@@ -4570,8 +4570,22 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
         processSlotStorageUnlock(daif)
         return 0
     }
+    if pState[slot] == pZombie {
+        processSlotStorageUnlock(daif)
+        return 0
+    }
+    // Everything else ends the whole process, and the id of a thread stands for it.
+    //
+    // The parent frees the address space as soon as the leader is a zombie, but the
+    // other threads may be running in it. So the leader has to end the process itself:
+    // it stops them first.
+    slot = processMemLeader(slot)
+    let ownProcess = slot == processMemLeader(currentProcessSlot())
+    let hasThreads = !ownProcess && processHasLiveThreadsLocked(slot)
+    if hasThreads { processKillByLeaderLocked(slot, sig) }
     processSlotStorageUnlock(daif)
-    if slot == currentProcessSlot() { processTerminateBySignal(sig) }
+    if ownProcess { processTerminateBySignal(sig) }
+    if hasThreads { return 0 }
 
     if pState[slot] == pZombie { return 0 }
     if pState[slot] == pRunning { return Errno.busy.code } // avoid remote-CPU teardown
@@ -5080,6 +5094,26 @@ func processExit(_ code: Int) -> Never {
     while true { wfi() }
 }
 
+/// True while the process led by `leader` has a thread besides the leader that may
+/// still run.
+private func processHasLiveThreadsLocked(_ leader: Int) -> Bool {
+    processSlotStorageAssertLocked()
+    for i in processSlotRange()
+    where i != leader && pIsThread[i] && pThreadLeader[i] == leader {
+        if pSchedulerQuiesced[i] && (pState[i] == pUnused || pState[i] == pZombie) { continue }
+        return true
+    }
+    return false
+}
+
+/// Have `leader` end its process with the fatal signal `sig` as soon as it returns to
+/// user mode. If it is blocked, the next tick wakes it, see processOnTick.
+private func processKillByLeaderLocked(_ leader: Int, _ sig: Int) {
+    processSlotStorageAssertLocked()
+    if pThreadFatalSignal[leader] == 0 { pThreadFatalSignal[leader] = sig }
+    processSignalMarkPending(leader, SIGKILL)
+}
+
 /// Stop every other thread of the process led by `leader` and wait until none of
 /// them runs any more. Reaping the leader frees the address space they share, and a
 /// worker may be computing in it on another CPU right now.
@@ -5128,9 +5162,7 @@ func processTerminateBySignal(_ sig: Int) -> Never {
         // then belong to another process, which must not die for this thread.
         if processSlotValid(leader) && pState[leader] != pUnused && pState[leader] != pZombie
             && pTtbr0[leader] == pTtbr0[me] {
-            if pThreadFatalSignal[leader] == 0 { pThreadFatalSignal[leader] = sig }
-            // Wakes a blocked leader on the next tick, see processOnTick.
-            processSignalMarkPending(leader, SIGKILL)
+            processKillByLeaderLocked(leader, sig)
         }
         processSlotStorageUnlock(daif)
         processExit(0)
