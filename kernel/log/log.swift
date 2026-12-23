@@ -232,7 +232,8 @@ func logDumpRecent(_ maxCount: Int = 32) {
     uartPutUInt(UInt64(n))
     uartPuts(" entries (oldest first):\n")
 
-    let start = ringFull ? ringNext : 0
+    let oldest = ringFull ? ringNext : 0
+    let start = (oldest + available - n) % ringCapacity
     for i in 0..<n {
         let idx = (start + i) % ringCapacity
         let e = ring[idx]
