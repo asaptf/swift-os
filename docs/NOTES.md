@@ -10344,3 +10344,29 @@ the part that looks for a lost or early `SIGCHLD` also forks from threads, which
 other CPUs. With natural timing the early signal is too rare to catch. A kernel that sends it
 in `exit` and stalls for a moment before the child can be collected fails the test at
 `-smp 4`; the same stall with the final order passes.
+
+### One panic path, and a style check (2026-12-23)
+
+About 110 fatal checks printed `panic: ...` and then spun in `while true {}`, 45 of them
+self-tests in `kernelMain`. A remote machine that failed one stayed dead until someone reset
+it. They all call `kpanic` now, and `kpanic` ends in `panicReboot`, as an EL1 fault does: the
+reason, the latest log entries, 90 seconds to read them, reset, and a halt after three
+reboots in a row without a healthy boot. A smashed stack canary, which used to spin without a
+word, goes the same way.
+
+**`logDumpRecent` printed the oldest entries**, not the newest, as soon as the ring held more
+than were asked for. Nobody noticed, because only the `selftest=1` boot called it.
+`panic-loop-test` checks the window now.
+
+**The boot counts as healthy once init exists**, not just before the kernel creates it. A
+failure to create it used to halt. Now it reboots, and with the counter already cleared the
+machine would have rebooted forever.
+
+**One countdown.** The first CPU to panic owns it, with interrupts masked. A second countdown
+would have counted as another reboot and reached the limit early.
+
+**This can turn a degraded machine into a rebooting one.** A corrupt run queue used to stop one
+CPU while the others went on with the same corrupt state. Now the machine restarts.
+
+`kernel-style-test` holds the rules of [KERNEL_STYLE.md](KERNEL_STYLE.md) that a program can
+check. Where the kernel does not follow a rule yet, the test has a budget that may only go down.

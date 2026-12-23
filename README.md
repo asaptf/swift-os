@@ -272,6 +272,8 @@ networking, AI hosting, and on-disk formats</summary>
 - [Observability Guide](docs/OBSERVABILITY_GUIDE.md): read boot health,
   structured log markers, process snapshots, service metrics, and panic
   evidence.
+- [Kernel Style](docs/KERNEL_STYLE.md): how kernel source should read, and
+  what `make kernel-style-test` checks.
 - [Logging Reference](docs/LOGGING.md): understand kernel log lines, ring
   buffers, export samples, filtering, and log authority.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): build, boot, login, filesystem,

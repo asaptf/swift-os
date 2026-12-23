@@ -46,7 +46,8 @@ violates one will be asked to change direction, however good the code is.
 2. **Freestanding kernel style.** No Foundation, no full standard library. Value
    types and `Unsafe*` pointers at the low level; `~Copyable` structs with
    `deinit` for resource ownership; classes only above the heap, and sparingly
-   (ARC has a cost).
+   (ARC has a cost). How the code should read is in
+   [docs/KERNEL_STYLE.md](docs/KERNEL_STYLE.md).
 3. **No new legacy surface.** No Linux ABI, no dynamic linking, no
    amd64/x86-64 — see the Non-Goals section of the [README](README.md#non-goals-minimalism-by-removing-legacy).
    Minimalism here comes from *removing* legacy, not emulating it.

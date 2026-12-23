@@ -2170,6 +2170,12 @@ docs-test: | $(BUILD)/.dir
 	$(MAKE) examples-verification-test
 	$(MAKE) stability-coverage-test
 
+# The rules in docs/KERNEL_STYLE.md that a program can check.
+.PHONY: kernel-style-test
+kernel-style-test: | $(BUILD)/.dir
+	$(HOST_SWIFTC) tests/kernel_style_test.swift -o $(BUILD)/kernel_style_test
+	$(BUILD)/kernel_style_test
+
 # QW6: pin the shared Errno table's exact raw values (they are syscall ABI).
 errno-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/errno_test.swift kernel/errno.swift -o $(BUILD)/errno_test
@@ -2624,7 +2630,7 @@ RUNTEST := ./tests/lib/run_qemu_harness.sh
 export QEMU_HARNESS_RETRY_LOG := $(CURDIR)/$(BUILD)/qemu-harness-retries.log
 
 # P0: fast host-only gate (no QEMU).
-host-test: docs-test errno-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test virtio-transport-test swiftcube-test
+host-test: docs-test kernel-style-test errno-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test virtio-transport-test swiftcube-test
 
 # P0: CI smoke — build + minimal boot/log acceptance.
 ci-fast: docs-test build $(QEMU_DTB) base-image
