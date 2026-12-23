@@ -87,6 +87,9 @@ private var processOffIsThread = 0
 private var processOffSignalFrameActive = 0
 private var processOffSignalFrameSP = 0
 private var processOffPendingSignals = 0
+private var processOffSignalBlocked = 0
+private var processOffSignalFrameMask = 0
+private var processOffSignalSuspendMask = 0
 private var processOffSignalHandlers = 0
 private var processOffSignalRestorers = 0
 private var processOffCpuTicks = 0
@@ -419,6 +422,14 @@ private var pSignalFrameSP = ProcessSlotField<UInt>()
 // EL0. Any CPU may set a bit while the owner clears another, so every update is
 // atomic (hence the 64-bit word the atomics work on).
 private var pPendingSignals = ProcessSlotField<UInt64>()
+// Which signals are blocked (same bits). Each thread has its own mask, and only the
+// thread itself changes it; other CPUs read it when they raise a signal.
+private var pSignalBlocked = ProcessSlotField<UInt64>()
+// The mask to go back to when the running handler returns.
+private var pSignalFrameMask = ProcessSlotField<UInt64>()
+// The mask to go back to when sigsuspend ends, or noSignalMask outside sigsuspend.
+private var pSignalSuspendMask = ProcessSlotField<UInt64>()
+private let noSignalMask = ~UInt64(0) // no real mask: SIGKILL cannot be blocked
 // What each process does with each signal: SIG_DFL, SIG_IGN or a handler address,
 // and the userspace trampoline a handler returns through. Threads use the entries
 // of their group leader.
@@ -640,6 +651,9 @@ private func processEnsureSlotLayout() {
     processOffSignalFrameActive = place(Bool.self, count: n)
     processOffSignalFrameSP = place(UInt.self, count: n)
     processOffPendingSignals = place(UInt64.self, count: n)
+    processOffSignalBlocked = place(UInt64.self, count: n)
+    processOffSignalFrameMask = place(UInt64.self, count: n)
+    processOffSignalSuspendMask = place(UInt64.self, count: n)
     processOffSignalHandlers = place(UInt.self, count: n * signalCount)
     processOffSignalRestorers = place(UInt.self, count: n * signalCount)
     processOffCpuTicks = place(UInt64.self, count: n)
@@ -685,6 +699,9 @@ private func processBindFieldFacades() {
     pSignalFrameActive.fieldOffset = processOffSignalFrameActive
     pSignalFrameSP.fieldOffset = processOffSignalFrameSP
     pPendingSignals.fieldOffset = processOffPendingSignals
+    pSignalBlocked.fieldOffset = processOffSignalBlocked
+    pSignalFrameMask.fieldOffset = processOffSignalFrameMask
+    pSignalSuspendMask.fieldOffset = processOffSignalSuspendMask
     pSignalHandlers.fieldOffset = processOffSignalHandlers
     pSignalHandlers.perSlot = signalCount
     pSignalRestorers.fieldOffset = processOffSignalRestorers
@@ -739,6 +756,9 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pSignalFrameActive[slot] = false
         pSignalFrameSP[slot] = 0
         pPendingSignals[slot] = 0
+        pSignalBlocked[slot] = 0
+        pSignalFrameMask[slot] = 0
+        pSignalSuspendMask[slot] = noSignalMask
         processSignalResetDispositions(slot)
         pCpuTicks[slot] = 0
         pStartTick[slot] = 0
@@ -964,6 +984,9 @@ func processInit() {
         pSignalFrameActive[i] = false
         pSignalFrameSP[i] = 0
         pPendingSignals[i] = 0
+        pSignalBlocked[i] = 0
+        pSignalFrameMask[i] = 0
+        pSignalSuspendMask[i] = noSignalMask
     }
     processSlotStorageUnlock(initDaif)
     for cpuSlot in 0..<processSchedulerCpuSlots {
@@ -1121,13 +1144,23 @@ func processSignalIsPending(_ slot: Int, _ sig: Int) -> Bool {
     return (processSignalPendingBits(slot) & (UInt64(1) << UInt64(sig))) != 0
 }
 
-/// True if any signal is pending for process `slot`.
+/// True if any signal is pending for process `slot`, blocked or not.
 func processSignalHasPending(_ slot: Int) -> Bool {
     guard processSlotValid(slot) else { return false }
     return processSignalPendingBits(slot) != 0
 }
 
 /// Drop all pending signals for `slot` (fork child / fresh or reaped slot).
+/// The same for every thread that shares its handlers with `slot`.
+func processSignalClearPendingInGroup(of slot: Int, _ sig: Int) {
+    let leader = processMemLeader(slot)
+    let daif = processSlotStorageLock()
+    for i in processSlotRange() where pState[i] != pUnused && processMemLeader(i) == leader {
+        processSignalClearPending(i, sig)
+    }
+    processSlotStorageUnlock(daif)
+}
+
 func processSignalClearAllPending(_ slot: Int) {
     guard processSlotValid(slot) else { return }
     processSignalUpdatePending(slot) { _ in 0 }
@@ -1142,6 +1175,75 @@ private func processSignalUpdatePending(_ slot: Int, _ change: (UInt64) -> UInt6
     let word: UnsafeMutablePointer<UInt64> = processSlotElemPtr(processOffPendingSignals, slot)
     var old = smpAtomicLoad(word)
     while !smpAtomicCompareExchange(word, expected: &old, desired: change(old)) {}
+}
+
+// --- signal masks --------------------------------------------------------------
+
+func processSignalIsBlocked(_ slot: Int, _ sig: Int) -> Bool {
+    guard processSlotValid(slot), signalIsValid(sig) else { return false }
+    return processSignalBlockedBits(slot) & (UInt64(1) << UInt64(sig)) != 0
+}
+
+/// The pending signals of `slot` that its mask lets through.
+func processSignalUnblockedBits(_ slot: Int) -> UInt64 {
+    guard processSlotValid(slot) else { return 0 }
+    return processSignalPendingBits(slot) & ~processSignalBlockedBits(slot)
+}
+
+private func processSignalBlockedBits(_ slot: Int) -> UInt64 {
+    smpAtomicLoad(processSlotElemPtr(processOffSignalBlocked, slot))
+}
+
+private func processSignalSetBlockedBits(_ slot: Int, _ mask: UInt64) {
+    smpAtomicStore(processSlotElemPtr(processOffSignalBlocked, slot), mask & signalBlockableMask)
+}
+
+/// A new process or thread starts with the mask of the one that made it. `creator`
+/// is -1 for a process started by the kernel.
+private func processSignalInheritMask(from creator: Int, to slot: Int) {
+    processSignalSetBlockedBits(slot, creator >= 0 ? processSignalBlockedBits(creator) : 0)
+    pSignalSuspendMask[slot] = noSignalMask
+}
+
+/// sigprocmask: change the mask of the running thread and return the old one. A
+/// signal this unblocks is delivered on the way out of the syscall.
+func processSignalChangeMask(how: Int, set: UInt64) -> Int {
+    let me = currentProcessSlot()
+    guard me >= 0 else { return Errno.invalid.code }
+    let old = processSignalBlockedBits(me)
+    switch how {
+    case 0: processSignalSetBlockedBits(me, set)        // SIG_SETMASK
+    case 1: processSignalSetBlockedBits(me, old | set)  // SIG_BLOCK
+    case 2: processSignalSetBlockedBits(me, old & ~set) // SIG_UNBLOCK
+    default: return Errno.invalid.code
+    }
+    return Int(old)
+}
+
+/// sigsuspend: put `mask` in place and sleep until a signal it lets through has
+/// something to do. The mask is changed before the first check, so a signal that
+/// was already waiting ends the sleep at once. One that arrives between the check
+/// and the switch is not lost either: the tick wakes a blocked process for as long
+/// as such a signal is pending. The old mask comes back after the signal has been
+/// delivered (processSignalEndSuspend), or it would block that very signal again.
+func processSignalSuspend(_ mask: UInt64) -> Int {
+    let me = currentProcessSlot()
+    guard me >= 0 else { return Errno.invalid.code }
+    pSignalSuspendMask[me] = processSignalBlockedBits(me)
+    processSignalSetBlockedBits(me, mask)
+    while !signalPendingForCurrent() {
+        pState[me] = pBlocked
+        yieldToScheduler()
+    }
+    return Errno.intr.code
+}
+
+/// The way out of sigsuspend when no handler was entered. With a handler, the old
+/// mask is in pSignalFrameMask by now and comes back in sigreturn.
+func processSignalEndSuspend(_ slot: Int) {
+    if pSignalSuspendMask[slot] == noSignalMask { return }
+    processSignalSetBlockedBits(slot, pSignalSuspendMask[slot])
+    pSignalSuspendMask[slot] = noSignalMask
 }
 
 // --- per-process signal dispositions ------------------------------------------
@@ -2952,6 +3054,7 @@ private func createProcess(_ image: UInt, _ size: UInt, packed: UInt, packedLen:
     pIsThread[slot] = false
     clearSignalFrameState(slot)
     processSignalClearAllPending(slot)
+    processSignalInheritMask(from: parent, to: slot)
     if parent >= 0 {
         processSignalInheritIgnored(from: parent, to: slot)
     } else {
@@ -3045,6 +3148,49 @@ private func yieldToScheduler() {
     cpu_switch_context(UnsafeMutableRawPointer(processContextPointer(current)),
                        schedulerContext)
     irq_restore(daif)
+}
+
+/// `slot` has ended and nothing runs on its kernel stack any more, so waitpid can
+/// collect it from now on. Only now does the parent hear about it: told any earlier,
+/// it could look for the child on another CPU, not find it, and sleep for good. The
+/// lock closes the same gap on the parent's side (see processWaitpid) and keeps the
+/// parent's slot from being reused meanwhile.
+private func processLeftCpuForGood(_ slot: Int) {
+    let daif = processSlotStorageLock()
+    pSchedulerQuiesced[slot] = true
+    if pState[slot] == pZombie && pParent[slot] >= 0 {
+        if !pIsThread[slot] { signalRaiseSlot(pParent[slot], SIGCHLD) }
+        wakeParent(of: slot)
+    }
+    processSlotStorageUnlock(daif)
+}
+
+/// `thread` is about to free its slot. Children it forked belong to its process, so
+/// the group leader becomes their parent; otherwise their SIGCHLD would go to
+/// whoever gets the slot next. The leader has not heard of one that has already ended.
+/// If processKill removed the leader, its slot may belong to another process, and the
+/// children go to the kernel.
+private func processGiveChildrenToLeader(_ thread: Int) {
+    let leader = processMemLeader(thread)
+    while true {
+        var orphan = -1
+        let daif = processSlotStorageLock()
+        let sameProcess = pState[leader] != pUnused && pTtbr0[leader] == pTtbr0[thread]
+        for i in processSlotRange() where pState[i] != pUnused && pParent[i] == thread {
+            if !sameProcess {
+                orphan = i
+                break
+            }
+            pParent[i] = leader
+            if pState[i] == pZombie && pSchedulerQuiesced[i] {
+                signalRaiseSlot(leader, SIGCHLD)
+                wakeParent(of: i)
+            }
+        }
+        processSlotStorageUnlock(daif)
+        if orphan < 0 { return }
+        processOrphanChild(orphan) // takes the lock itself
+    }
 }
 
 private func wakeParent(of slot: Int) {
@@ -3160,10 +3306,7 @@ private func schedule(until done: () -> Bool) {
         cpu_switch_context(schedulerContext,
                            UnsafeMutableRawPointer(processContextPointer(s)))
         address_space_switch(mmu_kernel_ttbr0())
-        if pState[s] == pZombie || pState[s] == pUnused {
-            pSchedulerQuiesced[s] = true
-            smpStoreBarrier()
-        }
+        if pState[s] == pZombie || pState[s] == pUnused { processLeftCpuForGood(s) }
         setCurrentProcessSlot(-1)
         // QW3: collect a runtime-orphaned zombie (reparented to the kernel when
         // its real parent was reaped) that no one will ever waitpid(). This is
@@ -3931,18 +4074,22 @@ private func processSpawnChildWithInheritance(_ image: UInt, _ size: UInt, packe
     // parent can reap this child, and the signal is delivered on the way out. The
     // exception is a thread whose process is being terminated: that waits for the
     // thread, so the child is left to the kernel instead.
-    while !(pState[child] == pZombie && pSchedulerQuiesced[child]) {
-        if processSignalIsPending(parent, SIGKILL) {
-            pWait[parent] = waitNone
+    while true {
+        // Checking and going to sleep are one step under the lock, as in waitpid.
+        let daif = processSlotStorageLock()
+        let ended = pState[child] == pZombie && pSchedulerQuiesced[child]
+        let sleep = !ended && !processSignalIsPending(parent, SIGKILL)
+        pWait[parent] = sleep ? child : waitNone
+        if sleep { pState[parent] = pBlocked }
+        processSlotStorageUnlock(daif)
+        if ended { break }
+        if !sleep {
             processOrphanChild(child)
             return Errno.intr.code
         }
-        pState[parent] = pBlocked
-        pWait[parent] = child
         yieldToScheduler() // scheduler runs the child; we resume once it exits
     }
     let code = pExit[child]
-    pWait[parent] = waitNone
     reapProcess(child)
     return code
 }
@@ -4084,6 +4231,7 @@ func processFork(_ frame: UnsafeMutablePointer<UInt>) -> Int {
     pIsThread[child] = false
     clearSignalFrameState(child)
     processSignalClearAllPending(child) // POSIX: pending signals are not inherited
+    processSignalInheritMask(from: parent, to: child)
     processSignalCopyDispositions(from: parent, to: child)
     // The COW address-space clone preserves the child's logical mapped
     // footprint; physical frames are copied lazily on write. CPU/time start
@@ -4174,6 +4322,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     pIsThread[slot] = true
     clearSignalFrameState(slot)
     processSignalClearAllPending(slot)
+    processSignalInheritMask(from: creator, to: slot)
     pWakeTick[slot] = 0
     pSchedulerQuiesced[slot] = false
     pReparentedOrphan[slot] = false
@@ -4280,12 +4429,16 @@ func processWaitpid(_ pid: Int, _ statusVA: UInt, _ options: UInt32) -> Int {
             live += 1
             if pState[i] == pZombie && pSchedulerQuiesced[i] { found = i; break }
         }
+        // Go to sleep under the same lock, or a child that ends right after the
+        // scan would find nobody to wake.
+        let sleep = found < 0 && live > 0 && options & waitNoHang == 0 && !signalPendingForCurrent()
+        pWait[parent] = sleep ? wantSlot : waitNone
+        if sleep { pState[parent] = pBlocked }
         processSlotStorageUnlock(scanDaif)
         if found >= 0 {
             let code = pExit[found]
             let killed = pKilled[found]
             reapProcess(found)
-            pWait[parent] = waitNone
             if statusVA != 0, let sp = userWritableBuffer(statusVA, 4) {
                 // WEXITSTATUS = (s >> 8) & 0xff; signal in low 7 bits.
                 let s: Int32 = killed ? Int32(code - 128) : Int32((code & 0xff) << 8)
@@ -4295,12 +4448,7 @@ func processWaitpid(_ pid: Int, _ statusVA: UInt, _ options: UInt32) -> Int {
         }
         if live == 0 { return Errno.child.code } // ECHILD
         if options & waitNoHang != 0 { return 0 }
-        if signalPendingForCurrent() {
-            pWait[parent] = waitNone
-            return Errno.intr.code
-        }
-        pState[parent] = pBlocked
-        pWait[parent] = wantSlot
+        if !sleep { return Errno.intr.code }
         yieldToScheduler()
     }
 }
@@ -4310,7 +4458,8 @@ func processWaitpid(_ pid: Int, _ statusVA: UInt, _ options: UInt32) -> Int {
 /// Supported now: positive PIDs, signal 0 existence probes, and default/ignored
 /// termination signals. Current-process custom handlers are delivered on syscall
 /// return through a kernel-built user signal frame and a userspace sigreturn
-/// trampoline. Process groups and remote async handler delivery are future work.
+/// trampoline. A signal another process catches or blocks is only marked pending
+/// there. Process groups are future work.
 func processInstallSignalFrame(sig: Int, handler: UInt, restorer: UInt,
                                frame: UnsafeMutablePointer<UInt>) -> Bool {
     let me = currentProcessSlot()
@@ -4335,6 +4484,9 @@ func processInstallSignalFrame(sig: Int, handler: UInt, restorer: UInt,
 
     pSignalFrameActive[me] = true
     pSignalFrameSP[me] = newSP
+    let suspended = pSignalSuspendMask[me]
+    pSignalFrameMask[me] = suspended == noSignalMask ? processSignalBlockedBits(me) : suspended
+    pSignalSuspendMask[me] = noSignalMask
 
     frame[0] = UInt(sig)               // handler(int signo)
     frame[30] = restorer               // LR: userspace sigreturn trampoline
@@ -4378,6 +4530,7 @@ func processSignalReturn(_ frame: UnsafeMutablePointer<UInt>) {
         processTerminateBySignal(SIGSEGV)
         return
     }
+    processSignalSetBlockedBits(me, pSignalFrameMask[me])
     clearSignalFrameState(me)
 }
 
@@ -4387,16 +4540,23 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
     let slot = pid - 1
     if !processSlotValid(slot) || pState[slot] == pUnused { return Errno.srch.code } // ESRCH
     if sig == 0 { return 0 }
-    if processSignalHandler(slot, sig) == SIG_IGN { return 0 }
 
-    let me = currentProcessSlot()
-    if slot == me {
-        if processSignalHandler(me, sig) != SIG_DFL && processSignalRestorer(me, sig) != 0 {
-            signalRaise(sig)
-            return 0
-        }
-        processTerminateBySignal(sig) // never returns
+    // Blocked, ignored or caught: the target handles it in its own context. A slot is
+    // only given away under the lock, so the signal cannot reach a later owner of it.
+    let daif = processSlotStorageLock()
+    if pState[slot] == pUnused {
+        processSlotStorageUnlock(daif)
+        return Errno.srch.code
     }
+    let handler = processSignalHandler(slot, sig)
+    let caught = handler != SIG_DFL && processSignalRestorer(slot, sig) != 0
+    if caught || signalIsIgnored(sig, by: handler) || processSignalIsBlocked(slot, sig) {
+        signalRaiseSlot(slot, sig)
+        processSlotStorageUnlock(daif)
+        return 0
+    }
+    processSlotStorageUnlock(daif)
+    if slot == currentProcessSlot() { processTerminateBySignal(sig) } // never returns
 
     if pState[slot] == pZombie { return 0 }
     if pState[slot] == pRunning { return Errno.busy.code } // avoid remote-CPU teardown
@@ -4413,8 +4573,7 @@ func processKill(_ pid: Int, _ sig: Int) -> Int {
     pExit[slot] = 128 + sig
     pKilled[slot] = true
     pState[slot] = pZombie
-    pSchedulerQuiesced[slot] = true
-    wakeParent(of: slot)
+    processLeftCpuForGood(slot)
     return 0
 }
 
@@ -4446,8 +4605,8 @@ func processExec(image: UInt, size: UInt, packed: UInt, packedLen: UInt,
     pMmapTop[me] = userMmapTop // fresh image: empty mmap arena
     fileVmasClear(me)
     anonVmasClear(me)
-    // Pending signals stay pending (POSIX): a Ctrl-C pressed while the command is
-    // still being loaded must stop it.
+    // Pending signals stay pending and blocked ones stay blocked (POSIX): a Ctrl-C
+    // pressed while the command is still being loaded must stop it.
     clearSignalFrameState(me)
     // New image replaces the resident set (old pages are dropped with the old
     // address space); accumulated CPU time and the start tick survive the exec.
@@ -4843,7 +5002,7 @@ func processOnTick(fromEL0: Bool) {
             if pWakeTick[i] != 0 && systemTicks >= pWakeTick[i] {
                 markProcessReadyOnHomeCpu(i)
                 pWakeTick[i] = 0
-            } else if processSignalHasPending(i) {
+            } else if signalHasDeliverable(i) {
                 markProcessReadyOnHomeCpu(i)
             }
         }
@@ -4888,6 +5047,7 @@ func processExit(_ code: Int) {
         futexForgetSlot(me)
         ipcForgetSlot(me)  // QW2: drop any endpoint waiter record for this slot
         replyPortForgetSlot(me)  // QW1: reclaim any reply port this thread parked on
+        processGiveChildrenToLeader(me)
         pState[me] = pUnused
         clearProcessSchedulerSlot(me)
         yieldToScheduler()
@@ -4896,8 +5056,7 @@ func processExit(_ code: Int) {
     pExit[me] = code
     pKilled[me] = false
     pState[me] = pZombie
-    wakeParent(of: me)
-    yieldToScheduler()
+    yieldToScheduler() // the scheduler tells the parent
     while true { wfi() }
 }
 
@@ -4961,8 +5120,7 @@ func processTerminateBySignal(_ sig: Int) {
     pExit[me] = 128 + sig
     pKilled[me] = true
     pState[me] = pZombie
-    wakeParent(of: me)
-    yieldToScheduler()
+    yieldToScheduler() // the scheduler tells the parent
     while true { wfi() }
 }
 

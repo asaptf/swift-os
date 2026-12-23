@@ -126,6 +126,8 @@
 #define SYS_GET_WINSIZE           117
 #define SYS_MOUNT                 118
 #define SYS_UNMOUNT               119
+#define SYS_SIGPROCMASK           120
+#define SYS_SIGSUSPEND            121
 
 // mount(selector, mountpoint, flags) flag bits (must match the kernel
 // mountFlag* in kernel/vfs/vfs.swift).

@@ -103,7 +103,7 @@ Three pieces, sketched as a proposal — not a build plan.
 
 **No syscall is added by this note.** For a future implementer's reference only:
 the syscall table is in [`userland/lib/syscall.h`](../userland/lib/syscall.h);
-the highest number currently in use is `SYS_UNMOUNT = 119`, so a future
+the highest number currently in use is `SYS_SIGSUSPEND = 121`, so a future
 namespace syscall would take the next free number there and be mirrored in the
 kernel dispatch. Nothing is allocated or
 wired now.

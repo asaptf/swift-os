@@ -463,10 +463,13 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:pRunQueued`
 - `kernel/user/process.swift:pSchedulerQuiesced`
 - `kernel/user/process.swift:pSecurity`
+- `kernel/user/process.swift:pSignalBlocked`
 - `kernel/user/process.swift:pSignalFrameActive`
+- `kernel/user/process.swift:pSignalFrameMask`
 - `kernel/user/process.swift:pSignalFrameSP`
 - `kernel/user/process.swift:pSignalHandlers`
 - `kernel/user/process.swift:pSignalRestorers`
+- `kernel/user/process.swift:pSignalSuspendMask`
 - `kernel/user/process.swift:pStartTick`
 - `kernel/user/process.swift:pState`
 - `kernel/user/process.swift:pThreadFatalSignal`
@@ -506,8 +509,11 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffS5gDefaultPlacementSlots`
 - `kernel/user/process.swift:processOffSchedulerQuiesced`
 - `kernel/user/process.swift:processOffSecurity`
+- `kernel/user/process.swift:processOffSignalBlocked`
 - `kernel/user/process.swift:processOffSignalFrameActive`
+- `kernel/user/process.swift:processOffSignalFrameMask`
 - `kernel/user/process.swift:processOffSignalFrameSP`
+- `kernel/user/process.swift:processOffSignalSuspendMask`
 - `kernel/user/process.swift:processOffStartTick`
 - `kernel/user/process.swift:processOffState`
 - `kernel/user/process.swift:processOffThreadFatalSignal`

@@ -87,7 +87,7 @@ source, then follow its Makefile rule and acceptance test.
 | C libuv signal watcher compatibility | `userland/uvsignalprobe.c` | `pthread_sigmask` facade plus handler-to-pipe wake path | `./tests/uvsignal_test.sh` |
 | C libuv atfork compatibility | `userland/uvatforkprobe.c` | `pthread_atfork` prepare/parent/child handler ordering around `fork` | `./tests/uvatfork_test.sh` |
 | C libuv process spawn compatibility | `userland/uvspawnprobe.c` | `fork`/`execvp` close-on-exec error-pipe handshake, `dup2` stdio mapping, and `waitpid` status used by libuv's Unix `uv_spawn` path | `./tests/uvspawn_test.sh` |
-| C signal lifecycle compatibility | `userland/signalprobe.c` | `sigaction`, `signal`, `raise`, current-process handler frames via `sigreturn`, `kill(pid, 0)`, `kill(pid, SIGTERM)`, `waitpid` signaled status and `WNOHANG` | `./tests/signal_test.sh` |
+| C signal lifecycle compatibility | `userland/signalprobe.c` | `sigaction`, `signal`, `raise`, current-process handler frames via `sigreturn`, `kill(pid, 0)`, `kill(pid, SIGTERM)`, `waitpid` signaled status and `WNOHANG`, `SIGCHLD`, `sigprocmask`, `sigsuspend` | `./tests/signal_test.sh` |
 | System and process statistics | `userland/top.swift`, `userland/ps.swift` | `sysinfo`, `procstat`, `swiftos_sys_*`, `swiftos_top_*` | `./tests/top_test.sh`, `./tests/boot_test.sh` |
 | C realtime and monotonic clocks | `userland/clockprobe.c` | `clock_gettime`, `clock_getres`, `nanosleep`, `SYS_TIME`, `SYS_SYSINFO` | `./tests/clock_test.sh` |
 | Package install and package store | `userland/pkg.swift`, `userland/pkghello.swift` | `pkg_install`, `pkg_info`, `pkg_remove`, `/bin/pkg` repository workflow | `make package-local-install-test`, `make package-remove-test`, `make package-repo-install-test`, `make package-ports-seed-repo-install-test`, `make package-static-host-repo-install-test`, `make package-static-host-dns-repo-install-test` |
@@ -204,8 +204,8 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 6 | `lseek` | `fd`, `offset`, `whence` | new offset or negative error |
 | 7 | `tcgetattr` | `fd`, `termios*` | 0 or negative error |
 | 8 | `tcsetattr` | `fd`, `actions`, `termios*` | 0 or negative error |
-| 9 | `sigaction` | `sig`, `handler`, `restorer` | 0, or `-EINVAL` for an invalid signal number |
-| 10 | `kill` | `pid`, `sig` | 0, negative error, or termination through signal delivery |
+| 9 | `sigaction` | `sig`, `handler`, `restorer` | 0, or `-EINVAL` for an invalid signal number, `SIGKILL` and `SIGSTOP` |
+| 10 | `kill` | `pid`, `sig` | 0, negative error, or termination through signal delivery. A signal the target catches or blocks is left pending there |
 | 11 | `getpid` | none | process id |
 | 12 | `spawn` | `path`, `argv` | child exit status or negative error |
 | 13 | `waitpid` | `pid`, `status*`, `options` | pid, 0 with `WNOHANG` when no matching child has exited, or negative error |
@@ -271,7 +271,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 73 | `pkg_stream_write` | `buf`, `count` | 0 or negative error |
 | 74 | `pkg_stream_commit` | none | 0 or negative error |
 | 75 | `pkg_stream_abort` | none | 0 or negative error |
-| 76 | `sigreturn` | none | restores a kernel-built signal frame; only the condition flags of the saved PSTATE are used, and a PC or SP outside user space ends the process with `SIGSEGV` |
+| 76 | `sigreturn` | none | restores a kernel-built signal frame and the signal mask from before the handler; only the condition flags of the saved PSTATE are used, and a PC or SP outside user space ends the process with `SIGSEGV` |
 | 77 | `log_read` | `buf`, `cap`, `max_count` | bytes written or negative error |
 | 78 | `socketpair` | `fds*`, `flags` | 0 or negative error |
 | 79 | `pkg_files` | `name`, `buf`, `cap` | bytes needed or negative error |
@@ -315,6 +315,8 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 117 | `get_winsize` | none | `(rows<<16)|cols` of the framebuffer text console (0 if serial-only); backs `ioctl(TIOCGWINSZ)` |
 | 118 | `mount` | `selector`, `mountpoint`, `flags` | 0 or negative error (runtime capability-gated datafs mount; needs `capConsole`) |
 | 119 | `unmount` | `mountpoint` | 0 or negative error (tear down a runtime graft and release the datafs slot; needs `capConsole`) |
+| 120 | `sigprocmask` | `how`, `set` | the previous mask of the calling thread, or `-EINVAL`; `how` is 0 to set, 1 to block, 2 to unblock (newlib's values), bit N stands for signal N, `SIGKILL` and `SIGSTOP` stay unblocked |
+| 121 | `sigsuspend` | `mask` | `-EINTR` once a signal that `mask` lets through has been delivered; the previous mask is back by then |
 
 Notes:
 
@@ -1371,33 +1373,47 @@ SwiftOS signal support is deliberately narrow while the runtime port matures:
 - `sigaction` records `SIG_DFL`, `SIG_IGN`, and handler pointers for the calling
   process. `fork` copies them. `execve` and `spawn` reset handlers to the default
   and keep ignored signals ignored. Threads share the settings of their process.
+  Ignoring a signal also drops it where it is already pending. `SIGKILL` and
+  `SIGSTOP` can be neither caught nor ignored.
 - `signal` and `raise` are provided by the newlib compatibility layer.
-- `sigprocmask`/`pthread_sigmask` expose a no-op mask facade with conventional
-  `oldset` reporting and argument validation for ported runtimes that bracket
-  handler installation.
+- `sigprocmask`/`pthread_sigmask` set the mask of the calling thread. A blocked signal
+  stays pending, whoever sends it, and does not end a blocking call. Unblocking
+  delivers it before the call returns. `fork`, `spawn`, `execve` and new threads keep
+  the mask. A signal sent to a process goes to its main thread, whatever other threads
+  have unblocked.
+- `sigsuspend` changes the mask and sleeps as one step, so a signal that was blocked
+  until then cannot be missed. An ignored signal does not end it. `ppoll` and
+  `pselect` also apply their mask, but not atomically: a signal that arrives just
+  before the wait does not end it.
+- The parent gets `SIGCHLD` (20, as in newlib) when a child process ends, and `waitpid`
+  with `WNOHANG` finds the child from then on. The signal goes to the thread that
+  forked, because only that thread can wait for the child. When that thread has ended,
+  its children belong to the main thread. By default the signal is ignored,
+  and then it does not end blocking calls either. Ignoring it does not reap children:
+  they still need a `waitpid`.
 - Custom handlers are entered when the process returns to user mode, from a syscall
   or from an interrupt, through a kernel-built user signal frame and the compat
   `sigreturn` trampoline. Leaving a handler with `longjmp` is allowed. Another
-  signal waits until the running handler is done.
+  signal waits until the running handler is done, so `sa_mask` is recorded but has no
+  effect of its own, and `sigsuspend` must not be called from a handler. `SA_RESTART` is not supported: a caught signal ends the blocking
+  call with `EINTR`, `SIGCHLD` included.
 - Ctrl-C on the console raises `SIGINT` in the login session: the first process that
   read from the console and everything below it in the process tree. Boot services
   are outside it, and the shell starts `&` jobs with `SIGINT` ignored.
-- A pending signal ends a blocking call with `-EINTR`: console, pipe, PTY, event and
+- A pending signal that is neither blocked nor ignored ends a blocking call with `-EINTR`: console, pipe, PTY, event and
   socket I/O, `poll`, `accept`, `connect`, `waitpid`, `nanosleep`, `futex` and IPC.
 - `/bin/uvsignalprobe` covers the libuv-shaped watcher path where a handler
   writes a compact message into a nonblocking pipe that the event loop polls.
 - `kill(pid, 0)` probes positive PIDs.
-- `kill(pid, SIGTERM)` terminates a child under the default disposition.
+- `kill(pid, SIGTERM)` terminates a child under the default disposition. If the target
+  has a handler, the handler runs there; if it blocks the signal, the signal waits.
 - `waitpid` reports signaled children with the signal number in the low bits.
 - `waitpid` with `WNOHANG` (1) never blocks: it returns 0 when matching children
   exist but none has exited, and `-ECHILD` when there is no such child. Other option
   bits are ignored; `WUNTRACED` has nothing to report because processes do not stop.
-- The kernel does not send `SIGCHLD`, and `sigsuspend` in the compat layer returns at
-  once. A port that sleeps until `SIGCHLD` has to block in `waitpid` instead.
 
-Process groups, enforced signal masks, running another process's custom handler
-through `kill`, and complete libuv-style signal watcher semantics are not
-implemented yet. The blocking form of `spawn` waits for its child even when a
+Process groups, nested handlers, and complete libuv-style signal watcher semantics are
+not implemented yet. The blocking form of `spawn` waits for its child even when a
 signal is pending.
 
 ### POSIX-Shaped Event Counters

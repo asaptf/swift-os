@@ -120,6 +120,8 @@ private let sysRecoveryMode: UInt = 116        // recovery_mode() -> 1 if the ke
 private let sysGetWinsize: UInt = 117          // get_winsize() -> (rows<<16)|cols of the framebuffer text console (0 if serial-only); backs ioctl(TIOCGWINSZ)
 private let sysMount: UInt = 118               // mount(selector, mountpoint, flags) — runtime capability-gated datafs mount (V3); needs capConsole
 private let sysUnmount: UInt = 119             // unmount(mountpoint) — tear down a runtime graft, release the datafs slot (V3); needs capConsole
+private let sysSigprocmask: UInt = 120         // sigprocmask(how, set) -> old mask; how: 0 = set, 1 = block, 2 = unblock
+private let sysSigsuspend: UInt = 121          // sigsuspend(mask) -> -EINTR; sleep under `mask` until a signal is delivered
 
 // Our termios layout (must match userland/lib/termios.h): four 32-bit flag
 // words; only c_lflag (offset 12) is interpreted today.
@@ -155,8 +157,12 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         result = syscallTcSetAttr(fd: Int(bitPattern: frame[0]), termios: frame[2])
     } else if number == sysSigaction {
         let sig = Int(bitPattern: frame[0])
-        if signalIsValid(sig) {
-            processSignalSetHandler(processCurrentSlot(), sig, frame[1], frame[2])
+        // POSIX: SIGKILL and SIGSTOP can be neither caught nor ignored.
+        if signalIsValid(sig) && sig != SIGKILL && sig != SIGSTOP {
+            let me = processCurrentSlot()
+            processSignalSetHandler(me, sig, frame[1], frame[2])
+            // POSIX: ignoring a signal also drops one that is already waiting.
+            if signalIsIgnored(sig, by: frame[1]) { processSignalClearPendingInGroup(of: me, sig) }
             result = 0
         } else {
             result = Errno.invalid.code
@@ -164,6 +170,10 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysSigreturn {
         processSignalReturn(frame)
         return
+    } else if number == sysSigprocmask {
+        result = processSignalChangeMask(how: Int(bitPattern: frame[0]), set: UInt64(frame[1]))
+    } else if number == sysSigsuspend {
+        result = processSignalSuspend(UInt64(frame[0]))
     } else if number == sysKill {
         result = processKill(Int(bitPattern: frame[0]), Int(bitPattern: frame[1]))
     } else if number == sysGetpid {
