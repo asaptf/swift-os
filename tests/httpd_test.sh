@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # httpd_test.sh — net-e/net-g/net-h2 acceptance: a concurrent static-file HTTP server.
 #
-# Boots with a slirp NIC that hostfwds host TCP to guest port 8080. /bin/httpd is
+# Boots with a slirp NIC that forwards two host TCP ports, HTTPD_HOST_PORT and the
+# next one, to guest port 8080. Each of the two simultaneous clients gets its own
+# port; tests/lib/hostfwd_lanes.sh explains why they cannot share one. /bin/httpd is
 # a poll() loop multiplexing the listener + all live connections, serving files
 # from the /www docroot on the VFS. On QEMU builds that accept
 # `hostfwd=tcp:[::1]...`, set HTTPD_IPV6_HOSTFWD=1 to launch `/bin/httpd 6` and
@@ -17,12 +19,15 @@ KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
-HOST_PORT="${HTTPD_HOST_PORT:-$((23000 + ($$ % 20000)))}"
+HOST_PORT="${HTTPD_HOST_PORT:-$((23000 + 2 * ($$ % 10000)))}"
+CONC_ROUNDS=10   # pairs of simultaneous requests; every one of them must succeed
 INDEX_MARK="swift-os httpd"
 HELLO_MARK="hello from the swift-os static file server"
 
 # shellcheck source=tests/lib/ipv6_hostfwd.sh
 source "$ROOT/tests/lib/ipv6_hostfwd.sh"
+# shellcheck source=tests/lib/hostfwd_lanes.sh
+source "$ROOT/tests/lib/hostfwd_lanes.sh"
 SEND_CHAR_DELAY="${HTTPD_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${HTTPD_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
@@ -90,17 +95,19 @@ drive_fail() {
 
 
 # Boot QEMU driven via FIFO (fd 3) for reactive input.
-netdev_arg="user,id=n0,hostfwd=tcp:127.0.0.1:${HOST_PORT}-:8080"
+netdev_arg="user,id=n0$(hostfwd_lanes 127.0.0.1 "$HOST_PORT" 2 8080)"
 httpd_cmd="/bin/httpd"
 listen_marker="httpd: listening on 8080"
 base_url="http://127.0.0.1:${HOST_PORT}"
+base_url2="http://127.0.0.1:$((HOST_PORT + 1))"
 curl_args=(-s -m 5)
 pass_label="IPv4"
 if [[ "$HTTPD_IPV6_HOSTFWD" == "1" ]]; then
-  netdev_arg="user,id=n0,ipv6=on,hostfwd=tcp:127.0.0.1:${HOST_PORT}-:8080,hostfwd=tcp:[::1]:${HOST_PORT}-:8080"
+  netdev_arg="user,id=n0,ipv6=on$(hostfwd_lanes 127.0.0.1 "$HOST_PORT" 2 8080)$(hostfwd_lanes '[::1]' "$HOST_PORT" 2 8080)"
   httpd_cmd="/bin/httpd 6"
   listen_marker="httpd: listening on 8080 (IPv6)"
   base_url="http://[::1]:${HOST_PORT}"
+  base_url2="http://[::1]:$((HOST_PORT + 1))"
   curl_args=(-g -6 -s -m 5)
   pass_label="IPv6"
 fi
@@ -130,11 +137,20 @@ send_line "$httpd_cmd"
 listening=0
 await "$listen_marker" 120 && listening=1
 code404=""
+conc_fail=""
 if [[ "$listening" -eq 1 ]]; then
-  # Two concurrent requests for the index page.
-  curl "${curl_args[@]}" "${base_url}/" > "$O1" 2>/dev/null & p1=$!
-  curl "${curl_args[@]}" "${base_url}/index.html" > "$O2" 2>/dev/null & p2=$!
-  wait "$p1" "$p2" 2>/dev/null || true
+  # Two concurrent requests for the index page, several times over. No retries:
+  # the guest must serve both connections of every pair.
+  for (( round = 1; round <= CONC_ROUNDS; round++ )); do
+    curl "${curl_args[@]}" "${base_url}/" > "$O1" 2>/dev/null & p1=$!
+    curl "${curl_args[@]}" "${base_url2}/index.html" > "$O2" 2>/dev/null & p2=$!
+    rc1=0; wait "$p1" || rc1=$?
+    rc2=0; wait "$p2" || rc2=$?
+    if (( rc1 != 0 || rc2 != 0 )) || ! grep -qF "$INDEX_MARK" "$O1" || ! grep -qF "$INDEX_MARK" "$O2"; then
+      conc_fail="round $round of $CONC_ROUNDS, curl exit codes $rc1 and $rc2"
+      break
+    fi
+  done
   # A non-index file (body + headers, for the net-h2 Content-Type check).
   curl "${curl_args[@]}" "${base_url}/hello.txt" > "$OH" 2>/dev/null || true
   curl "${curl_args[@]}" -D - -o /dev/null "${base_url}/hello.txt" > "$OHH" 2>/dev/null || true
@@ -154,8 +170,7 @@ if [[ "$HTTPD_IPV6_HOSTFWD" == "1" ]]; then
   grep -qF "net: IPv6 link-local configured" <<<"$clean" \
     || { echo "FAIL: kernel did not configure IPv6 link-local (EUI-64/NDP path with ipv6=on)" >&2; ok=0; }
 fi
-grep -qF "$INDEX_MARK" "$O1" || { echo "FAIL: first request did not get the index page" >&2; ok=0; }
-grep -qF "$INDEX_MARK" "$O2" || { echo "FAIL: second concurrent request did not get the index page" >&2; ok=0; }
+[[ -z "$conc_fail" ]] || { echo "FAIL: two concurrent requests did not both get the index page ($conc_fail)" >&2; ok=0; }
 grep -qF "$HELLO_MARK" "$OH" || { echo "FAIL: /hello.txt was not served" >&2; ok=0; }
 # net-h2: a .txt file must carry a text/plain Content-Type (header match, case-insensitive).
 grep -qiF "Content-Type: text/plain" "$OHH" || { echo "FAIL: /hello.txt missing 'Content-Type: text/plain'" >&2; ok=0; }
@@ -163,7 +178,9 @@ grep -qiF "Content-Type: text/plain" "$OHH" || { echo "FAIL: /hello.txt missing 
 grep -qF "note.txt" "$OD" || { echo "FAIL: /sub/ listing did not contain note.txt" >&2; ok=0; }
 [[ "$code404" == "404" ]] || { echo "FAIL: missing path returned '$code404', expected 404" >&2; ok=0; }
 served=$(grep -c "httpd: 200" <<<"$clean")
-[[ "$served" -ge 2 ]] || { echo "FAIL: server reported $served 200s, expected >= 2" >&2; ok=0; }
+# Every pair, /hello.txt twice and the /sub/ listing.
+want_served=$((2 * CONC_ROUNDS + 3))
+[[ "$served" -ge "$want_served" ]] || { echo "FAIL: server reported $served 200s, expected >= $want_served" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
   echo "PASS: /bin/httpd ($pass_label) served files (typed) + a directory listing from /www, 404 on miss"
@@ -172,6 +189,7 @@ fi
 echo "--- serial (httpd + net region) ---" >&2
 grep -iE 'httpd:|net: IPv6|panic|abort|login:|M7' <<<"$clean" | tail -30 >&2 || true
 echo "--- index (O1) ---" >&2; cat "$O1" >&2
+echo "--- index (O2) ---" >&2; cat "$O2" >&2
 echo "--- hello (OH) ---" >&2; cat "$OH" >&2
 echo "--- hello headers (OHH) ---" >&2; cat "$OHH" >&2
 echo "--- /sub/ listing (OD) ---" >&2; cat "$OD" >&2
