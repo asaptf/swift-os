@@ -195,6 +195,10 @@ int swiftos_fsync(int fd) {
     return (int)__syscall3(SYS_FSYNC, (long)fd, 0, 0);
 }
 
+int swiftos_sync(void) {
+    return (int)__syscall3(SYS_SYNC, 0, 0, 0);
+}
+
 long swiftos_lseek(int fd, long offset, int whence) {
     return __syscall3(SYS_LSEEK, fd, offset, whence);
 }

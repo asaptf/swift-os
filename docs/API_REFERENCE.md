@@ -282,8 +282,8 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 84 | `openpty` | `master*`, `slave*` | 0 or negative error |
 | 85 | `pty_set_foreground` | `fd`, `pid` | 0 or negative error |
 | 86 | `security_info_ex` | `security_info_ex*` | 0 or negative error |
-| 87 | `fsync` | `fd` | 0 or negative error (flushes /data to media) |
-| 88 | `sync` | none | 0 (flushes all writable filesystems) |
+| 87 | `fsync` | `fd` | 0 or negative error (flushes /data to media; `EIO` if the flush fails) |
+| 88 | `sync` | none | 0 or negative error (flushes all writable filesystems; `EIO` if any flush fails) |
 | 89 | `recv` | `fd`, `buf`, `len` | bytes peeked (TCP `MSG_PEEK`) or negative error |
 | 90 | `reboot` | `cmd` | does not return on success; negative error (needs `capConsole`) |
 | 91 | `ipc_call` | `fd`, `msg*` | reply bytes or negative error (send + block for reply) |
@@ -1534,6 +1534,7 @@ int swiftos_pipe(int fds[2]);
 ```c
 int swiftos_open(const char *path, int flags);
 int swiftos_fsync(int fd);
+int swiftos_sync(void);
 long swiftos_lseek(int fd, long offset, int whence);
 int swiftos_ftruncate(int fd, long length);
 long swiftos_getcwd(char *buf, unsigned long size);
@@ -1558,7 +1559,10 @@ path. `selector` names a volume by 32-hex UUID or label; `mountpoint` must be
 `CAP_CONSOLE` and return 0 on success or a negative errno.
 
 `swiftos_fsync` flushes an open file's data to stable media for datafs (`/data`)
-durability, returning 0 on success. The mutation helpers (`swiftos_mkdir`
+durability, returning 0 on success; `swiftos_sync` does the same for every
+mounted volume. datafs writes through to the disk, so a failed write is reported
+as `EIO` by the call that made it (`write`, `ftruncate`, `open` with `O_CREAT` or
+`O_TRUNC`, `mkdir`, `unlink`, `rename`, `chmod`), not by a later `fsync`. The mutation helpers (`swiftos_mkdir`
 through `swiftos_chown`) apply to tmpfs and datafs; the base image is
 read-only. On datafs, `chmod` is written through to the inode, while `chown`
 changes only the in-memory node.

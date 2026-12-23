@@ -9809,3 +9809,54 @@ interrupts, and virtio and xHCI are polled.
 writes 61 KB without pauses and checks that every line is echoed intact. The previous
 kernel fails both parts: the early byte every time, and the burst within the first
 few kilobytes.
+
+### datafs reports failed disk writes (2026-12-23)
+
+datafs dropped the result of several disk writes: the block bitmap, zeroing a new
+block, the inode update that ends a `write()`, and two writes in truncate. The VFS
+dropped more (`unlink`, `rmdir`, `rename`, `O_TRUNC`, `sync`). When the disk
+reported an error there, the call returned success and a later `fsync` returned 0.
+Request timeouts are a different case and stay in the driver.
+
+The rule: **the call whose disk write failed returns the error** (`EIO`). datafs
+writes through, so the call always knows. Remembering the error per volume and
+failing the next `fsync` was the alternative; it would hand the error to whichever
+process syncs first, not to the one whose write was lost, and needs a rule for
+when to forget it. So `fsync` and `sync` report only their own flush:
+`EIO` (`fsync` used to say `EINVAL`, `sync` always 0). The C library's `sync()`
+returns nothing, so Swift programs get `swiftos_sync()`.
+
+What a failed call leaves behind:
+
+- Changing one bitmap bit or one block pointer now writes only its 512-byte
+  sector, not the 4 KiB block. The driver writes sector by sector, so a block
+  could land in part; a sector is written or it is not. If the bitmap write fails,
+  the bit in memory goes back.
+- Blocks are marked free only after the pointers to them are gone from the disk
+  (truncate and remove did it the other way round). An error in between can waste
+  blocks until the volume is reformatted, but no block ends up in two files.
+- `write()` still returns a short count when it fails part-way; the bytes counted
+  are covered by the stored size. If storing the size fails, the call is `EIO`.
+- The tree in memory follows the disk. After a failed `rename` the file keeps its
+  old name. If `rename` was replacing a file, that file may already be gone, which
+  POSIX allows for `EIO`. `unlink` returns `EIO` with the name gone when only
+  freeing the blocks failed.
+- A write that fails after its data landed leaves those bytes past the end of the
+  file. Growing a file later (`ftruncate`, or a write past the end) first zeroes
+  the gap, so they never show up as file content.
+- Formatting writes the superblock last, after a flush. Its version field is what
+  marks the disk as formatted, so a failed format is redone at the next mount.
+- `unmount` releases the volume even if the last flush fails, and returns `EIO`.
+
+Also changed: `ENOSPC` from datafs now means full (or over the 4 MiB file limit),
+no longer "any failure". Renaming to a name over 100 bytes is `ENOSPC` instead of a
+success that was lost at the next boot. `rmdir` of a mounted volume's root is
+`EBUSY`; it used to drop the volume from the tree and return 0. `rename` allocates
+the new name before it changes anything. A volume slot keeps its bitmap buffer
+across mounts, because the kernel heap never takes memory back.
+
+`make datafs-write-error-test` injects errors with QEMU's `blkdebug` on three
+volumes (bitmap sector, inode sector plus one data block, flush plus single
+bitmap and inode errors) and compares every return code. Then
+`tests/datafs_check.swift` checks on the host that every block a file points at is
+marked used and has one owner. A third boot checks the failed format.

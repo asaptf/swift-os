@@ -224,6 +224,8 @@ State that must survive reboot but is not system policy lives on the persistent
 - crash-safety relies on honest `fsync`/`fdatasync`/`sync` flushing to disk plus
   the application's own journaling (as SQLite's rollback journal does), not on FS
   journaling;
+- writes go straight to the disk, so the call whose write failed returns `EIO`;
+  `fsync` and `sync` return `EIO` when the flush itself fails;
 - mounted at `/data` only after the base image is verified, so the immutable base
   stays the trust root.
 
