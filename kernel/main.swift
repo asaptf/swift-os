@@ -726,13 +726,15 @@ private func runReclaimRound() -> Int {
     let (tf, tfs) = demoImage("/bin/tmpfsdemo")
     if tf != 0 {
         let (p, n, c) = packArgs(["tmpfsdemo"])
-        _ = processRunElf(tf, tfs, packed: p, packedLen: n, argc: c); ran += 1
+        if processRunElf(tf, tfs, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: tmpfsdemo failed\n") }
+        ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
     let (fd, fds) = demoImage("/bin/fdopsdemo")
     if fd != 0 {
         let (p, n, c) = packArgs(["fdopsdemo"])
-        _ = processRunElf(fd, fds, packed: p, packedLen: n, argc: c); ran += 1
+        if processRunElf(fd, fds, packed: p, packedLen: n, argc: c) != 0 { uartPuts("reclaim FAIL: fdopsdemo failed\n") }
+        ran += 1
         swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: p))
     }
     return ran

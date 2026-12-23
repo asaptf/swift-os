@@ -5234,10 +5234,6 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     var nls = 0, nll = 0
     let dstParent = resolveParent(newPath, &nls, &nll)
     if dstParent == -1 { return Errno.noEntry.code }
-    // "." and ".." are not entries of dstParent: findChild would return dstParent
-    // itself or a directory above it, and removeNode must only get a real child.
-    let leaf = newPath + nls
-    if leaf[0] == 0x2E && (nll == 1 || (nll == 2 && leaf[1] == 0x2E)) { return Errno.invalid.code }
     if !confinedAllows(dstParent) { return Errno.access.code }
     let srcParent = nodes[src].parent
     if nodes[srcParent].readOnly || nodes[dstParent].readOnly { return Errno.readOnly.code }
@@ -5248,6 +5244,12 @@ func vfsRename(old oldVA: UInt, new newVA: UInt) -> Int {
     if nodes[src].isDir && isDescendant(dstParent, of: src) { return Errno.invalid.code }
 
     let existing = findChild(dstParent, newPath + nls, nll)
+    // For "." and ".." findChild returns dstParent itself or the directory above it,
+    // and removeNode must only get a real child. Judge the node, not the path: that is
+    // user memory, which another thread can change between two reads.
+    if existing != -1 && (existing == dstParent || nodes[existing].parent != dstParent) {
+        return Errno.invalid.code
+    }
     if existing == src { return 0 }
     if existing != -1 {
         if nodes[existing].isDir != nodes[src].isDir { return Errno.invalid.code }
