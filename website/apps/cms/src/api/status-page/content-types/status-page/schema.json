@@ -4,13 +4,9 @@
   "info": { "singularName": "status-page", "pluralName": "status-pages", "displayName": "Status page" },
   "options": { "draftAndPublish": false },
   "attributes": {
-    "eyebrow": { "type": "string" },
-    "heading": { "type": "text" },
+    "heading": { "type": "string" },
     "lead": { "type": "text" },
-    "build": { "type": "string" },
-    "updated": { "type": "string" },
-    "testLog": { "type": "text" },
-    "nonGoals": { "type": "component", "repeatable": true, "component": "shared.non-goal" },
-    "coverage": { "type": "component", "repeatable": true, "component": "shared.coverage-stat" }
+    "limitations": { "type": "component", "repeatable": true, "component": "shared.feature" },
+    "nonGoals": { "type": "component", "repeatable": true, "component": "shared.feature" }
   }
 }

@@ -5,10 +5,8 @@
   "options": { "draftAndPublish": false },
   "attributes": {
     "name": { "type": "string", "required": true },
-    "note": { "type": "string" },
-    "status": { "type": "string" },
-    "variant": { "type": "enumeration", "enum": ["ok", "accent", "warn", "info", "muted", "err"], "default": "ok" },
     "detail": { "type": "text" },
+    "command": { "type": "string" },
     "order": { "type": "integer", "default": 0 }
   }
 }

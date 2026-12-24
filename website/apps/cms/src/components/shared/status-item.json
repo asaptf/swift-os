@@ -1,0 +1,9 @@
+{
+  "collectionName": "components_shared_status_items",
+  "info": { "displayName": "Status item", "icon": "bulletList" },
+  "options": {},
+  "attributes": {
+    "label": { "type": "string", "required": true },
+    "state": { "type": "enumeration", "enum": ["works", "active", "out"], "default": "works", "required": true }
+  }
+}

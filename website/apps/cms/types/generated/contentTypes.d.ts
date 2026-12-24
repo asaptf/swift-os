@@ -457,7 +457,6 @@ export interface ApiArticleArticle extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     date: Schema.Attribute.Date;
     excerpt: Schema.Attribute.Text;
-    eyebrow: Schema.Attribute.String;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -485,6 +484,7 @@ export interface ApiCapabilityCapability extends Struct.CollectionTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
+    command: Schema.Attribute.String;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -496,17 +496,11 @@ export interface ApiCapabilityCapability extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Private;
     name: Schema.Attribute.String & Schema.Attribute.Required;
-    note: Schema.Attribute.String;
     order: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
     publishedAt: Schema.Attribute.DateTime;
-    status: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    variant: Schema.Attribute.Enumeration<
-      ['ok', 'accent', 'warn', 'info', 'muted', 'err']
-    > &
-      Schema.Attribute.DefaultTo<'ok'>;
   };
 }
 
@@ -582,56 +576,20 @@ export interface ApiHomeHome extends Struct.SingleTypeSchema {
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    eyebrow: Schema.Attribute.String;
     features: Schema.Attribute.Component<'shared.feature', true>;
-    featuresEyebrow: Schema.Attribute.String;
     featuresHeading: Schema.Attribute.String;
     featuresLead: Schema.Attribute.Text;
+    hostedHeading: Schema.Attribute.String;
+    hostedLead: Schema.Attribute.Text;
     leadHtml: Schema.Attribute.Text;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<'oneToMany', 'api::home.home'> &
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
-    startCards: Schema.Attribute.Component<'shared.start-card', true>;
-    startEyebrow: Schema.Attribute.String;
-    startHeading: Schema.Attribute.String;
-    titleHtml: Schema.Attribute.Text;
-    updatedAt: Schema.Attribute.DateTime;
-    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
-      Schema.Attribute.Private;
-    worksBadges: Schema.Attribute.Component<'shared.works-badge', true>;
-    worksEyebrow: Schema.Attribute.String;
-    worksHeading: Schema.Attribute.String;
-    worksLead: Schema.Attribute.Text;
-  };
-}
-
-export interface ApiLiveProofLiveProof extends Struct.SingleTypeSchema {
-  collectionName: 'live_proofs';
-  info: {
-    displayName: 'Live proof';
-    pluralName: 'live-proofs';
-    singularName: 'live-proof';
-  };
-  options: {
-    draftAndPublish: false;
-  };
-  attributes: {
-    body: Schema.Attribute.Text;
-    bootLog: Schema.Attribute.Text;
-    createdAt: Schema.Attribute.DateTime;
-    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
-      Schema.Attribute.Private;
-    heading: Schema.Attribute.String;
-    hostedNote: Schema.Attribute.String;
-    locale: Schema.Attribute.String & Schema.Attribute.Private;
-    localizations: Schema.Attribute.Relation<
-      'oneToMany',
-      'api::live-proof.live-proof'
-    > &
-      Schema.Attribute.Private;
-    publishedAt: Schema.Attribute.DateTime;
-    stats: Schema.Attribute.Component<'shared.proof-stat', true>;
+    statusHeading: Schema.Attribute.String;
+    statusItems: Schema.Attribute.Component<'shared.status-item', true>;
+    statusLead: Schema.Attribute.Text;
+    title: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -653,7 +611,6 @@ export interface ApiQuickstartPageQuickstartPage
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    eyebrow: Schema.Attribute.String;
     heading: Schema.Attribute.String;
     leadHtml: Schema.Attribute.Text;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
@@ -714,24 +671,71 @@ export interface ApiStatusPageStatusPage extends Struct.SingleTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
-    build: Schema.Attribute.String;
-    coverage: Schema.Attribute.Component<'shared.coverage-stat', true>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    eyebrow: Schema.Attribute.String;
-    heading: Schema.Attribute.Text;
+    heading: Schema.Attribute.String;
     lead: Schema.Attribute.Text;
+    limitations: Schema.Attribute.Component<'shared.feature', true>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
       'api::status-page.status-page'
     > &
       Schema.Attribute.Private;
-    nonGoals: Schema.Attribute.Component<'shared.non-goal', true>;
+    nonGoals: Schema.Attribute.Component<'shared.feature', true>;
     publishedAt: Schema.Attribute.DateTime;
-    testLog: Schema.Attribute.Text;
-    updated: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiSwiftcubePageSwiftcubePage extends Struct.SingleTypeSchema {
+  collectionName: 'swiftcube_pages';
+  info: {
+    displayName: 'SwiftCube page';
+    pluralName: 'swiftcube-pages';
+    singularName: 'swiftcube-page';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    applyCmd: Schema.Attribute.String;
+    applyOut: Schema.Attribute.Text;
+    archHeading: Schema.Attribute.String;
+    archSubHtml: Schema.Attribute.Text;
+    cellParts: Schema.Attribute.JSON;
+    components: Schema.Attribute.JSON;
+    componentsHeading: Schema.Attribute.String;
+    coreHeading: Schema.Attribute.String;
+    coreProseHtml: Schema.Attribute.Text;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    features: Schema.Attribute.JSON;
+    featuresHeading: Schema.Attribute.String;
+    leadHtml: Schema.Attribute.Text;
+    lifecycle: Schema.Attribute.JSON;
+    lifecycleFootHtml: Schema.Attribute.Text;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::swiftcube-page.swiftcube-page'
+    > &
+      Schema.Attribute.Private;
+    manifestHeading: Schema.Attribute.String;
+    manifestLead: Schema.Attribute.Text;
+    manifestYaml: Schema.Attribute.Text;
+    milestones: Schema.Attribute.JSON;
+    milestonesHeading: Schema.Attribute.String;
+    milestonesLead: Schema.Attribute.Text;
+    publishedAt: Schema.Attribute.DateTime;
+    readCmd: Schema.Attribute.String;
+    readOut: Schema.Attribute.Text;
+    stateHtml: Schema.Attribute.Text;
+    title: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1254,10 +1258,10 @@ declare module '@strapi/strapi' {
       'api::faq.faq': ApiFaqFaq;
       'api::glossary-term.glossary-term': ApiGlossaryTermGlossaryTerm;
       'api::home.home': ApiHomeHome;
-      'api::live-proof.live-proof': ApiLiveProofLiveProof;
       'api::quickstart-page.quickstart-page': ApiQuickstartPageQuickstartPage;
       'api::roadmap-item.roadmap-item': ApiRoadmapItemRoadmapItem;
       'api::status-page.status-page': ApiStatusPageStatusPage;
+      'api::swiftcube-page.swiftcube-page': ApiSwiftcubePageSwiftcubePage;
       'plugin::content-releases.release': PluginContentReleasesRelease;
       'plugin::content-releases.release-action': PluginContentReleasesReleaseAction;
       'plugin::i18n.locale': PluginI18NLocale;

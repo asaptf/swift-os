@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import * as seed from './seed-data';
 
-const SINGLES = ['home', 'live-proof', 'status-page', 'quickstart-page', 'swiftcube-page'];
+const SINGLES = ['home', 'status-page', 'quickstart-page', 'swiftcube-page'];
 const COLLECTIONS = ['capability', 'roadmap-item', 'glossary-term', 'article', 'faq'];
 
 async function grantPublicRead(strapi: Core.Strapi) {
@@ -47,7 +47,6 @@ export default {
 	async bootstrap({ strapi }: { strapi: Core.Strapi }) {
 		try {
 			await seedSingle(strapi, 'api::home.home', seed.home);
-			await seedSingle(strapi, 'api::live-proof.live-proof', seed.liveProof);
 			await seedSingle(strapi, 'api::status-page.status-page', seed.statusPage);
 			await seedSingle(strapi, 'api::quickstart-page.quickstart-page', seed.quickstartPage);
 			await seedSingle(strapi, 'api::swiftcube-page.swiftcube-page', seed.swiftcubePage);
