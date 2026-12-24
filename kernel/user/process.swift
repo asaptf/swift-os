@@ -1470,7 +1470,6 @@ private func pickReady() -> Int {
     return slot
 }
 
-func processIsActive() -> Bool { currentProcessSlot() >= 0 }
 func processCurrentAddressSpace() -> UInt {
     let current = currentProcessSlot()
     return current >= 0 ? pTtbr0[current] : 0

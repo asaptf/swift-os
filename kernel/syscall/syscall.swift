@@ -140,13 +140,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysClose {
         result = vfsClose(fd: Int(bitPattern: frame[0]))
     } else if number == sysExit {
-        // A process launched via processRunElf (M6) unwinds back to the kernel;
-        // the standalone M5 EL0 probe (no active process) keeps its old banner.
-        if processIsActive() {
-            processExit(Int(bitPattern: frame[0]))
-        }
-        result = 0
-        uartPuts("M5 OK: user open/read/write/close completed\n")
+        processExit(Int(bitPattern: frame[0]))
     } else if number == sysLseek {
         result = vfsLseek(fd: Int(bitPattern: frame[0]),
                           offset: Int(bitPattern: frame[1]),
