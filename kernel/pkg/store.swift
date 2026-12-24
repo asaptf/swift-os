@@ -1329,21 +1329,10 @@ func pkgStoreS4dLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAcquireCount($0) }
 }
 
-func pkgStoreS4dLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockContentionCount($0) }
-}
-
 func pkgStoreS4dReadinessSelfTest() -> Bool {
     let daif = pkgStoreLock()
     defer { pkgStoreUnlock(daif) }
     return pkgStoreS4dInvariantsLocked()
-}
-
-func pkgStoreS4dLockBoundaryHeldSelfTest() -> Bool {
-    if withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockIsLocked($0) } || pkgStoreS4dLockAcquireCount() == 0 {
-        return false
-    }
-    return pkgStoreS4dReadinessSelfTest()
 }
 
 func pkgStoreActiveInfo(_ activeIndex: Int, _ outVA: UInt, _ cap: UInt) -> Int {

@@ -22,8 +22,6 @@ void swiftos_kernel_free(void *ptr);
 _Noreturn void swiftos_kernel_heap_panic(uint32_t bad_free, uintptr_t detail);
 _Noreturn void swiftos_kernel_stack_smashed(void);
 uint64_t swiftos_heap_lock_acquire_count(void);
-uint64_t swiftos_heap_lock_contention_count(void);
-bool swiftos_heap_lock_boundary_self_test(void);
 bool swiftos_heap_s4c_self_test(void);
 
 // Physical memory manager (implemented in Swift, kernel/mm/pmm.swift).

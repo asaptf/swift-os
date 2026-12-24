@@ -559,11 +559,6 @@ make s4-resource-stress-test
 make el0-fault-backtrace-test
 make qemu-virt-hardware-map-test
 make smp-cpu-utilization-test
-make s5-scheduler-placement-test
-make s5-placement-stress-test
-make s5-el0-fanout-test
-make s5-thread-fanout-test
-make s5-run-any-placement-test
 make s5-test
 make s0c-test
 make s1-test
@@ -579,7 +574,8 @@ make swpkg-header-integrity-test
 Use the active roadmap milestone to choose the exact target. `smp-release-contract`
 is the review-facing alias for `smp-release-guard`; `s0c-test` is the narrow
 state-audit target. For broad SMP readiness, `make s1-test` covers the S0/S1
-foundation gates and `make s5-test` is the aggregate S5 runtime readiness gate.
+foundation gates and `make s5-test` runs the kernel self-tests and the per-CPU
+utilization gate.
 For broad C5 driver-service/device-authority readiness, use `make c5-test`.
 
 ## Reading Failures

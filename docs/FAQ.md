@@ -66,12 +66,13 @@ See [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) and
 
 ### Can SwiftOS use more than one CPU?
 
-Yes. SMP is delivered (S0–S5g): with `-smp N`, run-any EL0 placement is the
-default on every boot path, and the checked gates boot QEMU with four CPUs:
+Yes. SMP is delivered (S0–S5g): with `-smp N`, every CPU runs EL0 code
+on every boot path. New threads go to the CPUs in turn, new processes start on CPU 0.
+The checked gates boot QEMU with four CPUs:
 
 ```sh
-make s5-run-any-placement-test
-make s5-ungate-test
+make smp-test
+make s4-resource-stress-test
 ```
 
 `make run` still boots one CPU for speed. These gates are correctness evidence,

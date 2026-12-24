@@ -10,9 +10,8 @@
 // exercising the QW3 endpoint owner-reclaim sweep on a dying orphan: its endpoint
 // slot must return to the free pool too.
 //
-// Driven by the in-kernel orphan-reap self-test (runOrphanReapDemo in main.swift),
-// which asserts process slots, PMM frames, and endpoint slots return to baseline
-// across many rounds.
+// Driven by checkOrphansAreReaped in kernel/selftest/, which asserts that process slots,
+// PMM frames, and endpoint slots return to baseline across many rounds.
 
 #include "lib/syscall.h"
 

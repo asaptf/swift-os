@@ -29,7 +29,7 @@ Use this guide with:
 | --- | --- |
 | Primary runtime | QEMU `virt` on AArch64 |
 | Default memory | 256 MiB in documented QEMU profiles |
-| CPU model | `make run` boots one CPU; with `-smp N` the kernel places EL0 work on every online CPU by default (S5g) |
+| CPU model | `make run` boots one CPU; with `-smp N` the kernel spreads new threads over all online CPUs; new processes start on CPU 0 |
 | User programs | Static EL0 binaries |
 | Storage | Read-only packed base image, RAM-backed `/tmp`, and a persistent `/data` datafs disk |
 | Networking | virtio-net with QEMU user networking in tests |
@@ -69,7 +69,7 @@ does not prove.
 | HTTP path regressed | Host request output, serial markers, host/QEMU version | `./tests/httpd_test.sh`, `bash ./tests/net_zero_copy_throughput_test.sh` | Real NIC throughput |
 | LLM serving changed | `/health`, one `/completion`, `/metrics`, serial `llmd: served ...` line | `./tests/llm_serve_test.sh` | Hardware-independent tokens/sec |
 | Local inference changed | Model generation, serial output, optional before/after `top` | `./tests/llm_run_test.sh` | Production LLM throughput |
-| SMP-sensitive behavior changed | `SMP_CPUS`, boot profile, per-CPU `top` output, S5 markers | `make s5-run-any-placement-test` or active SMP gate | Completed load-balancing policy |
+| SMP-sensitive behavior changed | `SMP_CPUS`, boot profile, per-CPU `top` output | `make smp-test` | Completed load-balancing policy |
 | Package footprint changed | `.swpkg`, payload image, package-store image sizes, installed paths | Matching package fixture and install test | Persistent package upgrade/rollback behavior |
 | Documentation performance claim changed | Exact guide section and validation command | `git diff --check`, `make docs-test` | Any behavior not covered by the cited test |
 
@@ -380,8 +380,7 @@ SMP_CPUS=4 ./tests/smp_boot_test.sh
 SMP_CPUS=4 UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 make s1-test
 make s4-resource-stress-test
-make s5-run-any-placement-test
-make s5-ungate-test
+make smp-test
 ```
 
 When recording CPU-count-sensitive results:

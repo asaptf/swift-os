@@ -5,10 +5,9 @@
 // space, kernel stack, and saved CPUContext (the M4.5 switch primitive). The
 // scheduler runs on the kernel_main stack as a dedicated context: it switches
 // INTO a runnable process and regains control when that process yields, blocks,
-// is preempted by the timer, or exits — classic per-CPU scheduler context. S2d
-// also routes every pReady transition through a CPU-owned run queue scaffold;
-// S2f records the CPU that actually dispatched each EL0 slot. Placement still
-// chooses CPU0 until S2 deliberately enables secondary EL0 work.
+// is preempted by the timer, or exits — classic per-CPU scheduler context. Every
+// CPU has such a context and a run queue of its own. New threads go to the CPUs in
+// turn; new processes start on CPU 0.
 //
 // The kernel launches a top process and drives the scheduler until it exits
 // (processRunElf). EL0 processes can spawn children and block waiting for them;
@@ -107,8 +106,6 @@ private var processOffAddressSpaceCpuMask = 0
 private var processOffThreadCpuMask = 0
 private var processOffSchedulerQuiesced = 0
 private var processOffReparentedOrphan = 0
-private var processOffS5fRunAnySlots = 0
-private var processOffS5gDefaultPlacementSlots = 0
 private var processSegmentBytes = 0
 private var processSegmentPages = 0
 private var processSlotLayoutReady = false
@@ -184,8 +181,6 @@ private let waitAny = -1  // any child
 private let noProcessSlot: Int32 = -1
 private let unassignedCpu: UInt32 = 0xFFFF_FFFF
 private let processSchedulerCpuSlots = 8
-private let s5cPlacementStressRounds: UInt64 = 3
-private let s5cPlacementStressCpu0TailCount: UInt64 = 2
 
 // Stable context storage for cpu_switch_context. Per-process contexts live in
 // the segmented slot table (processContextPointer); only the per-CPU scheduler
@@ -511,90 +506,11 @@ private var processCpuIdle = [Bool](repeating: false, count: processSchedulerCpu
 private var processRunQueueCpuCount: UInt32 = 0
 private var processSecondarySchedulerRunMask: UInt64 = 0
 private var processSecondarySchedulerActiveMask: UInt64 = 0
-private var processSecondarySchedulerStopMask: UInt64 = 0
 
-private var lastPairDispatchTelemetryValid = false
-private var lastPairDispatchCountA: UInt64 = 0
-private var lastPairDispatchCountB: UInt64 = 0
-private var lastPairDispatchCpuMaskA: UInt64 = 0
-private var lastPairDispatchCpuMaskB: UInt64 = 0
-private var lastPairLastDispatchCpuA: UInt32 = unassignedCpu
-private var lastPairLastDispatchCpuB: UInt32 = unassignedCpu
-private var lastS5bBatchDispatchTelemetryValid = false
-private var lastS5bBatchDispatchCountA: UInt64 = 0
-private var lastS5bBatchDispatchCountB: UInt64 = 0
-private var lastS5bBatchDispatchCountC: UInt64 = 0
-private var lastS5bBatchDispatchCpuMaskA: UInt64 = 0
-private var lastS5bBatchDispatchCpuMaskB: UInt64 = 0
-private var lastS5bBatchDispatchCpuMaskC: UInt64 = 0
-private var lastS5bBatchLastDispatchCpuA: UInt32 = unassignedCpu
-private var lastS5bBatchLastDispatchCpuB: UInt32 = unassignedCpu
-private var lastS5bBatchLastDispatchCpuC: UInt32 = unassignedCpu
-private var lastS5cStressTelemetryValid = false
-private var lastS5cStressRounds: UInt64 = 0
-private var lastS5cStressProcessCount: UInt64 = 0
-private var lastS5cStressPrimaryDispatchCount: UInt64 = 0
-private var lastS5cStressSecondaryDispatchCount: UInt64 = 0
-private var lastS5cStressPrimaryCpuMask: UInt64 = 0
-private var lastS5cStressSecondaryCpuMask: UInt64 = 0
-private var lastS5cStressSecondaryCpu: UInt32 = unassignedCpu
-private var lastS5cStressRunQueueLockAcquireCount: UInt64 = 0
-private var lastS5cStressRunQueueLockContentionCount: UInt64 = 0
-private var lastS5dFanoutTelemetryValid = false
-private var lastS5dFanoutProcessCount: UInt64 = 0
-private var lastS5dFanoutSchedulerCpuMask: UInt64 = 0
-private var lastS5dFanoutDispatchCpuMask: UInt64 = 0
-private var lastS5dFanoutSecondaryCpuMask: UInt64 = 0
-private var lastS5dFanoutDispatchCount: UInt64 = 0
-private var lastS5dFanoutExactCpuMatchCount: UInt64 = 0
-private var s5dFanoutSlots = [Int](repeating: -1, count: processSchedulerCpuSlots)
-private var lastS5eThreadFanoutTelemetryValid = false
-private var lastS5eThreadCreateCount: UInt64 = 0
-private var lastS5eThreadExitCount: UInt64 = 0
-private var lastS5eThreadSharedAddressSpaceCount: UInt64 = 0
-private var lastS5eThreadHomeCpuMask: UInt64 = 0
-private var lastS5eThreadDispatchCpuMask: UInt64 = 0
-private var lastS5eThreadSecondaryCpuMask: UInt64 = 0
-private var lastS5eThreadDispatchCount: UInt64 = 0
-private var lastS5eThreadExactCpuMatchCount: UInt64 = 0
-private var lastS5eThreadFutexLockAcquireCount: UInt64 = 0
-private var lastS5eThreadFutexLockContentionCount: UInt64 = 0
-private var lastS5eThreadTelemetryLockAcquireCount: UInt64 = 0
-private var lastS5eThreadTelemetryLockContentionCount: UInt64 = 0
-private var s5eThreadPlacementActive = false
-private var s5eNextThreadCpu: UInt32 = 1
-private var s5eThreadTelemetrySpinLock = SpinLock("thread-telemetry")
-private var lastS5fRunAnyTelemetryValid = false
-private var lastS5fRunAnyProcessCount: UInt64 = 0
-private var lastS5fRunAnySchedulerCpuMask: UInt64 = 0
-private var lastS5fRunAnyDispatchCpuMask: UInt64 = 0
-private var lastS5fRunAnySecondaryCpuMask: UInt64 = 0
-private var lastS5fRunAnyDispatchCount: UInt64 = 0
-private var lastS5fRunAnyExactCpuMatchCount: UInt64 = 0
-private var lastS5fRunAnyPolicySelectionCount: UInt64 = 0
-// Copies that exited with status 0 in the last run-any batch. Lets a caller
-// (e.g. the SMPRACE stress demo) confirm every concurrently-placed copy passed
-// its own self-check without parsing interleaved concurrent console output.
-private var lastS5fRunAnyExitOkCount: UInt64 = 0
-private var s5fRunAnyPlacementActive = false
-private var s5fNextPlacementCpu: UInt32 = 0
-private var s5fRunAnySlots = ProcessSlotField<Int>()
-
-// S5g: permanent default multi-CPU EL0 placement. After the restricted S2h–S5f
-// gates prove secondary scheduling is correct, the boot path enables this once
-// so ordinary userland (init, threads, LLM workers) is placed run-any across
-// online CPUs without reopening a per-demo gate. Single-CPU boots are a no-op
-// (only CPU0 is ever selected).
+// True once the other CPUs run processes and threads too, which is for good. Threads are
+// then placed on the CPUs in turn, starting with `nextThreadCpu`.
 private var processDefaultMultiCpuEl0 = false
-private var lastS5gDefaultPlacementTelemetryValid = false
-private var lastS5gDefaultPlacementProcessCount: UInt64 = 0
-private var lastS5gDefaultPlacementSchedulerCpuMask: UInt64 = 0
-private var lastS5gDefaultPlacementDispatchCpuMask: UInt64 = 0
-private var lastS5gDefaultPlacementSecondaryCpuMask: UInt64 = 0
-private var lastS5gDefaultPlacementDispatchCount: UInt64 = 0
-private var lastS5gDefaultPlacementExactCpuMatchCount: UInt64 = 0
-private var lastS5gDefaultPlacementPolicySelectionCount: UInt64 = 0
-private var s5gDefaultPlacementSlots = ProcessSlotField<Int>()
+private var nextThreadCpu: UInt32 = 0
 
 private var currentProcByCpu = [Int](repeating: -1, count: processSchedulerCpuSlots)
 private var lastReapedKilled = false
@@ -706,8 +622,6 @@ private func processEnsureSlotLayout() {
     processOffThreadCpuMask = place(UInt64.self, count: n)
     processOffSchedulerQuiesced = place(Bool.self, count: n)
     processOffReparentedOrphan = place(Bool.self, count: n)
-    processOffS5fRunAnySlots = place(Int.self, count: n)
-    processOffS5gDefaultPlacementSlots = place(Int.self, count: n)
     processSegmentBytes = processAlignUp(off, Int(PageAllocator.pageSize))
     processSegmentPages = processSegmentBytes / Int(PageAllocator.pageSize)
     processSlotLayoutReady = true
@@ -757,8 +671,6 @@ private func processBindFieldFacades() {
     pThreadCpuMask.fieldOffset = processOffThreadCpuMask
     pSchedulerQuiesced.fieldOffset = processOffSchedulerQuiesced
     pReparentedOrphan.fieldOffset = processOffReparentedOrphan
-    s5fRunAnySlots.fieldOffset = processOffS5fRunAnySlots
-    s5gDefaultPlacementSlots.fieldOffset = processOffS5gDefaultPlacementSlots
 }
 
 private func processZeroSegment(_ base: UInt, pages: Int) {
@@ -813,8 +725,6 @@ private func processInitSegmentSlots(slotBase: Int, count: Int) {
         pThreadCpuMask[slot] = 0
         pSchedulerQuiesced[slot] = true
         pReparentedOrphan[slot] = false
-        s5fRunAnySlots[slot] = -1
-        s5gDefaultPlacementSlots[slot] = -1
         var f = 0
         while f < maxFileVmas {
             pFileVmas[slot * maxFileVmas + f] = FileVma()
@@ -983,7 +893,6 @@ func processInit() {
     processRunQueueCpuCount = cpuCount
     processAtomicStore(&processSecondarySchedulerRunMask, 0)
     processAtomicStore(&processSecondarySchedulerActiveMask, 0)
-    processAtomicStore(&processSecondarySchedulerStopMask, 0)
     var cpu: UInt32 = 0
     while cpu < cpuCount {
         schedCtx[Int(cpu)] = CPUContext()
@@ -1026,48 +935,8 @@ func processInit() {
     for cpuSlot in 0..<processSchedulerCpuSlots {
         currentProcByCpu[cpuSlot] = -1
     }
-    lastPairDispatchTelemetryValid = false
-    lastPairDispatchCountA = 0
-    lastPairDispatchCountB = 0
-    lastPairDispatchCpuMaskA = 0
-    lastPairDispatchCpuMaskB = 0
-    lastPairLastDispatchCpuA = unassignedCpu
-    lastPairLastDispatchCpuB = unassignedCpu
-    lastS5bBatchDispatchTelemetryValid = false
-    lastS5bBatchDispatchCountA = 0
-    lastS5bBatchDispatchCountB = 0
-    lastS5bBatchDispatchCountC = 0
-    lastS5bBatchDispatchCpuMaskA = 0
-    lastS5bBatchDispatchCpuMaskB = 0
-    lastS5bBatchDispatchCpuMaskC = 0
-    lastS5bBatchLastDispatchCpuA = unassignedCpu
-    lastS5bBatchLastDispatchCpuB = unassignedCpu
-    lastS5bBatchLastDispatchCpuC = unassignedCpu
-    lastS5cStressTelemetryValid = false
-    lastS5cStressRounds = 0
-    lastS5cStressProcessCount = 0
-    lastS5cStressPrimaryDispatchCount = 0
-    lastS5cStressSecondaryDispatchCount = 0
-    lastS5cStressPrimaryCpuMask = 0
-    lastS5cStressSecondaryCpuMask = 0
-    lastS5cStressSecondaryCpu = unassignedCpu
-    lastS5cStressRunQueueLockAcquireCount = 0
-    lastS5cStressRunQueueLockContentionCount = 0
-    lastS5dFanoutTelemetryValid = false
-    lastS5dFanoutProcessCount = 0
-    lastS5dFanoutSchedulerCpuMask = 0
-    lastS5dFanoutDispatchCpuMask = 0
-    lastS5dFanoutSecondaryCpuMask = 0
-    lastS5dFanoutDispatchCount = 0
-    lastS5dFanoutExactCpuMatchCount = 0
-    for cpuSlot in 0..<processSchedulerCpuSlots {
-        s5dFanoutSlots[cpuSlot] = -1
-    }
-    resetLastS5eThreadFanoutTelemetry()
-    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockReset($0) }
-    resetLastS5fRunAnyTelemetry()
     processDefaultMultiCpuEl0 = false
-    resetLastS5gDefaultPlacementTelemetry()
+    nextThreadCpu = 0
 }
 
 private func processAtomicLoad(_ value: inout UInt64) -> UInt64 {
@@ -1090,44 +959,6 @@ private func processRunQueueUnlock(_ cpu: UInt32, _ daif: UInt64) {
         kpanic("invalid EL0 run queue unlock CPU")
     }
     withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockRelease($0, daif) }
-}
-
-private func processRunQueueLockAcquireTotal() -> UInt64 {
-    var total: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        total &+= withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockAcquireCount($0) }
-        cpu += 1
-    }
-    return total
-}
-
-private func processRunQueueLockContentionTotal() -> UInt64 {
-    var total: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        total &+= withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockContentionCount($0) }
-        cpu += 1
-    }
-    return total
-}
-
-@inline(__always)
-private func processS5eThreadTelemetryLock() -> UInt64 {
-    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquire($0) }
-}
-
-@inline(__always)
-private func processS5eThreadTelemetryUnlock(_ daif: UInt64) {
-    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockRelease($0, daif) }
-}
-
-private func processS5eThreadTelemetryLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquireCount($0) }
-}
-
-private func processS5eThreadTelemetryLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockContentionCount($0) }
 }
 
 private func processCpuBit(_ cpu: UInt32) -> UInt64 {
@@ -1387,42 +1218,20 @@ private func processSecondaryActiveMask() -> UInt64 {
     processAtomicLoad(&processSecondarySchedulerActiveMask)
 }
 
-private func processSecondaryStopMask() -> UInt64 {
-    processAtomicLoad(&processSecondarySchedulerStopMask)
-}
-
 private func processCpuCanSchedule(_ cpu: UInt32) -> Bool {
     if cpu == 0 { return processValidSchedulerCpu(cpu) }
     if !processValidSchedulerCpu(cpu) { return false }
     return (processSecondaryRunMask() & processCpuBit(cpu)) != 0
 }
 
-private func processFirstSecondarySchedulerCpu() -> UInt32 {
-    let primary = currentCpuId()
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        if cpu != primary &&
-           processValidSchedulerCpu(cpu) &&
-           smpCpuOnline(cpu) &&
-           smpPerCpuTimerTicks(cpu) != 0 {
-            return cpu
-        }
-        cpu += 1
-    }
-    return unassignedCpu
-}
-
-private func processWaitForSecondaryActive(_ cpu: UInt32, active: Bool) -> Bool {
+private func processWaitForSecondaryActive(_ cpu: UInt32) -> Bool {
     let bit = processCpuBit(cpu)
     let start = read_cntpct_el0()
     var timeout = read_cntfrq_el0() * 2
     if timeout == 0 { timeout = 100_000_000 }
     while read_cntpct_el0() &- start < timeout {
-        let isActive = (processSecondaryActiveMask() & bit) != 0
-        if isActive == active { return true }
-        if active {
-            _ = gicSendSoftwareGeneratedInterruptToCpu(smpIpiInterruptId, cpu)
-        }
+        if (processSecondaryActiveMask() & bit) != 0 { return true }
+        _ = gicSendSoftwareGeneratedInterruptToCpu(smpIpiInterruptId, cpu)
         cpu_sev()
     }
     return false
@@ -1431,32 +1240,12 @@ private func processWaitForSecondaryActive(_ cpu: UInt32, active: Bool) -> Bool 
 private func processStartSecondaryScheduler(cpu: UInt32) {
     if cpu == 0 || !processValidSchedulerCpu(cpu) { return }
     let bit = processCpuBit(cpu)
-    processAtomicStore(&processSecondarySchedulerStopMask, processSecondaryStopMask() & ~bit)
     processAtomicStore(&processSecondarySchedulerRunMask, processSecondaryRunMask() | bit)
     smpStoreBarrier()
     cpu_sev()
-    if !processWaitForSecondaryActive(cpu, active: true) {
+    if !processWaitForSecondaryActive(cpu) {
         kpanic("secondary EL0 scheduler did not start")
     }
-}
-
-private func processStopSecondaryScheduler(cpu: UInt32) {
-    if cpu == 0 || !processValidSchedulerCpu(cpu) { return }
-    let bit = processCpuBit(cpu)
-    processAtomicStore(&processSecondarySchedulerStopMask, processSecondaryStopMask() | bit)
-    smpStoreBarrier()
-    cpu_sev()
-    if !processWaitForSecondaryActive(cpu, active: false) {
-        kpanic("secondary EL0 scheduler did not stop")
-    }
-    processAtomicStore(&processSecondarySchedulerRunMask, processSecondaryRunMask() & ~bit)
-    processAtomicStore(&processSecondarySchedulerStopMask, processSecondaryStopMask() & ~bit)
-}
-
-func processSecondarySchedulerActiveForCurrentCpu() -> Bool {
-    let cpu = currentCpuId()
-    if cpu == 0 || !processValidSchedulerCpu(cpu) { return false }
-    return (processSecondaryActiveMask() & processCpuBit(cpu)) != 0
 }
 
 func processSecondarySchedulerCanTickForCurrentCpu() -> Bool {
@@ -1465,7 +1254,6 @@ func processSecondarySchedulerCanTickForCurrentCpu() -> Bool {
     let bit = processCpuBit(cpu)
     if (processSecondaryActiveMask() & bit) == 0 { return false }
     if (processSecondaryRunMask() & bit) == 0 { return false }
-    if (processSecondaryStopMask() & bit) != 0 { return false }
     return true
 }
 
@@ -1477,9 +1265,7 @@ func processSecondarySchedulerService() {
 
     processAtomicStore(&processSecondarySchedulerActiveMask, processSecondaryActiveMask() | bit)
     smpStoreBarrier()
-    schedule(until: { (processSecondaryStopMask() & bit) != 0 })
-    processAtomicStore(&processSecondarySchedulerActiveMask, processSecondaryActiveMask() & ~bit)
-    smpStoreBarrier()
+    schedule(until: { false })
 }
 
 private func processSchedulerCpuIndex() -> Int {
@@ -1548,17 +1334,9 @@ private func processMirrorRunQueueForCpu(_ cpu: UInt32) {
 
 private func processHomeCpuForNewReadySlot(_ slot: Int) -> UInt32 {
     if !processSlotValid(slot) { return unassignedCpu }
-    // S5f boot demos force run-any for top-level processes while their gate is
-    // open. After S5g, secondary schedulers stay online permanently, but only
-    // *threads* (shared-address-space workers: LLM matmul pool, pthread, etc.)
-    // default to run-any. Top-level processes stay on CPU0, where the UART
-    // interrupt and the tick that wakes sleepers arrive.
-    if s5fRunAnyPlacementActive {
-        return processNextS5fRunAnyHomeCpu()
-    }
-    if processDefaultMultiCpuEl0 && pIsThread[slot] {
-        return processNextS5fRunAnyHomeCpu()
-    }
+    // Threads run anywhere. A process stays on CPU 0, where the UART interrupt and the
+    // tick that wakes sleepers arrive.
+    if processDefaultMultiCpuEl0 && pIsThread[slot] { return processNextThreadCpu() }
     return 0
 }
 
@@ -1624,189 +1402,13 @@ func processCurrentAddressSpaceActiveCpuMask() -> UInt64 {
     return processAddressSpaceActiveCpuMaskForSlot(current)
 }
 
-private func captureLastPairDispatchTelemetry(_ a: Int, _ b: Int) {
-    if !processSlotValid(a) || !processSlotValid(b) {
-        lastPairDispatchTelemetryValid = false
-        return
-    }
-    lastPairDispatchCountA = pDispatchCount[a]
-    lastPairDispatchCountB = pDispatchCount[b]
-    lastPairDispatchCpuMaskA = pDispatchCpuMask[a]
-    lastPairDispatchCpuMaskB = pDispatchCpuMask[b]
-    lastPairLastDispatchCpuA = pLastDispatchCpu[a]
-    lastPairLastDispatchCpuB = pLastDispatchCpu[b]
-    lastPairDispatchTelemetryValid = true
-}
-
-private func captureLastS5bBatchDispatchTelemetry(_ a: Int, _ b: Int, _ c: Int) {
-    if !processSlotValid(a) || !processSlotValid(b) || !processSlotValid(c) {
-        lastS5bBatchDispatchTelemetryValid = false
-        return
-    }
-    lastS5bBatchDispatchCountA = pDispatchCount[a]
-    lastS5bBatchDispatchCountB = pDispatchCount[b]
-    lastS5bBatchDispatchCountC = pDispatchCount[c]
-    lastS5bBatchDispatchCpuMaskA = pDispatchCpuMask[a]
-    lastS5bBatchDispatchCpuMaskB = pDispatchCpuMask[b]
-    lastS5bBatchDispatchCpuMaskC = pDispatchCpuMask[c]
-    lastS5bBatchLastDispatchCpuA = pLastDispatchCpu[a]
-    lastS5bBatchLastDispatchCpuB = pLastDispatchCpu[b]
-    lastS5bBatchLastDispatchCpuC = pLastDispatchCpu[c]
-    lastS5bBatchDispatchTelemetryValid = true
-}
-
-private func captureLastS5cPlacementStressTelemetry(rounds: UInt64, processCount: UInt64,
-                                                    primaryDispatchCount: UInt64,
-                                                    secondaryDispatchCount: UInt64,
-                                                    primaryCpuMask: UInt64,
-                                                    secondaryCpuMask: UInt64,
-                                                    secondaryCpu: UInt32) {
-    lastS5cStressRounds = rounds
-    lastS5cStressProcessCount = processCount
-    lastS5cStressPrimaryDispatchCount = primaryDispatchCount
-    lastS5cStressSecondaryDispatchCount = secondaryDispatchCount
-    lastS5cStressPrimaryCpuMask = primaryCpuMask
-    lastS5cStressSecondaryCpuMask = secondaryCpuMask
-    lastS5cStressSecondaryCpu = secondaryCpu
-    lastS5cStressRunQueueLockAcquireCount = processRunQueueLockAcquireTotal()
-    lastS5cStressRunQueueLockContentionCount = processRunQueueLockContentionTotal()
-    lastS5cStressTelemetryValid = true
-}
-
-private func captureLastS5dFanoutTelemetry(processCount: UInt64,
-                                           schedulerCpuMask: UInt64,
-                                           dispatchCpuMask: UInt64,
-                                           secondaryCpuMask: UInt64,
-                                           dispatchCount: UInt64,
-                                           exactCpuMatchCount: UInt64) {
-    lastS5dFanoutProcessCount = processCount
-    lastS5dFanoutSchedulerCpuMask = schedulerCpuMask
-    lastS5dFanoutDispatchCpuMask = dispatchCpuMask
-    lastS5dFanoutSecondaryCpuMask = secondaryCpuMask
-    lastS5dFanoutDispatchCount = dispatchCount
-    lastS5dFanoutExactCpuMatchCount = exactCpuMatchCount
-    lastS5dFanoutTelemetryValid = true
-}
-
-private func resetLastS5eThreadFanoutTelemetry() {
-    lastS5eThreadFanoutTelemetryValid = false
-    lastS5eThreadCreateCount = 0
-    lastS5eThreadExitCount = 0
-    lastS5eThreadSharedAddressSpaceCount = 0
-    lastS5eThreadHomeCpuMask = 0
-    lastS5eThreadDispatchCpuMask = 0
-    lastS5eThreadSecondaryCpuMask = 0
-    lastS5eThreadDispatchCount = 0
-    lastS5eThreadExactCpuMatchCount = 0
-    lastS5eThreadFutexLockAcquireCount = 0
-    lastS5eThreadFutexLockContentionCount = 0
-    lastS5eThreadTelemetryLockAcquireCount = 0
-    lastS5eThreadTelemetryLockContentionCount = 0
-    s5eThreadPlacementActive = false
-    s5eNextThreadCpu = 1
-}
-
-private func processNextS5eThreadHomeCpu() -> UInt32 {
-    let primary = currentCpuId()
-    let runMask = processSecondaryRunMask()
-    if runMask == 0 { return primary }
-
-    var start = s5eNextThreadCpu
-    if start == 0 || start >= processRunQueueCpuCount { start = 1 }
-    var offset: UInt32 = 0
-    while offset < processRunQueueCpuCount {
-        var cpu = start + offset
-        if cpu >= processRunQueueCpuCount { cpu = 1 + (cpu - processRunQueueCpuCount) }
-        if cpu != primary &&
-           processValidSchedulerCpu(cpu) &&
-           (runMask & processCpuBit(cpu)) != 0 &&
-           smpCpuOnline(cpu) &&
-           smpPerCpuTimerTicks(cpu) != 0 {
-            s5eNextThreadCpu = cpu + 1
-            if s5eNextThreadCpu >= processRunQueueCpuCount { s5eNextThreadCpu = 1 }
-            return cpu
-        }
-        offset += 1
-    }
-    return primary
-}
-
-private func recordS5eThreadCreate(creator: Int, slot: Int, homeCpu: UInt32) {
-    if !s5eThreadPlacementActive { return }
-    let daif = processS5eThreadTelemetryLock()
-    lastS5eThreadCreateCount &+= 1
-    if processSlotValid(creator) &&
-       processSlotValid(slot) &&
-       pTtbr0[slot] == pTtbr0[creator] {
-        lastS5eThreadSharedAddressSpaceCount &+= 1
-    }
-    lastS5eThreadHomeCpuMask |= processCpuBit(homeCpu)
-    if homeCpu != 0 && homeCpu != unassignedCpu {
-        lastS5eThreadSecondaryCpuMask |= processCpuBit(homeCpu)
-    }
-    processS5eThreadTelemetryUnlock(daif)
-}
-
-private func recordS5eThreadExit(_ slot: Int) {
-    if !s5eThreadPlacementActive || !processSlotValid(slot) { return }
-    let daif = processS5eThreadTelemetryLock()
-    let home = pHomeCpu[slot]
-    let homeMask = processCpuBit(home)
-    lastS5eThreadExitCount &+= 1
-    lastS5eThreadDispatchCpuMask |= pDispatchCpuMask[slot]
-    lastS5eThreadDispatchCount &+= pDispatchCount[slot]
-    if home != 0 && home != unassignedCpu {
-        lastS5eThreadSecondaryCpuMask |= homeMask
-    }
-    if pDispatchCpuMask[slot] == homeMask && pDispatchCount[slot] != 0 {
-        lastS5eThreadExactCpuMatchCount &+= 1
-    }
-    processS5eThreadTelemetryUnlock(daif)
-}
-
-private func captureLastS5eThreadFanoutTelemetry() {
-    let daif = processS5eThreadTelemetryLock()
-    lastS5eThreadFutexLockAcquireCount = futexS5eLockAcquireCount()
-    lastS5eThreadFutexLockContentionCount = futexS5eLockContentionCount()
-    lastS5eThreadTelemetryLockAcquireCount = processS5eThreadTelemetryLockAcquireCount()
-    lastS5eThreadTelemetryLockContentionCount = processS5eThreadTelemetryLockContentionCount()
-    lastS5eThreadFanoutTelemetryValid = true
-    processS5eThreadTelemetryUnlock(daif)
-}
-
-private func s5eThreadFanoutWorkersExited() -> Bool {
-    let daif = processS5eThreadTelemetryLock()
-    let created = lastS5eThreadCreateCount
-    let exited = lastS5eThreadExitCount
-    processS5eThreadTelemetryUnlock(daif)
-    return created >= 2 && exited >= created
-}
-
-private func resetLastS5fRunAnyTelemetry() {
-    lastS5fRunAnyTelemetryValid = false
-    lastS5fRunAnyProcessCount = 0
-    lastS5fRunAnySchedulerCpuMask = 0
-    lastS5fRunAnyDispatchCpuMask = 0
-    lastS5fRunAnySecondaryCpuMask = 0
-    lastS5fRunAnyDispatchCount = 0
-    lastS5fRunAnyExactCpuMatchCount = 0
-    lastS5fRunAnyPolicySelectionCount = 0
-    lastS5fRunAnyExitOkCount = 0
-    s5fRunAnyPlacementActive = false
-    s5fNextPlacementCpu = 0
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        s5fRunAnySlots[slot] = -1
-    }
-    processSlotStorageUnlock(daif)
-}
-
-private func processNextS5fRunAnyHomeCpu() -> UInt32 {
+/// The CPU for the next new thread: each running scheduler in turn.
+private func processNextThreadCpu() -> UInt32 {
     let primary = currentCpuId()
     var schedulerMask = processCpuBit(primary) | processSecondaryRunMask()
     if schedulerMask == 0 { schedulerMask = processCpuBit(primary) }
 
-    var start = s5fNextPlacementCpu
+    var start = nextThreadCpu
     if start >= processRunQueueCpuCount { start = 0 }
     var offset: UInt32 = 0
     while offset < processRunQueueCpuCount {
@@ -1817,31 +1419,13 @@ private func processNextS5fRunAnyHomeCpu() -> UInt32 {
            processValidSchedulerCpu(cpu) &&
            cpu < platform.cpuCount &&
            (cpu == primary || (smpCpuOnline(cpu) && smpPerCpuTimerTicks(cpu) != 0)) {
-            s5fNextPlacementCpu = cpu + 1
-            if s5fNextPlacementCpu >= processRunQueueCpuCount { s5fNextPlacementCpu = 0 }
-            lastS5fRunAnyPolicySelectionCount &+= 1
+            nextThreadCpu = cpu + 1
+            if nextThreadCpu >= processRunQueueCpuCount { nextThreadCpu = 0 }
             return cpu
         }
         offset += 1
     }
-
-    lastS5fRunAnyPolicySelectionCount &+= 1
     return primary
-}
-
-private func captureLastS5fRunAnyTelemetry(processCount: UInt64,
-                                           schedulerCpuMask: UInt64,
-                                           dispatchCpuMask: UInt64,
-                                           secondaryCpuMask: UInt64,
-                                           dispatchCount: UInt64,
-                                           exactCpuMatchCount: UInt64) {
-    lastS5fRunAnyProcessCount = processCount
-    lastS5fRunAnySchedulerCpuMask = schedulerCpuMask
-    lastS5fRunAnyDispatchCpuMask = dispatchCpuMask
-    lastS5fRunAnySecondaryCpuMask = secondaryCpuMask
-    lastS5fRunAnyDispatchCount = dispatchCount
-    lastS5fRunAnyExactCpuMatchCount = exactCpuMatchCount
-    lastS5fRunAnyTelemetryValid = true
 }
 
 /// Queue `slot` to run on `cpu`. With `onlyIfBlocked` this does nothing unless the slot
@@ -1977,97 +1561,7 @@ func processDormantSchedulerCpusSelfTest() -> Bool {
 func processDispatchTelemetrySelfTest() -> Bool {
     if processRunQueueCpuCount != smpMaxCpuCount() { return false }
     if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
-    if lastPairDispatchTelemetryValid { return false }
-    if lastPairDispatchCountA != 0 || lastPairDispatchCountB != 0 { return false }
-    if lastPairDispatchCpuMaskA != 0 || lastPairDispatchCpuMaskB != 0 { return false }
-    if lastPairLastDispatchCpuA != unassignedCpu { return false }
-    if lastPairLastDispatchCpuB != unassignedCpu { return false }
-    if lastS5bBatchDispatchTelemetryValid { return false }
-    if lastS5bBatchDispatchCountA != 0 ||
-       lastS5bBatchDispatchCountB != 0 ||
-       lastS5bBatchDispatchCountC != 0 {
-        return false
-    }
-    if lastS5bBatchDispatchCpuMaskA != 0 ||
-       lastS5bBatchDispatchCpuMaskB != 0 ||
-       lastS5bBatchDispatchCpuMaskC != 0 {
-        return false
-    }
-    if lastS5bBatchLastDispatchCpuA != unassignedCpu ||
-       lastS5bBatchLastDispatchCpuB != unassignedCpu ||
-       lastS5bBatchLastDispatchCpuC != unassignedCpu {
-        return false
-    }
-    if lastS5cStressTelemetryValid { return false }
-    if lastS5cStressRounds != 0 || lastS5cStressProcessCount != 0 {
-        return false
-    }
-    if lastS5cStressPrimaryDispatchCount != 0 ||
-       lastS5cStressSecondaryDispatchCount != 0 {
-        return false
-    }
-    if lastS5cStressPrimaryCpuMask != 0 ||
-       lastS5cStressSecondaryCpuMask != 0 {
-        return false
-    }
-    if lastS5cStressSecondaryCpu != unassignedCpu {
-        return false
-    }
-    if lastS5dFanoutTelemetryValid { return false }
-    if lastS5dFanoutProcessCount != 0 ||
-       lastS5dFanoutSchedulerCpuMask != 0 ||
-       lastS5dFanoutDispatchCpuMask != 0 ||
-       lastS5dFanoutSecondaryCpuMask != 0 ||
-       lastS5dFanoutDispatchCount != 0 ||
-       lastS5dFanoutExactCpuMatchCount != 0 {
-        return false
-    }
-    for slot in 0..<processSchedulerCpuSlots {
-        if s5dFanoutSlots[slot] != -1 { return false }
-    }
-    if lastS5eThreadFanoutTelemetryValid { return false }
-    if lastS5eThreadCreateCount != 0 ||
-       lastS5eThreadExitCount != 0 ||
-       lastS5eThreadSharedAddressSpaceCount != 0 ||
-       lastS5eThreadHomeCpuMask != 0 ||
-       lastS5eThreadDispatchCpuMask != 0 ||
-       lastS5eThreadSecondaryCpuMask != 0 ||
-       lastS5eThreadDispatchCount != 0 ||
-       lastS5eThreadExactCpuMatchCount != 0 ||
-       lastS5eThreadFutexLockAcquireCount != 0 ||
-       lastS5eThreadFutexLockContentionCount != 0 ||
-       lastS5eThreadTelemetryLockAcquireCount != 0 ||
-       lastS5eThreadTelemetryLockContentionCount != 0 {
-        return false
-    }
-    if s5eThreadPlacementActive || s5eNextThreadCpu != 1 {
-        return false
-    }
-    if withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockIsLocked($0) } ||
-       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockAcquireCount($0) } != 0 ||
-       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockContentionCount($0) } != 0 {
-        return false
-    }
-    if lastS5fRunAnyTelemetryValid { return false }
-    if lastS5fRunAnyProcessCount != 0 ||
-       lastS5fRunAnySchedulerCpuMask != 0 ||
-       lastS5fRunAnyDispatchCpuMask != 0 ||
-       lastS5fRunAnySecondaryCpuMask != 0 ||
-       lastS5fRunAnyDispatchCount != 0 ||
-       lastS5fRunAnyExactCpuMatchCount != 0 ||
-       lastS5fRunAnyPolicySelectionCount != 0 {
-        return false
-    }
-    if s5fRunAnyPlacementActive || s5fNextPlacementCpu != 0 {
-        return false
-    }
     let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if s5fRunAnySlots[slot] != -1 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
     for slot in processSlotRange() {
         if pLastDispatchCpu[slot] != unassignedCpu ||
            pDispatchCount[slot] != 0 ||
@@ -2111,23 +1605,6 @@ func processSecondaryEl0GateSelfTest() -> Bool {
     return true
 }
 
-func processSecondaryEl0GateHeldSelfTest() -> Bool {
-    if !processSecondaryEl0GateSelfTest() { return false }
-    if processSecondaryRunMask() != 0 { return false }
-    if processSecondaryActiveMask() != 0 { return false }
-    if processSecondaryStopMask() != 0 { return false }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processRunQueueHead[idx] != noProcessSlot { return false }
-        if processRunQueueTail[idx] != noProcessSlot { return false }
-        if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-        cpu += 1
-    }
-    return true
-}
-
 func processAddressSpaceCpuMaskSelfTest() -> Bool {
     if processRunQueueCpuCount != smpMaxCpuCount() { return false }
     if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
@@ -2147,731 +1624,9 @@ func processAddressSpaceCpuMaskSelfTest() -> Bool {
     return true
 }
 
-func processAddressSpaceCpuMaskPostRunSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-
-    var sawPrimaryActivation = false
-    var sawSecondaryActivation = false
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processAddressSpaceActivationCount[idx] != processDispatchTelemetryCount[idx] {
-            return false
-        }
-        if cpu >= platform.cpuCount && processAddressSpaceActivationCount[idx] != 0 {
-            return false
-        }
-        if cpu == primary {
-            sawPrimaryActivation = processAddressSpaceActivationCount[idx] != 0
-        } else if processAddressSpaceActivationCount[idx] != 0 {
-            sawSecondaryActivation = true
-            if smpPerCpuEl0SwitchCount(cpu) == 0 { return false }
-        }
-        cpu += 1
-    }
-    if !sawPrimaryActivation { return false }
-    if platform.cpuCount > 1 && !sawSecondaryActivation { return false }
-
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if pState[slot] == pUnused {
-            if pAddressSpaceCpuMask[slot] != 0 {
-                processSlotStorageUnlock(daif)
-                return false
-            }
-        } else if (pAddressSpaceCpuMask[slot] & ~pDispatchCpuMask[slot]) != 0 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-    return true
-}
-
-func processCoprocPairDispatchTelemetrySelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    if !lastPairDispatchTelemetryValid { return false }
-    if lastPairDispatchCountA == 0 || lastPairDispatchCountB == 0 { return false }
-    let primaryMask = UInt64(1) << Int(primary)
-    let secondary = processFirstSecondarySchedulerCpu()
-    if secondary == unassignedCpu {
-        if lastPairLastDispatchCpuA != primary { return false }
-        if lastPairLastDispatchCpuB != primary { return false }
-        if lastPairDispatchCpuMaskA != primaryMask { return false }
-        if lastPairDispatchCpuMaskB != primaryMask { return false }
-    } else {
-        let secondaryMask = UInt64(1) << Int(secondary)
-        let combined = lastPairDispatchCpuMaskA | lastPairDispatchCpuMaskB
-        if (combined & primaryMask) == 0 { return false }
-        if (combined & secondaryMask) == 0 { return false }
-        if lastPairDispatchCpuMaskA == lastPairDispatchCpuMaskB { return false }
-        if lastPairLastDispatchCpuA != primary && lastPairLastDispatchCpuA != secondary {
-            return false
-        }
-        if lastPairLastDispatchCpuB != primary && lastPairLastDispatchCpuB != secondary {
-            return false
-        }
-        if processDispatchTelemetryCount[Int(secondary)] == 0 { return false }
-        if smpPerCpuEl0SwitchCount(secondary) == 0 { return false }
-        if (processSecondaryRunMask() & secondaryMask) != 0 { return false }
-        if (processSecondaryActiveMask() & secondaryMask) != 0 { return false }
-    }
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        if platform.cpuCount == 1 || cpu >= platform.cpuCount {
-            if cpu != primary {
-                if processDispatchTelemetryCount[Int(cpu)] != 0 { return false }
-                if smpPerCpuEl0SwitchCount(cpu) != 0 { return false }
-            }
-        }
-        cpu += 1
-    }
-    return true
-}
-
-private func processS5bPlacementTelemetryFail(_ code: UInt64) -> Bool {
-    uartPuts("S5b placement telemetry fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-func processS5bPlacementTelemetrySelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5bPlacementTelemetryFail(1)
-    }
-    if !lastS5bBatchDispatchTelemetryValid {
-        return processS5bPlacementTelemetryFail(2)
-    }
-    if lastS5bBatchDispatchCountA == 0 ||
-       lastS5bBatchDispatchCountB == 0 ||
-       lastS5bBatchDispatchCountC == 0 {
-        return processS5bPlacementTelemetryFail(3)
-    }
-
-    let primaryMask = processCpuBit(primary)
-    let secondary = processFirstSecondarySchedulerCpu()
-    if secondary == unassignedCpu {
-        if lastS5bBatchLastDispatchCpuA != primary ||
-           lastS5bBatchLastDispatchCpuB != primary ||
-           lastS5bBatchLastDispatchCpuC != primary {
-            return processS5bPlacementTelemetryFail(4)
-        }
-        if lastS5bBatchDispatchCpuMaskA != primaryMask ||
-           lastS5bBatchDispatchCpuMaskB != primaryMask ||
-           lastS5bBatchDispatchCpuMaskC != primaryMask {
-            return processS5bPlacementTelemetryFail(5)
-        }
-    } else {
-        let secondaryMask = lastS5bBatchDispatchCpuMaskB
-        if secondaryMask == 0 || (secondaryMask & primaryMask) != 0 {
-            return processS5bPlacementTelemetryFail(6)
-        }
-        var batchSecondary = unassignedCpu
-        var cpu: UInt32 = 0
-        while cpu < processRunQueueCpuCount {
-            if secondaryMask == processCpuBit(cpu) {
-                batchSecondary = cpu
-                break
-            }
-            cpu += 1
-        }
-        if batchSecondary == unassignedCpu ||
-           !processValidSchedulerCpu(batchSecondary) ||
-           !smpCpuOnline(batchSecondary) {
-            return processS5bPlacementTelemetryFail(7)
-        }
-        if lastS5bBatchLastDispatchCpuA != primary {
-            return processS5bPlacementTelemetryFail(8)
-        }
-        if lastS5bBatchDispatchCpuMaskA != primaryMask {
-            return processS5bPlacementTelemetryFail(9)
-        }
-        if lastS5bBatchDispatchCpuMaskB != secondaryMask {
-            return processS5bPlacementTelemetryFail(10)
-        }
-        if lastS5bBatchDispatchCpuMaskC != primaryMask {
-            return processS5bPlacementTelemetryFail(11)
-        }
-        if processRunQueueEnqueueCount[Int(batchSecondary)] == 0 {
-            return processS5bPlacementTelemetryFail(12)
-        }
-        if processRunQueueDispatchCount[Int(batchSecondary)] == 0 {
-            return processS5bPlacementTelemetryFail(13)
-        }
-        if processDispatchTelemetryCount[Int(batchSecondary)] <
-           lastS5bBatchDispatchCountB {
-            return processS5bPlacementTelemetryFail(14)
-        }
-        if smpPerCpuEl0SwitchCount(batchSecondary) == 0 {
-            return processS5bPlacementTelemetryFail(15)
-        }
-        if (processSecondaryRunMask() & secondaryMask) != 0 {
-            return processS5bPlacementTelemetryFail(16)
-        }
-        if (processSecondaryActiveMask() & secondaryMask) != 0 {
-            return processS5bPlacementTelemetryFail(17)
-        }
-    }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processRunQueueHead[idx] != noProcessSlot {
-            return processS5bPlacementTelemetryFail(18)
-        }
-        if processRunQueueTail[idx] != noProcessSlot {
-            return processS5bPlacementTelemetryFail(19)
-        }
-        if !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5bPlacementTelemetryFail(20)
-        }
-        if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5bPlacementTelemetryFail(21)
-        }
-        cpu += 1
-    }
-    return true
-}
-
-private func processS5cPlacementStressFail(_ code: UInt64) -> Bool {
-    uartPuts("S5c placement stress fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-func processS5cPlacementStressSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5cPlacementStressFail(1)
-    }
-    if !lastS5cStressTelemetryValid {
-        return processS5cPlacementStressFail(2)
-    }
-    if lastS5cStressRounds != s5cPlacementStressRounds {
-        return processS5cPlacementStressFail(3)
-    }
-    let expectedProcessCount =
-        (s5cPlacementStressRounds * 2) + s5cPlacementStressCpu0TailCount
-    if lastS5cStressProcessCount != expectedProcessCount {
-        return processS5cPlacementStressFail(4)
-    }
-    if lastS5cStressPrimaryDispatchCount == 0 ||
-       lastS5cStressSecondaryDispatchCount == 0 {
-        return processS5cPlacementStressFail(5)
-    }
-
-    let primaryMask = processCpuBit(primary)
-    if lastS5cStressPrimaryCpuMask != primaryMask {
-        return processS5cPlacementStressFail(6)
-    }
-
-    let secondary = processFirstSecondarySchedulerCpu()
-    if secondary == unassignedCpu {
-        if lastS5cStressSecondaryCpu != primary {
-            return processS5cPlacementStressFail(7)
-        }
-        if lastS5cStressSecondaryCpuMask != primaryMask {
-            return processS5cPlacementStressFail(8)
-        }
-    } else {
-        if lastS5cStressSecondaryCpu == primary ||
-           lastS5cStressSecondaryCpu == unassignedCpu {
-            return processS5cPlacementStressFail(9)
-        }
-        if !processValidSchedulerCpu(lastS5cStressSecondaryCpu) ||
-           !smpCpuOnline(lastS5cStressSecondaryCpu) {
-            return processS5cPlacementStressFail(10)
-        }
-        let secondaryMask = processCpuBit(lastS5cStressSecondaryCpu)
-        if lastS5cStressSecondaryCpuMask != secondaryMask {
-            return processS5cPlacementStressFail(11)
-        }
-        let secondaryIdx = Int(lastS5cStressSecondaryCpu)
-        if processRunQueueEnqueueCount[secondaryIdx] < s5cPlacementStressRounds {
-            return processS5cPlacementStressFail(12)
-        }
-        if processRunQueueDispatchCount[secondaryIdx] <
-           lastS5cStressSecondaryDispatchCount {
-            return processS5cPlacementStressFail(13)
-        }
-        if processDispatchTelemetryCount[secondaryIdx] <
-           lastS5cStressSecondaryDispatchCount {
-            return processS5cPlacementStressFail(14)
-        }
-        if smpPerCpuEl0SwitchCount(lastS5cStressSecondaryCpu) == 0 {
-            return processS5cPlacementStressFail(15)
-        }
-        if (processSecondaryRunMask() & secondaryMask) != 0 {
-            return processS5cPlacementStressFail(16)
-        }
-        if (processSecondaryActiveMask() & secondaryMask) != 0 {
-            return processS5cPlacementStressFail(17)
-        }
-    }
-
-    if lastS5cStressRunQueueLockAcquireCount == 0 {
-        return processS5cPlacementStressFail(18)
-    }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
-            return processS5cPlacementStressFail(19)
-        }
-        if processRunQueueHead[idx] != noProcessSlot {
-            return processS5cPlacementStressFail(20)
-        }
-        if processRunQueueTail[idx] != noProcessSlot {
-            return processS5cPlacementStressFail(21)
-        }
-        if !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5cPlacementStressFail(22)
-        }
-        if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5cPlacementStressFail(23)
-        }
-        cpu += 1
-    }
-    return true
-}
-
-private func processS5dFanoutFail(_ code: UInt64) -> Bool {
-    uartPuts("S5d fanout fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-func processS5dFanoutSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5dFanoutFail(1)
-    }
-    if !lastS5dFanoutTelemetryValid {
-        return processS5dFanoutFail(2)
-    }
-    let primaryMask = processCpuBit(primary)
-    if (lastS5dFanoutSchedulerCpuMask & primaryMask) == 0 {
-        return processS5dFanoutFail(3)
-    }
-    if lastS5dFanoutDispatchCpuMask != lastS5dFanoutSchedulerCpuMask {
-        return processS5dFanoutFail(4)
-    }
-    if lastS5dFanoutExactCpuMatchCount != lastS5dFanoutProcessCount {
-        return processS5dFanoutFail(5)
-    }
-    if lastS5dFanoutDispatchCount < lastS5dFanoutProcessCount {
-        return processS5dFanoutFail(6)
-    }
-    if platform.cpuCount > 1 {
-        if lastS5dFanoutSecondaryCpuMask == 0 {
-            return processS5dFanoutFail(7)
-        }
-        if (lastS5dFanoutSecondaryCpuMask & primaryMask) != 0 {
-            return processS5dFanoutFail(8)
-        }
-    } else if lastS5dFanoutSecondaryCpuMask != 0 {
-        return processS5dFanoutFail(9)
-    }
-
-    var expectedCount: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let bit = processCpuBit(cpu)
-        if (lastS5dFanoutSchedulerCpuMask & bit) != 0 {
-            expectedCount &+= 1
-            if cpu >= platform.cpuCount || !processValidSchedulerCpu(cpu) {
-                return processS5dFanoutFail(10)
-            }
-            if cpu != primary && !smpCpuOnline(cpu) {
-                return processS5dFanoutFail(11)
-            }
-            if processDispatchTelemetryCount[Int(cpu)] == 0 {
-                return processS5dFanoutFail(12)
-            }
-            if smpPerCpuEl0SwitchCount(cpu) == 0 {
-                return processS5dFanoutFail(13)
-            }
-        }
-        cpu += 1
-    }
-    if expectedCount != lastS5dFanoutProcessCount {
-        return processS5dFanoutFail(14)
-    }
-
-    if (processSecondaryRunMask() & lastS5dFanoutSecondaryCpuMask) != 0 {
-        return processS5dFanoutFail(15)
-    }
-    if (processSecondaryActiveMask() & lastS5dFanoutSecondaryCpuMask) != 0 {
-        return processS5dFanoutFail(16)
-    }
-    if (processSecondaryStopMask() & lastS5dFanoutSecondaryCpuMask) != 0 {
-        return processS5dFanoutFail(17)
-    }
-
-    cpu = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
-            return processS5dFanoutFail(18)
-        }
-        if processRunQueueHead[idx] != noProcessSlot {
-            return processS5dFanoutFail(19)
-        }
-        if processRunQueueTail[idx] != noProcessSlot {
-            return processS5dFanoutFail(20)
-        }
-        if !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5dFanoutFail(21)
-        }
-        if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5dFanoutFail(22)
-        }
-        cpu += 1
-    }
-    return true
-}
-
-private func processS5eThreadFanoutFail(_ code: UInt64) -> Bool {
-    uartPuts("S5e thread fanout fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-func processS5eThreadFanoutSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5eThreadFanoutFail(1)
-    }
-    if !lastS5eThreadFanoutTelemetryValid {
-        return processS5eThreadFanoutFail(2)
-    }
-    if s5eThreadPlacementActive {
-        return processS5eThreadFanoutFail(3)
-    }
-    if lastS5eThreadCreateCount != 2 ||
-       lastS5eThreadExitCount != 2 ||
-       lastS5eThreadSharedAddressSpaceCount != 2 {
-        return processS5eThreadFanoutFail(4)
-    }
-    if lastS5eThreadDispatchCount < lastS5eThreadExitCount {
-        return processS5eThreadFanoutFail(5)
-    }
-    if lastS5eThreadDispatchCpuMask == 0 ||
-       lastS5eThreadHomeCpuMask == 0 ||
-       lastS5eThreadDispatchCpuMask != lastS5eThreadHomeCpuMask {
-        return processS5eThreadFanoutFail(6)
-    }
-    if lastS5eThreadExactCpuMatchCount != lastS5eThreadExitCount {
-        return processS5eThreadFanoutFail(7)
-    }
-    if lastS5eThreadFutexLockAcquireCount == 0 ||
-       !futexS5eLockBoundaryHeldSelfTest() ||
-       !futexS5eWaitTableIdleSelfTest() {
-        return processS5eThreadFanoutFail(8)
-    }
-    if lastS5eThreadTelemetryLockAcquireCount == 0 ||
-       withUnsafeMutablePointer(to: &s5eThreadTelemetrySpinLock) { spinLockIsLocked($0) } {
-        return processS5eThreadFanoutFail(9)
-    }
-
-    let primaryMask = processCpuBit(primary)
-    if platform.cpuCount > 1 {
-        if lastS5eThreadSecondaryCpuMask == 0 {
-            return processS5eThreadFanoutFail(10)
-        }
-        if (lastS5eThreadSecondaryCpuMask & primaryMask) != 0 {
-            return processS5eThreadFanoutFail(11)
-        }
-        if (lastS5eThreadDispatchCpuMask & lastS5eThreadSecondaryCpuMask) !=
-           lastS5eThreadSecondaryCpuMask {
-            return processS5eThreadFanoutFail(12)
-        }
-    } else if lastS5eThreadSecondaryCpuMask != 0 ||
-              lastS5eThreadDispatchCpuMask != primaryMask {
-        return processS5eThreadFanoutFail(13)
-    }
-
-    if (processSecondaryRunMask() & lastS5eThreadSecondaryCpuMask) != 0 {
-        return processS5eThreadFanoutFail(14)
-    }
-    if (processSecondaryActiveMask() & lastS5eThreadSecondaryCpuMask) != 0 {
-        return processS5eThreadFanoutFail(15)
-    }
-    if (processSecondaryStopMask() & lastS5eThreadSecondaryCpuMask) != 0 {
-        return processS5eThreadFanoutFail(16)
-    }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        let bit = processCpuBit(cpu)
-        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
-            return processS5eThreadFanoutFail(17)
-        }
-        if processRunQueueHead[idx] != noProcessSlot ||
-           processRunQueueTail[idx] != noProcessSlot ||
-           !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5eThreadFanoutFail(18)
-        }
-        if (lastS5eThreadDispatchCpuMask & bit) != 0 {
-            if cpu >= platform.cpuCount || !processValidSchedulerCpu(cpu) {
-                return processS5eThreadFanoutFail(19)
-            }
-            if cpu != primary && !smpCpuOnline(cpu) {
-                return processS5eThreadFanoutFail(20)
-            }
-            if processDispatchTelemetryCount[idx] == 0 ||
-               smpPerCpuEl0SwitchCount(cpu) == 0 {
-                return processS5eThreadFanoutFail(21)
-            }
-        } else if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5eThreadFanoutFail(22)
-        }
-        cpu += 1
-    }
-    return true
-}
-
-private func processS5fRunAnyPlacementFail(_ code: UInt64) -> Bool {
-    uartPuts("S5f run-any placement fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-func processS5fRunAnyPlacementSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5fRunAnyPlacementFail(1)
-    }
-    if !lastS5fRunAnyTelemetryValid {
-        return processS5fRunAnyPlacementFail(2)
-    }
-    if s5fRunAnyPlacementActive {
-        return processS5fRunAnyPlacementFail(3)
-    }
-    if lastS5fRunAnyProcessCount == 0 ||
-       lastS5fRunAnyPolicySelectionCount != lastS5fRunAnyProcessCount {
-        return processS5fRunAnyPlacementFail(4)
-    }
-    let primaryMask = processCpuBit(primary)
-    if (lastS5fRunAnySchedulerCpuMask & primaryMask) == 0 {
-        return processS5fRunAnyPlacementFail(5)
-    }
-    if lastS5fRunAnyDispatchCpuMask != lastS5fRunAnySchedulerCpuMask {
-        return processS5fRunAnyPlacementFail(6)
-    }
-    if lastS5fRunAnyExactCpuMatchCount != lastS5fRunAnyProcessCount {
-        return processS5fRunAnyPlacementFail(7)
-    }
-    if lastS5fRunAnyDispatchCount < lastS5fRunAnyProcessCount {
-        return processS5fRunAnyPlacementFail(8)
-    }
-    if platform.cpuCount > 1 {
-        if lastS5fRunAnySecondaryCpuMask == 0 {
-            return processS5fRunAnyPlacementFail(9)
-        }
-        if (lastS5fRunAnySecondaryCpuMask & primaryMask) != 0 {
-            return processS5fRunAnyPlacementFail(10)
-        }
-        if (lastS5fRunAnySchedulerCpuMask & ~primaryMask) != lastS5fRunAnySecondaryCpuMask {
-            return processS5fRunAnyPlacementFail(11)
-        }
-    } else if lastS5fRunAnySecondaryCpuMask != 0 ||
-              lastS5fRunAnyDispatchCpuMask != primaryMask {
-        return processS5fRunAnyPlacementFail(12)
-    }
-
-    if (processSecondaryRunMask() & lastS5fRunAnySecondaryCpuMask) != 0 {
-        return processS5fRunAnyPlacementFail(13)
-    }
-    if (processSecondaryActiveMask() & lastS5fRunAnySecondaryCpuMask) != 0 {
-        return processS5fRunAnyPlacementFail(14)
-    }
-    if (processSecondaryStopMask() & lastS5fRunAnySecondaryCpuMask) != 0 {
-        return processS5fRunAnyPlacementFail(15)
-    }
-
-    var expectedCount: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        let bit = processCpuBit(cpu)
-        if withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockIsLocked($0) }) {
-            return processS5fRunAnyPlacementFail(16)
-        }
-        if processRunQueueHead[idx] != noProcessSlot ||
-           processRunQueueTail[idx] != noProcessSlot ||
-           !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5fRunAnyPlacementFail(17)
-        }
-        if (lastS5fRunAnySchedulerCpuMask & bit) != 0 {
-            expectedCount &+= 1
-            if cpu >= platform.cpuCount || !processValidSchedulerCpu(cpu) {
-                return processS5fRunAnyPlacementFail(18)
-            }
-            if cpu != primary && !smpCpuOnline(cpu) {
-                return processS5fRunAnyPlacementFail(19)
-            }
-            if processDispatchTelemetryCount[idx] == 0 ||
-               smpPerCpuEl0SwitchCount(cpu) == 0 {
-                return processS5fRunAnyPlacementFail(20)
-            }
-        } else if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5fRunAnyPlacementFail(21)
-        }
-        cpu += 1
-    }
-    if expectedCount == 0 || expectedCount > lastS5fRunAnyProcessCount {
-        return processS5fRunAnyPlacementFail(22)
-    }
-    return true
-}
-
-func processMultiCpuSchedulerPostRunSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    if processRunQueueEnqueueCount[Int(primary)] == 0 { return false }
-    if processRunQueueDispatchCount[Int(primary)] == 0 { return false }
-    if processDispatchTelemetryCount[Int(primary)] == 0 { return false }
-    if processDispatchTelemetryCount[Int(primary)] != smpPerCpuEl0SwitchCount(primary) {
-        return false
-    }
-    if processSecondaryRunMask() != 0 { return false }
-    if processSecondaryActiveMask() != 0 { return false }
-
-    var sawSecondaryDispatch = false
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processRunQueueHead[idx] != noProcessSlot { return false }
-        if processRunQueueTail[idx] != noProcessSlot { return false }
-        if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-        if cpu != primary && processDispatchTelemetryCount[idx] != 0 {
-            sawSecondaryDispatch = true
-            if smpPerCpuEl0SwitchCount(cpu) == 0 { return false }
-        }
-        cpu += 1
-    }
-    return platform.cpuCount > 1 ? sawSecondaryDispatch : true
-}
-
-func processRunQueueNoSecondaryExecutionSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    if processRunQueueEnqueueCount[Int(primary)] == 0 { return false }
-    if processRunQueueDispatchCount[Int(primary)] == 0 { return false }
-    if smpPerCpuProcessRunQueueHead(primary) != noProcessSlot { return false }
-    if smpPerCpuProcessRunQueueTail(primary) != noProcessSlot { return false }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processRunQueueHead[idx] != noProcessSlot { return false }
-        if processRunQueueTail[idx] != noProcessSlot { return false }
-        if cpu != primary {
-            if processRunQueueEnqueueCount[idx] != 0 { return false }
-            if processRunQueueDispatchCount[idx] != 0 { return false }
-            if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-        }
-        cpu += 1
-    }
-    return true
-}
-
 func processAddressSpaceTlbFlushFacadeSelfTest() -> Bool {
     if !addressSpaceTlbFlushFacadeSelfTest() { return false }
     return processCurrentAddressSpaceActiveCpuMask() == addressSpaceCurrentCpuTlbMask()
-}
-
-func processAddressSpaceTlbFlushPostRunSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if pState[slot] == pUnused { continue }
-        if (pAddressSpaceCpuMask[slot] & ~processAddressSpaceActiveCpuMaskForSlot(slot)) != 0 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-    return processAddressSpaceCpuMaskPostRunSelfTest()
-}
-
-func processNoSecondarySchedulerDispatchSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    if processRunQueueEnqueueCount[Int(primary)] == 0 { return false }
-    if processRunQueueDispatchCount[Int(primary)] == 0 { return false }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if smpPerCpuProcessSchedulerContext(cpu) != schedulerContextAddressForCpu(cpu) {
-            return false
-        }
-        if cpu != primary {
-            if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-            if processRunQueueEnqueueCount[idx] != 0 { return false }
-            if processRunQueueDispatchCount[idx] != 0 { return false }
-            if smpPerCpuEl0SwitchCount(cpu) != 0 { return false }
-        }
-        cpu += 1
-    }
-    return true
-}
-
-func processDispatchTelemetryNoSecondarySelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-
-    let primaryIdx = Int(primary)
-    if processDispatchTelemetryCount[primaryIdx] == 0 { return false }
-    if processDispatchTelemetryCount[primaryIdx] != smpPerCpuEl0SwitchCount(primary) {
-        return false
-    }
-    if processDispatchTelemetryCount[primaryIdx] != processRunQueueDispatchCount[primaryIdx] {
-        return false
-    }
-
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if pDispatchCount[slot] == 0 {
-            if pLastDispatchCpu[slot] != unassignedCpu || pDispatchCpuMask[slot] != 0 {
-                processSlotStorageUnlock(daif)
-                return false
-            }
-            continue
-        }
-        if pLastDispatchCpu[slot] != primary ||
-           pHomeCpu[slot] != primary ||
-           pDispatchCpuMask[slot] != (UInt64(1) << Int(primary)) {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if cpu != primary {
-            if processDispatchTelemetryCount[idx] != 0 { return false }
-            if processRunQueueDispatchCount[idx] != 0 { return false }
-            if smpPerCpuEl0SwitchCount(cpu) != 0 { return false }
-        }
-        cpu += 1
-    }
-    return true
 }
 
 func processIsActive() -> Bool { currentProcessSlot() >= 0 }
@@ -3352,454 +2107,9 @@ func processRunElf(_ image: consuming ProgramImage, packed: UInt, packedLen: UIn
     return code
 }
 
-/// Kernel-internal observability: number of process slots currently in use
-/// (state != pUnused). Used by the QW3 orphan-reap self-test (no ABI surface).
-func processLiveSlotCount() -> Int {
-    var n = 0
-    let daif = processSlotStorageLock()
-    for i in processSlotRange() where pState[i] != pUnused { n += 1 }
-    processSlotStorageUnlock(daif)
-    return n
-}
-
-/// QW3 self-test driver: launch `image` as a top-level process (parent -1) that
-/// forks a child and exits WITHOUT waiting (orphaning it), reap that parent —
-/// which adopts the still-live child to the kernel and flags it an orphan — then
-/// drive the scheduler until every user slot is free again, i.e. until the kernel
-/// has collected the orphaned child's zombie. Returns false if the parent could
-/// not be launched. Hangs (caught by the test driver's timeout) only if the
-/// orphan is never collected — exactly the leak this milestone fixes.
-func processOrphanReapRound(_ image: borrowing ProgramImage,
-                            packed: UInt, packedLen: UInt, argc: Int) -> Bool {
-    let p = createProcess(image, packed: packed, packedLen: packedLen,
-                          argc: argc, parent: -1)
-    if p < 0 { return false }
-    schedule(until: { pState[p] == pZombie && pSchedulerQuiesced[p] })
-    reapProcess(p)
-    schedule(until: { processLiveSlotCount() == 0 })
-    return true
-}
-
-/// Run two top-level processes concurrently; return when both have exited.
-func processRunPair(_ imageA: borrowing ProgramImage, _ pa: UInt, _ na: UInt, _ ca: Int,
-                    _ imageB: borrowing ProgramImage, _ pb: UInt, _ nb: UInt, _ cb: Int) {
-    let secondary = processFirstSecondarySchedulerCpu()
-    if secondary != unassignedCpu {
-        processStartSecondaryScheduler(cpu: secondary)
-    }
-    let a = createProcess(imageA, packed: pa, packedLen: na, argc: ca,
-                          parent: -1, inherit: .all, inheritSpecsVA: 0,
-                          inheritSpecCount: 0, homeCpu: 0)
-    let bHome = secondary == unassignedCpu ? UInt32(0) : secondary
-    let b = createProcess(imageB, packed: pb, packedLen: nb, argc: cb,
-                          parent: -1, inherit: .all, inheritSpecsVA: 0,
-                          inheritSpecCount: 0, homeCpu: bHome)
-    if a < 0 || b < 0 {
-        kpanic("createProcess (pair) failed")
-    }
-    schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
-                      pState[b] == pZombie && pSchedulerQuiesced[b] })
-    if secondary != unassignedCpu {
-        processStopSecondaryScheduler(cpu: secondary)
-    }
-    captureLastPairDispatchTelemetry(a, b)
-    reapProcess(a)
-    reapProcess(b)
-}
-
-/// Run a bounded S5b placement batch under the restricted secondary EL0 gate.
-func processRunS5bPlacementBatch(_ image: borrowing ProgramImage,
-                                 _ pa: UInt, _ na: UInt, _ ca: Int,
-                                 _ pb: UInt, _ nb: UInt, _ cb: Int,
-                                 _ pc: UInt, _ nc: UInt, _ cc: Int) {
-    let secondary = processFirstSecondarySchedulerCpu()
-    if secondary != unassignedCpu {
-        processStartSecondaryScheduler(cpu: secondary)
-    }
-    let a = createProcess(image, packed: pa, packedLen: na, argc: ca,
-                          parent: -1, inherit: .all, inheritSpecsVA: 0,
-                          inheritSpecCount: 0, homeCpu: 0)
-    let secondaryHome = secondary == unassignedCpu ? UInt32(0) : secondary
-    let b = createProcess(image, packed: pb, packedLen: nb, argc: cb,
-                          parent: -1, inherit: .all, inheritSpecsVA: 0,
-                          inheritSpecCount: 0, homeCpu: secondaryHome)
-    if a < 0 || b < 0 {
-        kpanic("createProcess (S5b placement batch) failed")
-    }
-    schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
-                      pState[b] == pZombie && pSchedulerQuiesced[b] })
-    if secondary != unassignedCpu {
-        processStopSecondaryScheduler(cpu: secondary)
-    }
-    let cHome: UInt32 = 0
-    let c = createProcess(image, packed: pc, packedLen: nc, argc: cc,
-                          parent: -1, inherit: .all, inheritSpecsVA: 0,
-                          inheritSpecCount: 0, homeCpu: cHome)
-    if c < 0 {
-        kpanic("createProcess (S5b placement batch tail) failed")
-    }
-    schedule(until: { pState[c] == pZombie && pSchedulerQuiesced[c] })
-    smpLoadBarrier()
-    captureLastS5bBatchDispatchTelemetry(a, b, c)
-    reapProcess(a)
-    reapProcess(b)
-    reapProcess(c)
-}
-
-/// Run repeated independent EL0 placement rounds through the restricted gate.
-func processRunS5cPlacementStress(_ image: borrowing ProgramImage,
-                                  _ primaryPacked: UInt, _ primaryPackedLen: UInt, _ primaryArgc: Int,
-                                  _ secondaryPacked: UInt, _ secondaryPackedLen: UInt, _ secondaryArgc: Int,
-                                  _ tailPacked: UInt, _ tailPackedLen: UInt, _ tailArgc: Int) {
-    let primary = currentCpuId()
-    let secondary = processFirstSecondarySchedulerCpu()
-    let secondaryHome = secondary == unassignedCpu ? primary : secondary
-
-    if secondary != unassignedCpu {
-        processStartSecondaryScheduler(cpu: secondary)
-    }
-
-    var rounds: UInt64 = 0
-    var processCount: UInt64 = 0
-    var primaryDispatchCount: UInt64 = 0
-    var secondaryDispatchCount: UInt64 = 0
-    var primaryCpuMask: UInt64 = 0
-    var secondaryCpuMask: UInt64 = 0
-
-    while rounds < s5cPlacementStressRounds {
-        let a = createProcess(image, packed: primaryPacked,
-                              packedLen: primaryPackedLen, argc: primaryArgc,
-                              parent: -1, inherit: .all, inheritSpecsVA: 0,
-                              inheritSpecCount: 0, homeCpu: primary)
-        let b = createProcess(image, packed: secondaryPacked,
-                              packedLen: secondaryPackedLen, argc: secondaryArgc,
-                              parent: -1, inherit: .all, inheritSpecsVA: 0,
-                              inheritSpecCount: 0, homeCpu: secondaryHome)
-        if a < 0 || b < 0 {
-            kpanic("createProcess (S5c placement stress) failed")
-        }
-
-        schedule(until: { pState[a] == pZombie && pSchedulerQuiesced[a] &&
-                          pState[b] == pZombie && pSchedulerQuiesced[b] })
-        smpLoadBarrier()
-        primaryDispatchCount &+= pDispatchCount[a]
-        secondaryDispatchCount &+= pDispatchCount[b]
-        primaryCpuMask |= pDispatchCpuMask[a]
-        secondaryCpuMask |= pDispatchCpuMask[b]
-        processCount &+= 2
-        reapProcess(a)
-        reapProcess(b)
-        rounds &+= 1
-    }
-
-    if secondary != unassignedCpu {
-        processStopSecondaryScheduler(cpu: secondary)
-    }
-
-    var tails: UInt64 = 0
-    while tails < s5cPlacementStressCpu0TailCount {
-        let c = createProcess(image, packed: tailPacked,
-                              packedLen: tailPackedLen, argc: tailArgc,
-                              parent: -1, inherit: .all, inheritSpecsVA: 0,
-                              inheritSpecCount: 0, homeCpu: primary)
-        if c < 0 {
-            kpanic("createProcess (S5c placement stress tail) failed")
-        }
-        schedule(until: { pState[c] == pZombie && pSchedulerQuiesced[c] })
-        smpLoadBarrier()
-        primaryDispatchCount &+= pDispatchCount[c]
-        primaryCpuMask |= pDispatchCpuMask[c]
-        processCount &+= 1
-        reapProcess(c)
-        tails &+= 1
-    }
-
-    captureLastS5cPlacementStressTelemetry(
-        rounds: rounds,
-        processCount: processCount,
-        primaryDispatchCount: primaryDispatchCount,
-        secondaryDispatchCount: secondaryDispatchCount,
-        primaryCpuMask: primaryCpuMask,
-        secondaryCpuMask: secondaryCpuMask,
-        secondaryCpu: secondaryHome)
-}
-
-/// Run one independent EL0 process on each available scheduler CPU.
-func processRunS5dFanout(_ image: borrowing ProgramImage,
-                         _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
-    let primary = currentCpuId()
-    var idx = 0
-    while idx < processSchedulerCpuSlots {
-        s5dFanoutSlots[idx] = -1
-        idx += 1
-    }
-
-    var startedSecondaryMask: UInt64 = 0
-    var schedulerCpuMask = processCpuBit(primary)
-    var processCount = 0
-
-    let primarySlot = createProcess(image, packed: packed, packedLen: packedLen,
-                                    argc: argc, parent: -1, inherit: .all,
-                                    inheritSpecsVA: 0, inheritSpecCount: 0,
-                                    homeCpu: primary)
-    if primarySlot < 0 {
-        kpanic("createProcess (S5d fanout primary) failed")
-    }
-    s5dFanoutSlots[processCount] = primarySlot
-    processCount += 1
-
-    var cpu: UInt32 = 1
-    while cpu < processRunQueueCpuCount &&
-          cpu < platform.cpuCount &&
-          processCount < processSchedulerCpuSlots {
-        if processValidSchedulerCpu(cpu) &&
-           smpCpuOnline(cpu) &&
-           smpPerCpuTimerTicks(cpu) != 0 {
-            processStartSecondaryScheduler(cpu: cpu)
-            let bit = processCpuBit(cpu)
-            startedSecondaryMask |= bit
-            schedulerCpuMask |= bit
-
-            let slot = createProcess(image, packed: packed, packedLen: packedLen,
-                                     argc: argc, parent: -1, inherit: .all,
-                                     inheritSpecsVA: 0, inheritSpecCount: 0,
-                                     homeCpu: cpu)
-            if slot < 0 {
-                kpanic("createProcess (S5d fanout secondary) failed")
-            }
-            s5dFanoutSlots[processCount] = slot
-            processCount += 1
-        }
-        cpu += 1
-    }
-
-    schedule(until: {
-        var slotIndex = 0
-        while slotIndex < processCount {
-            let slot = s5dFanoutSlots[slotIndex]
-            if slot < 0 ||
-               pState[slot] != pZombie ||
-               !pSchedulerQuiesced[slot] {
-                return false
-            }
-            slotIndex += 1
-        }
-        return true
-    })
-
-    cpu = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        let bit = processCpuBit(cpu)
-        if (startedSecondaryMask & bit) != 0 {
-            processStopSecondaryScheduler(cpu: cpu)
-        }
-        cpu += 1
-    }
-
-    smpLoadBarrier()
-    var dispatchCpuMask: UInt64 = 0
-    var secondaryCpuMask: UInt64 = 0
-    var dispatchCount: UInt64 = 0
-    var exactCpuMatchCount: UInt64 = 0
-    idx = 0
-    while idx < processCount {
-        let slot = s5dFanoutSlots[idx]
-        let home = pHomeCpu[slot]
-        let homeMask = processCpuBit(home)
-        if home != primary {
-            secondaryCpuMask |= homeMask
-        }
-        dispatchCpuMask |= pDispatchCpuMask[slot]
-        dispatchCount &+= pDispatchCount[slot]
-        if pDispatchCpuMask[slot] == homeMask && pDispatchCount[slot] != 0 {
-            exactCpuMatchCount &+= 1
-        }
-        idx += 1
-    }
-    captureLastS5dFanoutTelemetry(
-        processCount: UInt64(processCount),
-        schedulerCpuMask: schedulerCpuMask,
-        dispatchCpuMask: dispatchCpuMask,
-        secondaryCpuMask: secondaryCpuMask,
-        dispatchCount: dispatchCount,
-        exactCpuMatchCount: exactCpuMatchCount)
-
-    idx = 0
-    while idx < processCount {
-        reapProcess(s5dFanoutSlots[idx])
-        s5dFanoutSlots[idx] = -1
-        idx += 1
-    }
-}
-
-/// Run the native thread/futex demo while S5e places created threads on
-/// secondary scheduler CPUs that share the same TTBR0 as the creator.
-func processRunS5eThreadFanout(_ image: borrowing ProgramImage,
-                               _ packed: UInt, _ packedLen: UInt, _ argc: Int) -> Int {
-    let primary = currentCpuId()
-    var startedSecondaryMask: UInt64 = 0
-    resetLastS5eThreadFanoutTelemetry()
-
-    var cpu: UInt32 = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        if processValidSchedulerCpu(cpu) &&
-           smpCpuOnline(cpu) &&
-           smpPerCpuTimerTicks(cpu) != 0 {
-            processStartSecondaryScheduler(cpu: cpu)
-            startedSecondaryMask |= processCpuBit(cpu)
-        }
-        cpu += 1
-    }
-
-    s5eThreadPlacementActive = true
-    let slot = createProcess(image, packed: packed, packedLen: packedLen,
-                             argc: argc, parent: -1, inherit: .all,
-                             inheritSpecsVA: 0, inheritSpecCount: 0,
-                             homeCpu: primary)
-    if slot < 0 {
-        kpanic("createProcess (S5e thread fanout) failed")
-    }
-
-    schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
-    let code = pExit[slot]
-    if code == 0 {
-        // The parent observes worker completion through a futex before a worker
-        // necessarily reaches SYS_exit and records S5e telemetry.
-        schedule(until: { s5eThreadFanoutWorkersExited() })
-    }
-
-    cpu = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        let bit = processCpuBit(cpu)
-        if (startedSecondaryMask & bit) != 0 {
-            processStopSecondaryScheduler(cpu: cpu)
-        }
-        cpu += 1
-    }
-
-    smpLoadBarrier()
-    s5eThreadPlacementActive = false
-    captureLastS5eThreadFanoutTelemetry()
-    lastReapedKilled = pKilled[slot]
-    reapProcess(slot)
-    return code
-}
-
-/// Exercise the default "run anywhere" placement policy under the restricted
-/// S2h gate by creating a batch without explicit home CPUs.
-func processRunS5fRunAnyPlacement(_ image: borrowing ProgramImage,
-                                  _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
-    let primary = currentCpuId()
-    resetLastS5fRunAnyTelemetry()
-
-    var startedSecondaryMask: UInt64 = 0
-    var schedulerCpuMask = processCpuBit(primary)
-    var cpu: UInt32 = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        if processValidSchedulerCpu(cpu) &&
-           smpCpuOnline(cpu) &&
-           smpPerCpuTimerTicks(cpu) != 0 {
-            processStartSecondaryScheduler(cpu: cpu)
-            let bit = processCpuBit(cpu)
-            startedSecondaryMask |= bit
-            schedulerCpuMask |= bit
-        }
-        cpu += 1
-    }
-
-    var processCount = Int(platform.cpuCount) + 2
-    if processCount > processSlotCapacity() { processCount = processSlotCapacity() }
-    if processCount < 1 { processCount = 1 }
-    s5fRunAnyPlacementActive = true
-    s5fNextPlacementCpu = primary
-
-    var idx = 0
-    while idx < processCount {
-        let slot = createProcess(image, packed: packed, packedLen: packedLen,
-                                 argc: argc, parent: -1, inherit: .all,
-                                 inheritSpecsVA: 0, inheritSpecCount: 0,
-                                 homeCpu: unassignedCpu)
-        if slot < 0 {
-            kpanic("createProcess (S5f run-any placement) failed")
-        }
-        s5fRunAnySlots[idx] = slot
-        idx += 1
-    }
-    s5fRunAnyPlacementActive = false
-
-    schedule(until: {
-        var slotIndex = 0
-        while slotIndex < processCount {
-            let slot = s5fRunAnySlots[slotIndex]
-            if slot < 0 ||
-               pState[slot] != pZombie ||
-               !pSchedulerQuiesced[slot] {
-                return false
-            }
-            slotIndex += 1
-        }
-        return true
-    })
-
-    cpu = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        let bit = processCpuBit(cpu)
-        if (startedSecondaryMask & bit) != 0 {
-            processStopSecondaryScheduler(cpu: cpu)
-        }
-        cpu += 1
-    }
-
-    smpLoadBarrier()
-    var dispatchCpuMask: UInt64 = 0
-    var secondaryCpuMask: UInt64 = 0
-    var dispatchCount: UInt64 = 0
-    var exactCpuMatchCount: UInt64 = 0
-    idx = 0
-    while idx < processCount {
-        let slot = s5fRunAnySlots[idx]
-        let home = pHomeCpu[slot]
-        let homeMask = processCpuBit(home)
-        if home != primary {
-            secondaryCpuMask |= homeMask
-        }
-        dispatchCpuMask |= pDispatchCpuMask[slot]
-        dispatchCount &+= pDispatchCount[slot]
-        if pDispatchCpuMask[slot] == homeMask && pDispatchCount[slot] != 0 {
-            exactCpuMatchCount &+= 1
-        }
-        idx += 1
-    }
-    captureLastS5fRunAnyTelemetry(
-        processCount: UInt64(processCount),
-        schedulerCpuMask: schedulerCpuMask,
-        dispatchCpuMask: dispatchCpuMask,
-        secondaryCpuMask: secondaryCpuMask,
-        dispatchCount: dispatchCount,
-        exactCpuMatchCount: exactCpuMatchCount)
-
-    var exitOkCount: UInt64 = 0
-    idx = 0
-    while idx < processCount {
-        let slot = s5fRunAnySlots[idx]
-        if slot >= 0 && pExit[slot] == 0 {
-            exitOkCount &+= 1
-        }
-        reapProcess(slot)
-        s5fRunAnySlots[idx] = -1
-        idx += 1
-    }
-    lastS5fRunAnyExitOkCount = exitOkCount
-}
-
-func processLastS5fRunAnyExitOkCount() -> UInt64 { lastS5fRunAnyExitOkCount }
-func processLastS5fRunAnyProcessCount() -> UInt64 { lastS5fRunAnyProcessCount }
-
-/// S5g: permanently enable multi-CPU EL0. Starts every online secondary that
-/// already has a timer heartbeat, then makes run-any the default placement for
-/// new ready processes/threads. Idempotent. Returns the number of CPUs that can
-/// schedule EL0 after enable (at least 1). Call only after the restricted S2h–S5f
-/// demos have closed their temporary secondary run masks.
+/// Start the process scheduler on every other CPU that is online and has a running
+/// timer, for good. From then on new threads are placed on all of them. Returns how
+/// many CPUs run processes and threads. A second call changes nothing.
 @discardableResult
 func processEnableDefaultMultiCpuEl0() -> UInt32 {
     if processDefaultMultiCpuEl0 {
@@ -3824,222 +2134,10 @@ func processEnableDefaultMultiCpuEl0() -> UInt32 {
         }
         cpu += 1
     }
-    s5fNextPlacementCpu = primary
+    nextThreadCpu = primary
     processDefaultMultiCpuEl0 = true
     smpStoreBarrier()
     return schedulerCount
-}
-
-func processDefaultMultiCpuEl0Enabled() -> Bool { processDefaultMultiCpuEl0 }
-
-private func resetLastS5gDefaultPlacementTelemetry() {
-    lastS5gDefaultPlacementTelemetryValid = false
-    lastS5gDefaultPlacementProcessCount = 0
-    lastS5gDefaultPlacementSchedulerCpuMask = 0
-    lastS5gDefaultPlacementDispatchCpuMask = 0
-    lastS5gDefaultPlacementSecondaryCpuMask = 0
-    lastS5gDefaultPlacementDispatchCount = 0
-    lastS5gDefaultPlacementExactCpuMatchCount = 0
-    lastS5gDefaultPlacementPolicySelectionCount = 0
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        s5gDefaultPlacementSlots[slot] = -1
-    }
-    processSlotStorageUnlock(daif)
-}
-
-/// S5g acceptance: secondary schedulers are permanently online; briefly open
-/// the process-level run-any gate to place a coproc batch across CPUs (proving
-/// secondaries still schedule EL0), then leave secondaries online for thread
-/// workers. Permanent default placement remains threads-only so console/login
-/// stay on CPU0.
-func processRunS5gDefaultPlacementCheck(_ image: borrowing ProgramImage,
-                                        _ packed: UInt, _ packedLen: UInt, _ argc: Int) {
-    let primary = currentCpuId()
-    resetLastS5gDefaultPlacementTelemetry()
-    if !processDefaultMultiCpuEl0 {
-        kpanic("S5g default placement check requires processEnableDefaultMultiCpuEl0")
-    }
-
-    var schedulerCpuMask = processCpuBit(primary)
-    var cpu: UInt32 = 1
-    while cpu < processRunQueueCpuCount && cpu < platform.cpuCount {
-        if processCpuCanSchedule(cpu) {
-            schedulerCpuMask |= processCpuBit(cpu)
-        }
-        cpu += 1
-    }
-
-    // Policy selections are counted only while we create; snapshot the baseline
-    // so the self-test can attribute selections to this check alone.
-    let policyBaseline = lastS5fRunAnyPolicySelectionCount
-
-    var processCount = Int(platform.cpuCount) + 2
-    if processCount > processSlotCapacity() { processCount = processSlotCapacity() }
-    if processCount < 1 { processCount = 1 }
-
-    // Temporary process-level run-any over permanently-online secondaries.
-    s5fRunAnyPlacementActive = true
-    s5fNextPlacementCpu = primary
-    var idx = 0
-    while idx < processCount {
-        let slot = createProcess(image, packed: packed, packedLen: packedLen,
-                                 argc: argc, parent: -1, inherit: .all,
-                                 inheritSpecsVA: 0, inheritSpecCount: 0,
-                                 homeCpu: unassignedCpu)
-        if slot < 0 {
-            s5fRunAnyPlacementActive = false
-            kpanic("createProcess (S5g default placement) failed")
-        }
-        s5gDefaultPlacementSlots[idx] = slot
-        idx += 1
-    }
-    s5fRunAnyPlacementActive = false
-
-    schedule(until: {
-        var slotIndex = 0
-        while slotIndex < processCount {
-            let slot = s5gDefaultPlacementSlots[slotIndex]
-            if slot < 0 ||
-               pState[slot] != pZombie ||
-               !pSchedulerQuiesced[slot] {
-                return false
-            }
-            slotIndex += 1
-        }
-        return true
-    })
-
-    smpLoadBarrier()
-    var dispatchCpuMask: UInt64 = 0
-    var secondaryCpuMask: UInt64 = 0
-    var dispatchCount: UInt64 = 0
-    var exactCpuMatchCount: UInt64 = 0
-    idx = 0
-    while idx < processCount {
-        let slot = s5gDefaultPlacementSlots[idx]
-        let home = pHomeCpu[slot]
-        let homeMask = processCpuBit(home)
-        if home != primary {
-            secondaryCpuMask |= homeMask
-        }
-        dispatchCpuMask |= pDispatchCpuMask[slot]
-        dispatchCount &+= pDispatchCount[slot]
-        if pDispatchCpuMask[slot] == homeMask && pDispatchCount[slot] != 0 {
-            exactCpuMatchCount &+= 1
-        }
-        idx += 1
-    }
-
-    lastS5gDefaultPlacementProcessCount = UInt64(processCount)
-    lastS5gDefaultPlacementSchedulerCpuMask = schedulerCpuMask
-    lastS5gDefaultPlacementDispatchCpuMask = dispatchCpuMask
-    lastS5gDefaultPlacementSecondaryCpuMask = secondaryCpuMask
-    lastS5gDefaultPlacementDispatchCount = dispatchCount
-    lastS5gDefaultPlacementExactCpuMatchCount = exactCpuMatchCount
-    lastS5gDefaultPlacementPolicySelectionCount =
-        lastS5fRunAnyPolicySelectionCount &- policyBaseline
-    lastS5gDefaultPlacementTelemetryValid = true
-
-    idx = 0
-    while idx < processCount {
-        let slot = s5gDefaultPlacementSlots[idx]
-        if slot >= 0 { reapProcess(slot) }
-        s5gDefaultPlacementSlots[idx] = -1
-        idx += 1
-    }
-}
-
-private func processS5gDefaultPlacementFail(_ code: UInt64) -> Bool {
-    uartPuts("S5g default placement fail ")
-    uartPutUInt(code)
-    uartPuts("\n")
-    return false
-}
-
-/// S5g self-test: permanent default multi-CPU is on, secondaries stay online,
-/// and the default-placement check (no s5f gate flag) covered the scheduler set.
-func processS5gDefaultPlacementSelfTest() -> Bool {
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) {
-        return processS5gDefaultPlacementFail(1)
-    }
-    if !processDefaultMultiCpuEl0 {
-        return processS5gDefaultPlacementFail(2)
-    }
-    if !lastS5gDefaultPlacementTelemetryValid {
-        return processS5gDefaultPlacementFail(3)
-    }
-    if lastS5gDefaultPlacementProcessCount == 0 ||
-       lastS5gDefaultPlacementPolicySelectionCount != lastS5gDefaultPlacementProcessCount {
-        return processS5gDefaultPlacementFail(4)
-    }
-    let primaryMask = processCpuBit(primary)
-    if (lastS5gDefaultPlacementSchedulerCpuMask & primaryMask) == 0 {
-        return processS5gDefaultPlacementFail(5)
-    }
-    if lastS5gDefaultPlacementDispatchCpuMask != lastS5gDefaultPlacementSchedulerCpuMask {
-        return processS5gDefaultPlacementFail(6)
-    }
-    if lastS5gDefaultPlacementExactCpuMatchCount != lastS5gDefaultPlacementProcessCount {
-        return processS5gDefaultPlacementFail(7)
-    }
-    if lastS5gDefaultPlacementDispatchCount < lastS5gDefaultPlacementProcessCount {
-        return processS5gDefaultPlacementFail(8)
-    }
-    if platform.cpuCount > 1 {
-        if lastS5gDefaultPlacementSecondaryCpuMask == 0 {
-            return processS5gDefaultPlacementFail(9)
-        }
-        if (lastS5gDefaultPlacementSecondaryCpuMask & primaryMask) != 0 {
-            return processS5gDefaultPlacementFail(10)
-        }
-        // Secondaries must remain online after the check (permanent ungate).
-        if (processSecondaryRunMask() & lastS5gDefaultPlacementSecondaryCpuMask) !=
-           lastS5gDefaultPlacementSecondaryCpuMask {
-            return processS5gDefaultPlacementFail(11)
-        }
-        if (processSecondaryActiveMask() & lastS5gDefaultPlacementSecondaryCpuMask) !=
-           lastS5gDefaultPlacementSecondaryCpuMask {
-            return processS5gDefaultPlacementFail(12)
-        }
-    } else if lastS5gDefaultPlacementSecondaryCpuMask != 0 ||
-              lastS5gDefaultPlacementDispatchCpuMask != primaryMask {
-        return processS5gDefaultPlacementFail(13)
-    }
-
-    var expectedCount: UInt64 = 0
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        let bit = processCpuBit(cpu)
-        // The secondaries are live here, unlike in the S5c-S5f checks, and an idle
-        // one takes its queue lock on every tick. Only a lock that stays held is wrong.
-        if !withUnsafeMutablePointer(to: &processRunQueueSpinLocks[idx], { spinLockSeenFree($0) }) {
-            return processS5gDefaultPlacementFail(14)
-        }
-        if processRunQueueHead[idx] != noProcessSlot ||
-           processRunQueueTail[idx] != noProcessSlot ||
-           !smpPerCpuProcessRunQueueIdle(cpu) {
-            return processS5gDefaultPlacementFail(15)
-        }
-        if (lastS5gDefaultPlacementSchedulerCpuMask & bit) != 0 {
-            expectedCount &+= 1
-            if cpu >= platform.cpuCount || !processValidSchedulerCpu(cpu) {
-                return processS5gDefaultPlacementFail(16)
-            }
-            if cpu != primary && (!smpCpuOnline(cpu) || !processCpuCanSchedule(cpu)) {
-                return processS5gDefaultPlacementFail(17)
-            }
-        } else if cpu >= platform.cpuCount && processDispatchTelemetryCount[idx] != 0 {
-            return processS5gDefaultPlacementFail(18)
-        }
-        cpu += 1
-    }
-    if expectedCount == 0 || expectedCount > lastS5gDefaultPlacementProcessCount {
-        return processS5gDefaultPlacementFail(19)
-    }
-    return true
 }
 
 /// The parent of `child` will not reap it. Whoever sees it exit has to: the scheduler
@@ -4367,18 +2465,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     // A private snapshot diverged: a wakeup written by one thread never reached
     // the fd another polled, deadlocking multithreaded runtimes (node -e).
     vfsThreadAttach(slot: slot, leader: creator)
-    let home: UInt32
-    if s5eThreadPlacementActive {
-        home = processNextS5eThreadHomeCpu()
-        recordS5eThreadCreate(creator: creator, slot: slot, homeCpu: home)
-    } else if processDefaultMultiCpuEl0 {
-        // S5g: fan worker threads across permanently-online secondaries so
-        // multi-thread pools (LM2 matmul) can use every core. Explicit S5e
-        // placement above still wins for the boot demo.
-        home = processNextS5fRunAnyHomeCpu()
-    } else {
-        home = processHomeCpuForNewReadySlot(slot)
-    }
+    let home = processHomeCpuForNewReadySlot(slot)
     // Before the thread can run: from here on, every page-table change flushes that CPU.
     // The lock lets a change that did not see the bit finish first. The thread then finds
     // the new entries, because the switch to it empties the TLB of its CPU.
@@ -5121,7 +3208,6 @@ func processExit(_ code: Int) -> Never {
     // address space stays mapped for the surviving threads. Drop any stale futex
     // wait record first so a later wake cannot resurrect a reused slot.
     if pIsThread[me] {
-        recordS5eThreadExit(me)
         futexForgetSlot(me)
         ipcForgetSlot(me)  // QW2: drop any endpoint waiter record for this slot
         replyPortForgetSlot(me)  // QW1: reclaim any reply port this thread parked on
@@ -5712,4 +3798,75 @@ func processMprotect(_ addr: UInt, _ len: UInt, _ prot: Int32) -> Int {
                                                     pages,
                                                     prot,
                                                     processAddressSpaceActiveCpuMaskForSlot(me)))
+}
+
+// MARK: - What kernel/selftest sees of processes
+
+/// How a process ended, and which CPUs ran it.
+struct FinishedProcess {
+    let exitCode: Int
+    /// How often a CPU switched to it.
+    let dispatchCount: UInt64
+    let cpuMask: UInt64
+    /// The CPUs its threads were placed on.
+    let threadCpuMask: UInt64
+}
+
+/// Start `image` as a top-level process on `cpu`. Returns its slot; a kernel that
+/// cannot create it panics.
+func processStart(_ image: borrowing ProgramImage, packed: UInt, packedLen: UInt, argc: Int,
+                  on cpu: UInt32) -> Int {
+    let slot = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
+                             parent: -1, homeCpu: cpu)
+    if slot < 0 { kpanic("createProcess failed") }
+    return slot
+}
+
+/// Run the scheduler until the process in `slot` has ended, and free the slot.
+func processFinish(_ slot: Int) -> FinishedProcess {
+    schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
+    smpLoadBarrier()
+    let finished = FinishedProcess(exitCode: pExit[slot], dispatchCount: pDispatchCount[slot],
+                                   cpuMask: pDispatchCpuMask[slot], threadCpuMask: pThreadCpuMask[slot])
+    reapProcess(slot)
+    return finished
+}
+
+/// Run the scheduler until no process is left, orphans included.
+func processFinishAll() {
+    schedule(until: { processLiveCount() == 0 })
+}
+
+func processLiveCount() -> Int {
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    var count = 0
+    for slot in processSlotRange() where pState[slot] != pUnused { count += 1 }
+    return count
+}
+
+func processCanRun(on cpu: UInt32) -> Bool { processCpuCanSchedule(cpu) }
+
+/// How often `cpu` switched to a process or thread.
+func processDispatchCount(on cpu: UInt32) -> UInt64 { processDispatchTelemetryCount[Int(cpu)] }
+
+/// With no process left: every run queue is empty and its lock free, each switch to a
+/// process also switched the address space, and the free slots hold nothing of their
+/// last owners.
+func processTablesAreClean() -> Bool {
+    for cpu in 0..<Int(processRunQueueCpuCount) {
+        if processRunQueueHead[cpu] != noProcessSlot || processRunQueueTail[cpu] != noProcessSlot { return false }
+        if !smpPerCpuProcessRunQueueIdle(UInt32(cpu)) { return false }
+        // An idle CPU takes its lock on every tick. Only a lock that stays held is wrong.
+        if !withUnsafeMutablePointer(to: &processRunQueueSpinLocks[cpu], { spinLockSeenFree($0) }) { return false }
+        if processAddressSpaceActivationCount[cpu] != processDispatchTelemetryCount[cpu] { return false }
+        if smpPerCpuEl0SwitchCount(UInt32(cpu)) != processDispatchTelemetryCount[cpu] { return false }
+    }
+    let daif = processSlotStorageLock()
+    defer { processSlotStorageUnlock(daif) }
+    for slot in processSlotRange() {
+        if pState[slot] != pUnused || pRunQueued[slot] || pDispatchCount[slot] != 0 { return false }
+        if pAddressSpaceCpuMask[slot] != 0 || pThreadCpuMask[slot] != 0 { return false }
+    }
+    return true
 }

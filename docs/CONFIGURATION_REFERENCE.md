@@ -203,7 +203,7 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make package-hosted-url-install-test` | Run target-side install from an explicitly supplied hosted repository URL. |
 | `make test` | Run host tests plus QEMU acceptance tests, including the C5 driver-service/device-authority aggregate. |
 | `make stability-coverage-test` | Check that the full gate still includes required memory/resource, hardware/SMP, security/isolation, update, package, network, C5, and UEFI coverage. |
-| `make smp-test` | Run the default SMP boot smoke. |
+| `make smp-test` | Run the kernel self-tests under `-smp 4`: process and thread placement, resource churn on every CPU, leaks, orphans, clean kernel tables. |
 | `make smp-release-guard` | Run static SMP release-readiness contract checks. |
 | `make smp-release-contract` | Alias for the SMP release-readiness guard. |
 | `make phase1-roadmap-test` | Check Phase 1 roadmap, notes, Makefile target, docs, and executable-marker alignment. |
@@ -212,12 +212,7 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make tcp-close-loss-test` | Boot QEMU (one and four CPUs) against a scripted TCP peer that loses segments, shuts its window, never ACKs or never closes, and require closed connections to finish delivery and stay bounded, and `/bin/tcpget` to connect although handshake segments are lost. |
 | `make s4-resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
 | `make smp-cpu-utilization-test` | Run the per-CPU utilization `top` gate under `-smp 4`. |
-| `make s5-scheduler-placement-test` | Run the S5b bounded EL0 scheduler placement gate under `-smp 4`. |
-| `make s5-placement-stress-test` | Run the S5c repeated EL0 placement stress gate under `-smp 4`. |
-| `make s5-el0-fanout-test` | Run the S5d independent EL0 fanout gate under `-smp 4`. |
-| `make s5-thread-fanout-test` | Run the S5e shared-address-space thread fanout gate under `-smp 4`. |
-| `make s5-run-any-placement-test` | Run the S5f run-any EL0 placement gate under `-smp 4`. |
-| `make s5-test` | Run the aggregate S5 readiness gate (`S5a` through `S5f`) under `-smp 4`. |
+| `make s5-test` | Run `smp-cpu-utilization-test` and `smp-test`. |
 | `make c5-driver-service-test` | Run the C5 driver-service/device-discovery smoke under `-smp 4`. |
 | `make c5-device-handle-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
 | `make c5-device-discovery-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |

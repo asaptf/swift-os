@@ -1445,19 +1445,8 @@ func netS4eLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &netSpinLock) { spinLockAcquireCount($0) }
 }
 
-func netS4eLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &netSpinLock) { spinLockContentionCount($0) }
-}
-
 func netS4eReadinessSelfTest() -> Bool {
     let daif = netLock()
     defer { netUnlock(daif) }
     return netS4eInvariantsLocked()
-}
-
-func netS4eLockBoundaryHeldSelfTest() -> Bool {
-    if withUnsafeMutablePointer(to: &netSpinLock) { spinLockIsLocked($0) } || netS4eLockAcquireCount() == 0 {
-        return false
-    }
-    return netS4eReadinessSelfTest()
 }

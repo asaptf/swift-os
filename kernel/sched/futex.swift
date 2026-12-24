@@ -93,24 +93,11 @@ func futexEnsureWaiterCapacity(_ requestedCapacity: Int) -> Bool {
     return true
 }
 
-func futexS5eLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockAcquireCount($0) }
-}
-
-func futexS5eLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockContentionCount($0) }
-}
-
-func futexS5eLockBoundaryHeldSelfTest() -> Bool {
-    !withUnsafeMutablePointer(to: &futexSpinLock) { spinLockIsLocked($0) } && futexS5eLockAcquireCount() != 0
-}
-
-func futexS5eWaitTableIdleSelfTest() -> Bool {
-    if withUnsafeMutablePointer(to: &futexSpinLock) { spinLockIsLocked($0) } { return false }
-    if futexSlot == nil || futexSpace == nil || futexAddr == nil { return false }
-    for i in 0..<maxFutexWaiters {
-        if futexSlot[i] != -1 || futexSpace[i] != 0 || futexAddr[i] != 0 { return false }
-    }
+/// True when no thread waits. For kernel/selftest.
+func futexWaitTableIsEmpty() -> Bool {
+    let daif = futexLock()
+    defer { futexUnlock(daif) }
+    for i in 0..<maxFutexWaiters where futexSlot[i] != -1 || futexSpace[i] != 0 || futexAddr[i] != 0 { return false }
     return true
 }
 

@@ -310,6 +310,9 @@ Risk note: GICv2 on QEMU virt with >4 or 8 CPUs has known limitations in real si
   Interactive/graphical boots that skip the demos enable the same path before
   `runInit`. Gate: `make s5-ungate-test` / `make s5-test` (markers
   `S5g OK: default multi-CPU EL0 placement enabled` + covered/fallback).
+- S5 self-tests replaced (2026-12-24): the staged S2h-S5g demos and their focused
+  `s5-*` targets are gone. `kernel/selftest/` checks the live scheduler instead, with
+  every secondary running as in production. Gate: `make smp-test`.
 - All existing userland (busybox ash with pipes/redirects/fork/exec, native Swift tools, `/bin/httpd` under concurrent client load, vi, calc/kv REPLs, the network demos) must behave correctly and show utilization across CPUs (add a cheap per-CPU idle tick counter exposed via sysinfo or a new `top` column).
 - Full `make test` (1-CPU and `-smp 4`, both -kernel and UEFI paths) is green, plus new dedicated SMP stress suites (`tests/smp_*`).
 - The system is now "SMP complete" for the current workload class. Higher-level policy (load balancing, CPU hotplug awareness, cgroups-like limits) can come later.

@@ -3193,21 +3193,10 @@ func vfsS4bLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAcquireCount($0) }
 }
 
-func vfsS4bLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockContentionCount($0) }
-}
-
 func vfsS4bReadinessSelfTest() -> Bool {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
     return vfsS4bAccountingSelfTestLocked()
-}
-
-func vfsS4bLockBoundaryHeldSelfTest() -> Bool {
-    if withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockIsLocked($0) } || vfsS4bLockAcquireCount() == 0 {
-        return false
-    }
-    return vfsS4bReadinessSelfTest()
 }
 
 // ---- syscalls -------------------------------------------------------------

@@ -288,14 +288,6 @@ func pmmS4aLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockAcquireCount($0) }
 }
 
-func pmmS4aLockContentionCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockContentionCount($0) }
-}
-
-func pmmS4aLockBoundaryHeldSelfTest() -> Bool {
-    !withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockIsLocked($0) } && pmmS4aLockAcquireCount() != 0
-}
-
 private func pmmS4aExerciseOnePage() -> Bool {
     let page = pmmAllocPage()
     if page == 0 { return false }
@@ -324,5 +316,5 @@ func pmmS4aBoundedStressForCurrentCpu() -> Bool {
 func pmmS4aConcurrencySelfTest() -> Bool {
     let before = pmmFreeCount()
     if !pmmS4aBoundedStressForCurrentCpu() { return false }
-    return pmmFreeCount() == before && pmmS4aLockBoundaryHeldSelfTest()
+    return pmmFreeCount() == before
 }

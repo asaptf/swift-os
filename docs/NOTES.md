@@ -3,6 +3,28 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Scheduler self-tests check the live scheduler (2026-12-24)
+
+The boot self-tests of the scheduler had grown with the SMP work. Each stage (S2h, S5b to
+S5g) started the secondary schedulers, ran a few programs with a placement policy of its
+own, recorded what happened in global counters, and stopped the schedulers again. That was
+about 1900 lines of `process.swift` and most of `main.swift`, and it checked a way of
+running that no real system uses: a production kernel never stops its secondaries.
+
+- **`kernel/selftest/` runs with every CPU on**, like the system after boot. It places
+  processes and threads, runs `/bin/smprace` on all CPUs at once, looks for lost page
+  frames, lost heap blocks and leftover orphans, and then runs the readiness checks of the
+  kernel tables again. All of it takes about a second at `-smp 1` to `-smp 8`.
+- **The scheduler has one way of running.** The mask that stopped secondaries and the
+  placement policy for the tests are gone. In production, nothing changes: new threads go
+  to the CPUs in turn and new processes start on CPU 0.
+- **The "stayed balanced" checks are gone.** They compared counters that every lock and
+  unlock pair changes together. A lock that is left held now stops the next check.
+- **Tests.** `make smp-test` replaces the six `s5-*` targets, which all ran the same
+  script, and `orphan-reap-test` and `smp-race-stress-test`. `cow_test`,
+  `s4_resource_stress_test` and `smp_resource_stress_test` work from a shell and no longer
+  need the self-tests at boot.
+
 ## Programs that ran before they were complete (2026-12-23)
 
 `createProcess` made a new process ready, and only then did its callers set the owner of

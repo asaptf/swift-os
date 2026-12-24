@@ -52,7 +52,7 @@ newlib motd: Welcome to swift-os.
 M8c OK: newlib program exited, code 0
 A done
 B done
-M8d OK: two EL0 processes ran concurrently
+[I] selftest: two busy processes shared CPU 0
 forkdemo: child inherited cwd/fd
 forkdemo: child sees private marker
 forkdemo: IPC-POLL-CLOSED-OK
@@ -83,11 +83,12 @@ identitydemo: boot principal/session/caps OK
 identitydemo: child inherited security context
 identitydemo: parent observed inherited context
 M12a OK: identity demo exited, code 0
-[I] boot: reclaim OK: no frame leak across fork/exec/exit/reap
+[I] selftest: reclaim OK: no frame leak across fork/exec/exit/reap
 tmpfsdemo: deleted files OK
-[I] boot: reclaim OK: no kernel heap leak across fork/exec/exit/reap
+[I] selftest: reclaim OK: no kernel heap leak across fork/exec/exit/reap
 tmpfsdemo: node slots are reused OK
-[I] boot: swift-os userland: Swift ps
+[I] selftest: every parent left an orphan
+[I] selftest: orphan-reap OK: no zombie slot leak across orphan churn
  PID PPID STATE CMD
    1    0 RUN   ps
 UID   PID  PPID STATE CMD
@@ -132,6 +133,7 @@ C4A-ENDPOINT-RECV-XFER-DENY-FAIL
 forkdemo: IPC-MOVE-ONLY-LEAK
 forkdemo: IPC-MOVE-ONLY-FAIL
 tmpfsdemo: FAIL
+orphandemo: endpoint_create failed
 reclaim FAIL}"
 
 if [[ ! -f "$KERNEL" ]]; then

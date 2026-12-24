@@ -31,6 +31,7 @@ SWIFT_USER_H="$ROOT/userland/lib/swift_user.h"
 API_REFERENCE="$ROOT/docs/API_REFERENCE.md"
 S4_STRESS_C="$ROOT/userland/s4stress.c"
 S4_STRESS_TEST="$ROOT/tests/s4_resource_stress_test.sh"
+SELFTEST_SCHEDULING_SWIFT="$ROOT/kernel/selftest/scheduling.swift"
 SMP_RESOURCE_STRESS_TEST="$ROOT/tests/smp_resource_stress_test.sh"
 SMP_BOOT_TEST="$ROOT/tests/smp_boot_test.sh"
 OBJDUMP="$(host_tool llvm-objdump "${LLVM_OBJDUMP:-}")" || true
@@ -162,14 +163,6 @@ for needle in \
   'private var processAddressSpaceActivationCount = \[UInt64\]' \
   'private var processSecondarySchedulerRunMask: UInt64 = 0' \
   'private var processSecondarySchedulerActiveMask: UInt64 = 0' \
-  'private var processSecondarySchedulerStopMask: UInt64 = 0' \
-  'private var lastPairDispatchTelemetryValid = false' \
-  'private var lastPairDispatchCountA: UInt64 = 0' \
-  'private var lastPairDispatchCountB: UInt64 = 0' \
-  'private var lastPairDispatchCpuMaskA: UInt64 = 0' \
-  'private var lastPairDispatchCpuMaskB: UInt64 = 0' \
-  'private var lastPairLastDispatchCpuA: UInt32 = unassignedCpu' \
-  'private var lastPairLastDispatchCpuB: UInt32 = unassignedCpu' \
   'schedulerContextAddressForCpu' \
   'markProcessReady' \
   'processHomeCpuForNewReadySlot' \
@@ -177,27 +170,16 @@ for needle in \
   'recordProcessAddressSpaceActivation' \
   'processAddressSpaceActiveCpuMaskForSlot' \
   'processCurrentAddressSpaceActiveCpuMask' \
-  'captureLastPairDispatchTelemetry' \
   'processSecondaryEl0GateEnabled' \
   'processSecondaryEl0GateAllowsCpu' \
   'processSecondaryEl0GateSelfTest' \
-  'processSecondaryEl0GateHeldSelfTest' \
   'processAddressSpaceCpuMaskSelfTest' \
-  'processAddressSpaceCpuMaskPostRunSelfTest' \
   'processAddressSpaceTlbFlushFacadeSelfTest' \
-  'processAddressSpaceTlbFlushPostRunSelfTest' \
   'processRunQueueScaffoldSelfTest' \
   'processDormantSchedulerCpusSelfTest' \
   'processDispatchTelemetrySelfTest' \
-  'processCoprocPairDispatchTelemetrySelfTest' \
-  'processMultiCpuSchedulerPostRunSelfTest' \
   'processSecondarySchedulerService' \
-  'processSecondarySchedulerActiveForCurrentCpu' \
-  'processStartSecondaryScheduler' \
-  'processStopSecondaryScheduler' \
-  'processRunQueueNoSecondaryExecutionSelfTest' \
-  'processNoSecondarySchedulerDispatchSelfTest' \
-  'processDispatchTelemetryNoSecondarySelfTest'; do
+  'processStartSecondaryScheduler'; do
   if ! grep -q "$needle" "$PROCESS_SWIFT"; then
     echo "FAIL: S2d/S2f process scheduler scaffold missing $needle." >&2
     exit 1
@@ -305,8 +287,7 @@ for needle in \
   'private func pmmWithAllocator' \
   '@_cdecl("pmm_frame_release")' \
   'pmmS4aBoundedStressForCurrentCpu' \
-  'pmmS4aConcurrencySelfTest' \
-  'pmmS4aLockBoundaryHeldSelfTest'; do
+  'pmmS4aConcurrencySelfTest'; do
   if ! grep -q "$needle" "$PMM_SWIFT"; then
     echo "FAIL: S4a PMM lock boundary missing $needle." >&2
     exit 1
@@ -330,29 +311,12 @@ fi
 for needle in \
   'smpPmmStressSelfTest' \
   'smpRequestPmmStressForCpuMask' \
-  'smpS4aPmmStressSchedulerBoundarySelfTest' \
   'smpHandlePmmStressForCurrentCpu()'; do
   if ! grep -q "$needle" "$SECONDARY_SWIFT" "$MAIN_SWIFT"; then
     echo "FAIL: S4a secondary PMM stress path missing $needle." >&2
     exit 1
   fi
 done
-
-pair_capture_line="$(rg -n 'captureLastPairDispatchTelemetry\(a, b\)' "$PROCESS_SWIFT" | head -1 | cut -d: -f1)"
-pair_reap_line="$(rg -n 'reapProcess\(a\)' "$PROCESS_SWIFT" | head -1 | cut -d: -f1)"
-if [[ -z "$pair_capture_line" || -z "$pair_reap_line" ||
-      "$pair_capture_line" -ge "$pair_reap_line" ]]; then
-  echo "FAIL: S2g must capture coproc pair dispatch telemetry before processRunPair reaps the slots." >&2
-  exit 1
-fi
-
-s5b_capture_line="$(rg -n 'captureLastS5bBatchDispatchTelemetry\(a, b, c\)' "$PROCESS_SWIFT" | head -1 | cut -d: -f1)"
-s5b_reap_line="$(rg -n 'reapProcess\(a\)' "$PROCESS_SWIFT" | tail -1 | cut -d: -f1)"
-if [[ -z "$s5b_capture_line" || -z "$s5b_reap_line" ||
-      "$s5b_capture_line" -ge "$s5b_reap_line" ]]; then
-  echo "FAIL: S5b must capture placement-batch dispatch telemetry before reaping the slots." >&2
-  exit 1
-fi
 
 ready_assignments="$(rg -n 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PROCESS_SWIFT" || true)"
 ready_assignment_count="$(rg -c 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PROCESS_SWIFT" || true)"
@@ -382,17 +346,15 @@ fi
 secondary_tick_gate="$(sed -n '/func processSecondarySchedulerCanTickForCurrentCpu()/,/func processSecondarySchedulerService()/p' "$PROCESS_SWIFT")"
 if [[ -z "$secondary_tick_gate" ]] ||
    ! grep -q 'processSecondaryActiveMask()' <<<"$secondary_tick_gate" ||
-   ! grep -q 'processSecondaryRunMask()' <<<"$secondary_tick_gate" ||
-   ! grep -q 'processSecondaryStopMask()' <<<"$secondary_tick_gate"; then
-  echo "FAIL: secondary EL0 timer ticks must require active+run masks and reject the stop mask." >&2
+   ! grep -q 'processSecondaryRunMask()' <<<"$secondary_tick_gate"; then
+  echo "FAIL: secondary EL0 timer ticks must require active+run masks." >&2
   exit 1
 fi
 
 secondary_wait_block="$(sed -n '/private func processWaitForSecondaryActive/,/private func processStartSecondaryScheduler/p' "$PROCESS_SWIFT")"
 if [[ -z "$secondary_wait_block" ]] ||
-   ! grep -q 'if active {' <<<"$secondary_wait_block" ||
    ! grep -q 'gicSendSoftwareGeneratedInterruptToCpu(smpIpiInterruptId, cpu)' <<<"$secondary_wait_block"; then
-  echo "FAIL: secondary scheduler SGI wake must stay on the start path only." >&2
+  echo "FAIL: starting a secondary scheduler must wake its CPU with an SGI." >&2
   exit 1
 fi
 
@@ -486,8 +448,7 @@ if ! grep -q 'cpu != 0 || cpu >= smpMaxCpuCount()' "$SCHED_SWIFT" ||
 fi
 
 if ! grep -q 'smpS2cKernelSchedulerReadinessSelfTest' "$SECONDARY_SWIFT" ||
-   ! grep -q 'smpS2cNoSecondaryKernelSchedulerExecution' "$SECONDARY_SWIFT" ||
-   ! grep -q 'S2c OK: no secondary kernel scheduler execution' "$MAIN_SWIFT"; then
+   ! grep -q 'kernel threads ran on CPU 0 only' "$SELFTEST_SCHEDULING_SWIFT"; then
   echo "FAIL: S2c must verify no secondary CPU ran kernel scheduler work after the scheduler demo." >&2
   exit 1
 fi
@@ -504,57 +465,44 @@ if ! grep -q 'S2f OK: process dispatch telemetry ready' "$MAIN_SWIFT"; then
   echo "FAIL: S2f must log process dispatch telemetry readiness." >&2
   exit 1
 fi
-if ! grep -q 'S2h OK: secondary EL0 gate ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S2h OK: coproc pair dispatched across scheduler CPUs' "$MAIN_SWIFT" ||
-   ! grep -q 'S2h OK: coproc pair dispatch CPU0 fallback' "$MAIN_SWIFT" ||
-   ! grep -q 'S2h OK: process scheduler quiesced after multi-CPU dispatch' "$MAIN_SWIFT" ||
-   ! grep -q 'S2h OK: secondary EL0 gate closed after restricted dispatch' "$MAIN_SWIFT"; then
-  echo "FAIL: S2h must log gate readiness, restricted coproc dispatch, quiescence, and gate closure." >&2
+if ! grep -q 'S2h OK: secondary EL0 gate ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S2h must log gate readiness." >&2
   exit 1
 fi
-if ! grep -q 'S3a OK: address-space CPU mask scaffold ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S3a OK: address-space CPU masks matched dispatch CPUs' "$MAIN_SWIFT"; then
-  echo "FAIL: S3a must log address-space CPU mask readiness and post-run dispatch matching." >&2
+if ! grep -q 'S3a OK: address-space CPU mask scaffold ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S3a must log address-space CPU mask readiness." >&2
   exit 1
 fi
-if ! grep -q 'S3b OK: GIC SGI IPI substrate ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S3b OK: IPI delivery stayed scheduler-safe' "$MAIN_SWIFT"; then
-  echo "FAIL: S3b must log GIC SGI/IPI readiness and scheduler-safe delivery markers." >&2
+if ! grep -q 'S3b OK: GIC SGI IPI substrate ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S3b must log GIC SGI/IPI readiness." >&2
   exit 1
 fi
-if ! grep -q 'S3c OK: TLB shootdown IPI scaffold ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S3c OK: TLB shootdown path stayed scheduler-safe' "$MAIN_SWIFT"; then
-  echo "FAIL: S3c must log TLB shootdown readiness and scheduler-safe delivery markers." >&2
+if ! grep -q 'S3c OK: TLB shootdown IPI scaffold ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S3c must log TLB shootdown readiness." >&2
   exit 1
 fi
-if ! grep -q 'S3d OK: address-space TLB flush facade ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S3d OK: address-space TLB flush matched dispatch CPUs' "$MAIN_SWIFT"; then
-  echo "FAIL: S3d must log address-space TLB flush facade readiness and post-run dispatch matching." >&2
+if ! grep -q 'S3d OK: address-space TLB flush facade ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S3d must log address-space TLB flush facade readiness." >&2
   exit 1
 fi
-if ! grep -q 'S4a OK: PMM lock boundary ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S4a OK: PMM lock boundary stayed balanced' "$MAIN_SWIFT"; then
-  echo "FAIL: S4a must log PMM lock boundary readiness and balanced markers." >&2
+if ! grep -q 'S4a OK: PMM lock boundary ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S4a must log PMM lock boundary readiness." >&2
   exit 1
 fi
-if ! grep -q 'S4b OK: VFS lock boundary ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S4b OK: VFS lock boundary stayed balanced' "$MAIN_SWIFT"; then
-  echo "FAIL: S4b must log VFS lock boundary readiness and balanced markers." >&2
+if ! grep -q 'S4b OK: VFS lock boundary ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S4b must log VFS lock boundary readiness." >&2
   exit 1
 fi
-if ! grep -q 'S4c OK: kernel heap lock boundary ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S4c OK: kernel heap lock boundary stayed balanced' "$MAIN_SWIFT"; then
-  echo "FAIL: S4c must log kernel heap lock boundary readiness and balanced markers." >&2
+if ! grep -q 'S4c OK: kernel heap lock boundary ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S4c must log kernel heap lock boundary readiness." >&2
   exit 1
 fi
-if ! grep -q 'S4d OK: package-store lock boundary ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S4d OK: package-store lock boundary stayed balanced' "$MAIN_SWIFT"; then
-  echo "FAIL: S4d must log package-store lock boundary readiness and balanced markers." >&2
+if ! grep -q 'S4d OK: package-store lock boundary ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S4d must log package-store lock boundary readiness." >&2
   exit 1
 fi
-if ! grep -q 'S4e OK: network lock boundary ready' "$MAIN_SWIFT" ||
-   ! grep -q 'S4e OK: network lock boundary stayed balanced' "$MAIN_SWIFT"; then
-  echo "FAIL: S4e must log network lock boundary readiness and balanced markers." >&2
+if ! grep -q 'S4e OK: network lock boundary ready' "$MAIN_SWIFT"; then
+  echo "FAIL: S4e must log network lock boundary readiness." >&2
   exit 1
 fi
 
@@ -567,7 +515,6 @@ for needle in \
   'private func borrowSocketForFD' \
   'private func vfsS4bAccountingSelfTestLocked' \
   'func vfsS4bReadinessSelfTest() -> Bool' \
-  'func vfsS4bLockBoundaryHeldSelfTest() -> Bool' \
   'let borrowed = borrowDescriptionForFD(proc, fd)' \
   'let borrowed = borrowSocketForFD(currentVFSProcess(), fd, required: .write)' \
   'let borrowed = borrowSocketForFD(currentVFSProcess(), fd, required: .read)' \
@@ -582,7 +529,6 @@ done
 for needle in \
   'static uint64_t heap_lock_word' \
   'static uint64_t heap_lock_acquire_count' \
-  'static uint64_t heap_lock_contention_count' \
   'static uint64_t heap_lock(void)' \
   'uint64_t daif = irq_save();' \
   'smp_atomic_compare_exchange_u64(&heap_lock_word, &expected, 1)' \
@@ -591,8 +537,6 @@ for needle in \
   'static void heap_init_unlocked(void)' \
   'swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment)' \
   'uint64_t swiftos_heap_lock_acquire_count(void)' \
-  'uint64_t swiftos_heap_lock_contention_count(void)' \
-  'bool swiftos_heap_lock_boundary_self_test(void)' \
   'bool swiftos_heap_s4c_self_test(void)'; do
   if ! grep -q "$needle" "$RUNTIME_HEAP"; then
     echo "FAIL: S4c kernel heap lock boundary missing $needle." >&2
@@ -601,8 +545,6 @@ for needle in \
 done
 
 if ! grep -q 'swiftos_heap_lock_acquire_count' "$IO_HDR" ||
-   ! grep -q 'swiftos_heap_lock_contention_count' "$IO_HDR" ||
-   ! grep -q 'swiftos_heap_lock_boundary_self_test' "$IO_HDR" ||
    ! grep -q 'swiftos_heap_s4c_self_test' "$IO_HDR"; then
   echo "FAIL: S4c heap lock self-test/counter prototypes must be exported through io.h." >&2
   exit 1
@@ -619,9 +561,7 @@ for needle in \
   'private func pkgCommitRecordNext' \
   'private func pkgPublishInstalledPayload' \
   'func pkgStoreS4dLockAcquireCount() -> UInt64' \
-  'func pkgStoreS4dLockContentionCount() -> UInt64' \
-  'func pkgStoreS4dReadinessSelfTest() -> Bool' \
-  'func pkgStoreS4dLockBoundaryHeldSelfTest() -> Bool'; do
+  'func pkgStoreS4dReadinessSelfTest() -> Bool'; do
   if ! grep -q "$needle" "$PKG_SWIFT"; then
     echo "FAIL: S4d package-store lock boundary missing $needle." >&2
     exit 1
@@ -653,9 +593,7 @@ for needle in \
   'private func socketAllocLocked' \
   'private func allocEphemeralPortLocked' \
   'func netS4eLockAcquireCount() -> UInt64' \
-  'func netS4eLockContentionCount() -> UInt64' \
-  'func netS4eReadinessSelfTest() -> Bool' \
-  'func netS4eLockBoundaryHeldSelfTest() -> Bool'; do
+  'func netS4eReadinessSelfTest() -> Bool'; do
   if ! grep -q "$needle" "$NET_SWIFT"; then
     echo "FAIL: S4e network lock boundary missing $needle." >&2
     exit 1
@@ -679,12 +617,7 @@ for needle in \
   '/bin/threadsdemo; echo S4F-THREADS-RC=$?' \
   'S4F-TMPFS-DONE' \
   'S4F-TMPFS-CLEAN' \
-  'S4F-RESOURCE-STRESS-DONE' \
-  'S4a OK: PMM lock boundary stayed balanced' \
-  'S4b OK: VFS lock boundary stayed balanced' \
-  'S4c OK: kernel heap lock boundary stayed balanced' \
-  'S4d OK: package-store lock boundary stayed balanced' \
-  'S4e OK: network lock boundary stayed balanced'; do
+  'S4F-RESOURCE-STRESS-DONE'; do
   if ! grep -Fq -- "$needle" "$SMP_RESOURCE_STRESS_TEST"; then
     echo "FAIL: S4f resource stress test missing $needle." >&2
     exit 1
@@ -716,27 +649,7 @@ s4b_line="$(rg -n 'vfsS4bReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d
 s4c_line="$(rg -n 'swiftos_heap_s4c_self_test\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
 net_probe_line="$(rg -n '^[[:space:]]*runVirtioNetProbe\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
 s4e_line="$(rg -n 'netS4eReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-demo_line="$(rg -n '^[[:space:]]*runSchedulerDemo\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2c_no_secondary_line="$(rg -n 'smpS2cNoSecondaryKernelSchedulerExecution\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-process_demo_line="$(rg -n '^[[:space:]]*runProcessDemo\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-concurrent_demo_line="$(rg -n 'runConcurrentDemo\(\)' "$MAIN_SWIFT" | tail -1 | cut -d: -f1)"
-s2g_pair_line="$(rg -n 'processCoprocPairDispatchTelemetrySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s5b_demo_line="$(rg -n 'runS5bPlacementDemo\(\)' "$MAIN_SWIFT" | tail -1 | cut -d: -f1)"
-s5b_guard_line="$(rg -n 'processS5bPlacementTelemetrySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-fork_demo_line="$(rg -n '^[[:space:]]*runForkDemo\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-runps_line="$(rg -n '^[[:space:]]*runPsDemo\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2_quiesced_line="$(rg -n 'processMultiCpuSchedulerPostRunSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2h_gate_closed_line="$(rg -n 'processSecondaryEl0GateHeldSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3a_postrun_line="$(rg -n 'processAddressSpaceCpuMaskPostRunSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3b_boundary_line="$(rg -n 'smpS3bIpiSchedulerBoundarySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3c_boundary_line="$(rg -n 'smpS3cTlbShootdownSchedulerBoundarySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3d_postrun_line="$(rg -n 'processAddressSpaceTlbFlushPostRunSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4a_lock_boundary_line="$(rg -n 'pmmS4aLockBoundaryHeldSelfTest\(\)' "$MAIN_SWIFT" | tail -1 | cut -d: -f1)"
-s4a_stress_boundary_line="$(rg -n 'smpS4aPmmStressSchedulerBoundarySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4b_lock_boundary_line="$(rg -n 'vfsS4bLockBoundaryHeldSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4c_lock_boundary_line="$(rg -n 'swiftos_heap_lock_boundary_self_test\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4d_lock_boundary_line="$(rg -n 'pkgStoreS4dLockBoundaryHeldSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4e_lock_boundary_line="$(rg -n 'netS4eLockBoundaryHeldSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
+demo_line="$(rg -n 'runBootSelfTests\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
 if [[ -z "$sched_line" || -z "$s2c_owner_line" || -z "$proc_line" || -z "$s2a_line" ||
       "$sched_line" -ge "$s2c_owner_line" || "$s2c_owner_line" -ge "$proc_line" ||
       "$proc_line" -ge "$s2a_line" ]]; then
@@ -811,82 +724,6 @@ if [[ -z "$net_probe_line" || -z "$s4e_line" ||
   echo "FAIL: S4e network lock self-test must run after the net probe and before scheduler/userland demos." >&2
   exit 1
 fi
-if [[ -z "$demo_line" || -z "$s2c_no_secondary_line" || -z "$process_demo_line" ||
-      "$demo_line" -ge "$s2c_no_secondary_line" ||
-      "$s2c_no_secondary_line" -ge "$process_demo_line" ]]; then
-  echo "FAIL: S2c no-secondary-kernel guard must run after the kernel scheduler demo and before EL0 demos." >&2
-  exit 1
-fi
-if [[ -z "$concurrent_demo_line" || -z "$s2g_pair_line" || -z "$fork_demo_line" ||
-      "$concurrent_demo_line" -ge "$s2g_pair_line" ||
-      "$s2g_pair_line" -ge "$fork_demo_line" ]]; then
-  echo "FAIL: S2g coproc telemetry guard must run immediately after the concurrent EL0 demo and before later demos can reuse slots." >&2
-  exit 1
-fi
-if [[ -z "$s5b_demo_line" || -z "$s5b_guard_line" || -z "$fork_demo_line" ||
-      "$s2g_pair_line" -ge "$s5b_demo_line" ||
-      "$s5b_demo_line" -ge "$s5b_guard_line" ||
-      "$s5b_guard_line" -ge "$fork_demo_line" ]]; then
-  echo "FAIL: S5b placement guard must run after S2h pair telemetry and before later demos can reuse slots." >&2
-  exit 1
-fi
-if [[ -z "$runps_line" || -z "$s2_quiesced_line" ||
-      "$runps_line" -ge "$s2_quiesced_line" ]]; then
-  echo "FAIL: S2 multi-CPU scheduler quiescence guard must run after Swift ps." >&2
-  exit 1
-fi
-if [[ -z "$s2h_gate_closed_line" ||
-      "$s2_quiesced_line" -ge "$s2h_gate_closed_line" ]]; then
-  echo "FAIL: S2h secondary EL0 gate guard must run after scheduler quiescence." >&2
-  exit 1
-fi
-if [[ -z "$s3a_postrun_line" ||
-      "$s2h_gate_closed_line" -ge "$s3a_postrun_line" ]]; then
-  echo "FAIL: S3a address-space CPU mask guard must run after S2h gate closure." >&2
-  exit 1
-fi
-if [[ -z "$s3b_boundary_line" ||
-      "$s3a_postrun_line" -ge "$s3b_boundary_line" ]]; then
-  echo "FAIL: S3b IPI scheduler-boundary guard must run after S3a post-run checks." >&2
-  exit 1
-fi
-if [[ -z "$s3c_boundary_line" ||
-      "$s3b_boundary_line" -ge "$s3c_boundary_line" ]]; then
-  echo "FAIL: S3c TLB shootdown scheduler-boundary guard must run after S3b." >&2
-  exit 1
-fi
-if [[ -z "$s3d_postrun_line" ||
-      "$s3c_boundary_line" -ge "$s3d_postrun_line" ]]; then
-  echo "FAIL: S3d address-space TLB flush guard must run after S3c." >&2
-  exit 1
-fi
-if [[ -z "$s4a_lock_boundary_line" || -z "$s4a_stress_boundary_line" ||
-      "$s3d_postrun_line" -ge "$s4a_lock_boundary_line" ||
-      "$s4a_lock_boundary_line" -ge "$s4a_stress_boundary_line" ]]; then
-  echo "FAIL: S4a PMM lock/stress guards must run after S3d." >&2
-  exit 1
-fi
-if [[ -z "$s4b_lock_boundary_line" ||
-      "$s4a_stress_boundary_line" -ge "$s4b_lock_boundary_line" ]]; then
-  echo "FAIL: S4b VFS lock guard must run after S4a." >&2
-  exit 1
-fi
-if [[ -z "$s4c_lock_boundary_line" ||
-      "$s4b_lock_boundary_line" -ge "$s4c_lock_boundary_line" ]]; then
-  echo "FAIL: S4c kernel heap lock guard must run after S4b." >&2
-  exit 1
-fi
-if [[ -z "$s4d_lock_boundary_line" ||
-      "$s4c_lock_boundary_line" -ge "$s4d_lock_boundary_line" ]]; then
-  echo "FAIL: S4d package-store lock guard must run after S4c." >&2
-  exit 1
-fi
-if [[ -z "$s4e_lock_boundary_line" ||
-      "$s4d_lock_boundary_line" -ge "$s4e_lock_boundary_line" ]]; then
-  echo "FAIL: S4e network lock guard must run after S4d." >&2
-  exit 1
-fi
-
 if ! grep -q 'smpHandleIpi(iar)' "$MAIN_SWIFT" ||
    ! grep -q 'interruptId == smpIpiInterruptId' "$MAIN_SWIFT"; then
   echo "FAIL: S3b IRQ path must dispatch SGIs to the SMP IPI handler." >&2
@@ -920,27 +757,6 @@ if [[ -z "$pmm_stress_handler_block" ]] ||
    ! grep -q 'pmmS4aBoundedStressForCurrentCpu()' <<<"$pmm_stress_handler_block" ||
    rg -n 'klog\(|schedulerTick|processOnTick|schedYield|yieldToScheduler|cpu_switch_context|address_space_switch|markProcessReady|processRun|vfs|virtio|pkgStore|tableStore|linkPage|unmapRange|tlbi|vmalle1|vae1' <<<"$pmm_stress_handler_block" >/dev/null; then
   echo "FAIL: S4a PMM stress handler must stay bounded to PMM stress plus atomic ack/counters." >&2
-  exit 1
-fi
-
-s3b_boundary_block="$(sed -n '/^func smpS3bIpiSchedulerBoundarySelfTest/,/^}/p' "$SECONDARY_SWIFT")"
-if [[ -z "$s3b_boundary_block" ]] ||
-   ! grep -q 'smpS2cNoSecondaryKernelSchedulerExecution()' <<<"$s3b_boundary_block"; then
-  echo "FAIL: S3b post-run boundary must allow restricted S2h EL0 switches while still rejecting secondary kernel scheduler execution." >&2
-  exit 1
-fi
-
-s3c_boundary_block="$(sed -n '/^func smpS3cTlbShootdownSchedulerBoundarySelfTest/,/^}/p' "$SECONDARY_SWIFT")"
-if [[ -z "$s3c_boundary_block" ]] ||
-   ! grep -q 'smpS2cNoSecondaryKernelSchedulerExecution()' <<<"$s3c_boundary_block"; then
-  echo "FAIL: S3c post-run boundary must allow restricted S2h EL0 switches while still rejecting secondary kernel scheduler execution." >&2
-  exit 1
-fi
-
-s4a_boundary_block="$(sed -n '/^func smpS4aPmmStressSchedulerBoundarySelfTest/,/^}/p' "$SECONDARY_SWIFT")"
-if [[ -z "$s4a_boundary_block" ]] ||
-   ! grep -q 'smpS2cNoSecondaryKernelSchedulerExecution()' <<<"$s4a_boundary_block"; then
-  echo "FAIL: S4a post-run boundary must allow restricted S2h EL0 switches while still rejecting secondary kernel scheduler execution." >&2
   exit 1
 fi
 
@@ -995,8 +811,7 @@ for needle in \
   'SMP_CPUS="${SMP_CPUS:-4}"' \
   '-smp "$SMP_CPU_COUNT"' \
   'grep -qF "S4F-OK resource stress completed" "$LOG"' \
-  '[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$SMP_CPU_COUNT' \
-  '[I] smp: S4e OK: network lock boundary stayed balanced'; do
+  '[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$SMP_CPU_COUNT'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_TEST"; then
     echo "FAIL: S4f resource stress harness missing runtime guard: $needle." >&2
     exit 1
@@ -1107,63 +922,12 @@ for needle in \
 done
 
 for needle in \
-  'lastS5bBatchDispatchTelemetryValid' \
-  'captureLastS5bBatchDispatchTelemetry' \
-  'func processRunS5bPlacementBatch' \
-  'smpCpuOnline(cpu)' \
-  'smpPerCpuTimerTicks(cpu) != 0' \
-  'let home = pHomeCpu[slot] == unassignedCpu ? processHomeCpuForNewReadySlot(slot) : pHomeCpu[slot]' \
-  'pDispatchCpuMask[slot] = 0' \
-  'let secondaryHome = secondary == unassignedCpu ? UInt32(0) : secondary' \
-  'let cHome: UInt32 = 0' \
-  'func processS5bPlacementTelemetrySelfTest' \
-  'lastS5bBatchDispatchCpuMaskB != secondaryMask' \
-  'lastS5bBatchDispatchCpuMaskC != primaryMask'; do
-  if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5b process placement telemetry missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
   'logSinkWrite(currentLogSink, tick: tick, level: level,' \
   'source: source, message: message, detail: detail)' \
   'uartPuts(" detail=")' \
   'uartPutUInt(detail)'; do
   if ! grep -Fq -- "$needle" "$ROOT/kernel/log/log.swift"; then
     echo "FAIL: S5b live klog detail rendering missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'runS5bPlacementDemo' \
-  'processRunS5bPlacementBatch' \
-  'processS5bPlacementTelemetrySelfTest' \
-  'S5b OK: three EL0 processes ran with scheduler placement' \
-  'S5b OK: EL0 scheduler placed batch across CPUs' \
-  'S5b OK: EL0 scheduler placement CPU0 fallback'; do
-  if ! grep -Fq -- "$needle" "$MAIN_SWIFT"; then
-    echo "FAIL: S5b boot placement acceptance missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  '[I] smp: S5b OK: EL0 scheduler placed batch across CPUs' \
-  '[I] smp: S5b OK: EL0 scheduler placement CPU0 fallback' \
-  'S5b OK: three EL0 processes ran with scheduler placement'; do
-  if ! grep -Fq -- "$needle" "$SMP_BOOT_TEST"; then
-    echo "FAIL: S5b SMP boot smoke missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  's5-scheduler-placement-test: build $(QEMU_DTB_SMP4) base-image' \
-  'TIMEOUT=180 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh'; do
-  if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S5b make target missing $needle." >&2
     exit 1
   fi
 done
@@ -1176,101 +940,9 @@ for needle in \
   'processRunQueueUnlock(cpu, daif)' \
   'if wasIdle && cpu != currentCpuId() {' \
   'gicSendSoftwareGeneratedInterruptToCpu(smpRescheduleInterruptId, cpu)' \
-  'cpu_sev()' \
-  'lastS5cStressTelemetryValid' \
-  'captureLastS5cPlacementStressTelemetry' \
-  'func processRunS5cPlacementStress' \
-  'func processS5cPlacementStressSelfTest' \
-  's5cPlacementStressRounds' \
-  's5cPlacementStressCpu0TailCount' \
-  'lastS5cStressSecondaryCpuMask != secondaryMask'; do
+  'cpu_sev()'; do
   if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
     echo "FAIL: S5c run queue locking / placement stress missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'runS5cPlacementStressDemo' \
-  'processRunS5cPlacementStress' \
-  'processS5cPlacementStressSelfTest' \
-  'S5c OK: repeated EL0 placement stress completed' \
-  'S5c OK: repeated EL0 placement stress crossed CPUs' \
-  'S5c OK: repeated EL0 placement stress CPU0 fallback'; do
-  if ! grep -Fq -- "$needle" "$MAIN_SWIFT"; then
-    echo "FAIL: S5c boot placement-stress acceptance missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  '[I] smp: S5c OK: repeated EL0 placement stress crossed CPUs' \
-  '[I] smp: S5c OK: repeated EL0 placement stress CPU0 fallback' \
-  'S5c OK: repeated EL0 placement stress completed'; do
-  if ! grep -Fq -- "$needle" "$SMP_BOOT_TEST"; then
-    echo "FAIL: S5c SMP boot smoke missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  's5-placement-stress-test: build $(QEMU_DTB_SMP4) base-image' \
-  'TIMEOUT=240 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh'; do
-  if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S5c make target missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'lastS5dFanoutTelemetryValid' \
-  'lastS5dFanoutSchedulerCpuMask' \
-  'lastS5dFanoutDispatchCpuMask' \
-  'lastS5dFanoutExactCpuMatchCount' \
-  's5dFanoutSlots' \
-  'captureLastS5dFanoutTelemetry' \
-  'func processRunS5dFanout' \
-  'processStartSecondaryScheduler(cpu: cpu)' \
-  'startedSecondaryMask' \
-  'schedulerCpuMask |= bit' \
-  'func processS5dFanoutSelfTest' \
-  'lastS5dFanoutDispatchCpuMask != lastS5dFanoutSchedulerCpuMask' \
-  'lastS5dFanoutExactCpuMatchCount != lastS5dFanoutProcessCount'; do
-  if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5d multi-secondary fanout missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'runS5dFanoutDemo' \
-  'processRunS5dFanout' \
-  'processS5dFanoutSelfTest' \
-  'S5d OK: EL0 fanout ran across scheduler CPUs' \
-  'S5d OK: EL0 fanout crossed scheduler CPUs' \
-  'S5d OK: EL0 fanout CPU0 fallback'; do
-  if ! grep -Fq -- "$needle" "$MAIN_SWIFT"; then
-    echo "FAIL: S5d boot fanout acceptance missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  '[I] smp: S5d OK: EL0 fanout crossed scheduler CPUs' \
-  '[I] smp: S5d OK: EL0 fanout CPU0 fallback' \
-  'S5d OK: EL0 fanout ran across scheduler CPUs' \
-  'S1/S2a-S2h/S3a-S3d/S4a-S4e/S5a-S5f markers'; do
-  if ! grep -Fq -- "$needle" "$SMP_BOOT_TEST"; then
-    echo "FAIL: S5d SMP boot smoke missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  's5-el0-fanout-test: build $(QEMU_DTB_SMP4) base-image' \
-  'TIMEOUT=240 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh'; do
-  if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S5d make target missing $needle." >&2
     exit 1
   fi
 done
@@ -1279,8 +951,6 @@ for needle in \
   'private var futexSpinLock = SpinLock("futex")' \
   'private func futexLock()' \
   'private func futexUnlock' \
-  'func futexS5eLockBoundaryHeldSelfTest' \
-  'func futexS5eWaitTableIdleSelfTest' \
   'processPrepareBlockOnFutex' \
   'processYieldAfterPreparedFutexBlock'; do
   if ! grep -Fq -- "$needle" "$FUTEX_SWIFT" "$PROCESS_SWIFT"; then
@@ -1289,115 +959,4 @@ for needle in \
   fi
 done
 
-for needle in \
-  'lastS5eThreadFanoutTelemetryValid' \
-  'lastS5eThreadSharedAddressSpaceCount' \
-  'lastS5eThreadSecondaryCpuMask' \
-  'lastS5eThreadFutexLockAcquireCount' \
-  's5eThreadPlacementActive' \
-  's5eThreadTelemetrySpinLock' \
-  'processNextS5eThreadHomeCpu' \
-  'recordS5eThreadCreate' \
-  'recordS5eThreadExit' \
-  'func processRunS5eThreadFanout' \
-  'processRunS5eThreadFanout' \
-  'func processS5eThreadFanoutSelfTest' \
-  'lastS5eThreadSharedAddressSpaceCount != 2' \
-  'lastS5eThreadDispatchCpuMask != lastS5eThreadHomeCpuMask' \
-  'futexS5eLockBoundaryHeldSelfTest' \
-  'futexS5eWaitTableIdleSelfTest'; do
-  if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5e shared-address-space thread fanout missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'runS5eThreadFanoutDemo' \
-  'processRunS5eThreadFanout' \
-  'processS5eThreadFanoutSelfTest' \
-  'S5e OK: shared-address-space thread fanout completed' \
-  'S5e OK: shared-address-space threads crossed CPUs' \
-  'S5e OK: shared-address-space thread fanout CPU0 fallback'; do
-  if ! grep -Fq -- "$needle" "$MAIN_SWIFT"; then
-    echo "FAIL: S5e boot thread-fanout acceptance missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  '[I] smp: S5e OK: shared-address-space threads crossed CPUs' \
-  '[I] smp: S5e OK: shared-address-space thread fanout CPU0 fallback' \
-  'S5e OK: shared-address-space thread fanout completed' \
-  'S1/S2a-S2h/S3a-S3d/S4a-S4e/S5a-S5f markers'; do
-  if ! grep -Fq -- "$needle" "$SMP_BOOT_TEST"; then
-    echo "FAIL: S5e SMP boot smoke missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  's5-thread-fanout-test: build $(QEMU_DTB_SMP4) base-image' \
-  'TIMEOUT=240 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh'; do
-  if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S5e make target missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'lastS5fRunAnyTelemetryValid' \
-  'lastS5fRunAnySchedulerCpuMask' \
-  'lastS5fRunAnyDispatchCpuMask' \
-  'lastS5fRunAnyPolicySelectionCount' \
-  's5fRunAnyPlacementActive' \
-  's5fRunAnySlots' \
-  'processNextS5fRunAnyHomeCpu' \
-  'processSecondarySchedulerCanTickForCurrentCpu' \
-  'captureLastS5fRunAnyTelemetry' \
-  'func processRunS5fRunAnyPlacement' \
-  'homeCpu: unassignedCpu' \
-  'func processS5fRunAnyPlacementSelfTest' \
-  'lastS5fRunAnyPolicySelectionCount != lastS5fRunAnyProcessCount' \
-  'lastS5fRunAnyDispatchCpuMask != lastS5fRunAnySchedulerCpuMask' \
-  'lastS5fRunAnyExactCpuMatchCount != lastS5fRunAnyProcessCount'; do
-  if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5f run-any placement policy missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  'runS5fRunAnyPlacementDemo' \
-  'processRunS5fRunAnyPlacement' \
-  'processS5fRunAnyPlacementSelfTest' \
-  'S5f OK: run-any placement policy completed' \
-  'S5f OK: run-any placement covered scheduler CPUs' \
-  'S5f OK: run-any placement CPU0 fallback'; do
-  if ! grep -Fq -- "$needle" "$MAIN_SWIFT"; then
-    echo "FAIL: S5f boot run-any placement acceptance missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  '[I] smp: S5f OK: run-any placement covered scheduler CPUs' \
-  '[I] smp: S5f OK: run-any placement CPU0 fallback' \
-  'S5f OK: run-any placement policy completed' \
-  'S1/S2a-S2h/S3a-S3d/S4a-S4e/S5a-S5f markers'; do
-  if ! grep -Fq -- "$needle" "$SMP_BOOT_TEST"; then
-    echo "FAIL: S5f SMP boot smoke missing $needle." >&2
-    exit 1
-  fi
-done
-
-for needle in \
-  's5-run-any-placement-test: build $(QEMU_DTB_SMP4) base-image' \
-  'TIMEOUT=240 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh'; do
-  if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S5f make target missing $needle." >&2
-    exit 1
-  fi
-done
-
-echo "PASS: S1/S2a-S2h/S3a-S3d/S4a-S4f/S5a-S5f release-readiness contract holds (PSCI CPU_ON + restricted multi-CPU EL0 dispatch + scheduler/IPI/TLB/PMM/VFS/heap/package-store/network boundary + resource stress + per-CPU utilization export + placement batch + repeated placement stress + EL0 fanout + shared-address-space thread fanout + run-any EL0 placement policy)"
+echo "PASS: SMP release contract holds"

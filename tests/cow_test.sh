@@ -2,20 +2,16 @@
 #!/usr/bin/env bash
 # cow_test.sh — COW fork acceptance.
 #
-# Boots the kernel with selftest=1 (so the built-in reclaim demo runs), then
-# logs in and drives ash through a forked subshell. The child mutates a shell
+# Logs in and drives ash through a forked subshell. The child mutates a shell
 # variable, then the parent proves its copy is unchanged before mutating its own
 # copy; /bin/forkdemo adds the existing static-data marker check and waitpid
-# path. The boot reclaim line guards against leaked or double-freed frames
-# across repeated fork/exec/reap.
+# path. boot_test.sh checks that repeated forks lose no page frames.
 
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/bootargs.sh
-source "$ROOT/tests/lib/bootargs.sh"
 SEND_CHAR_DELAY="0.005"
 SEND_SEND_DELAY="0.05"
 SEND_LINE_SETTLE="0.1"
@@ -33,7 +29,6 @@ if [[ ! -f "$DISK" ]]; then
 fi
 
 LOG="$(mktemp -t swiftos-cow.XXXXXX)"
-SELFTEST_DTB="$(mktemp -t swiftos-cow-selftest.XXXXXX.dtb)"
 PIDFILE="$(mktemp -t swiftos-cow-pid.XXXXXX)"
 INFIFO="$(mktemp -u -t swiftos-cow-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
@@ -54,13 +49,11 @@ stop_qemu() {
 cleanup() {
   stop_qemu
   exec 3>&-
-  rm -f "$LOG" "$PIDFILE" "$INFIFO" "$SELFTEST_DTB"
+  rm -f "$LOG" "$PIDFILE" "$INFIFO"
 }
 trap cleanup EXIT
 
-# reclaim OK is emitted only by runReclaimDemo under selftest=1.
-bake_selftest_dtb "$DTB" "$SELFTEST_DTB" || exit 2
-dtb_args=(-device "loader,file=$SELFTEST_DTB,addr=0x4FF00000,force-raw=on")
+dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 
 blk_args=(-global virtio-mmio.force-legacy=false \
           -drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on" \
@@ -127,12 +120,10 @@ grep -qF "cow-parent-after:parent" <<<"$clean" || { echo "FAIL: parent post-fork
 grep -qF "cow-child-after:child" <<<"$clean" || { echo "FAIL: child post-fork write not observed" >&2; ok=0; }
 grep -qF "forkdemo: child sees private marker" <<<"$clean" || { echo "FAIL: forkdemo child marker isolation missing" >&2; ok=0; }
 grep -qF "forkdemo: parent waited child" <<<"$clean" || { echo "FAIL: forkdemo parent marker/waitpid check missing" >&2; ok=0; }
-grep -qF "reclaim OK: no frame leak across fork/exec/exit/reap" <<<"$clean" || { echo "FAIL: reclaim regression after COW" >&2; ok=0; }
 grep -qF "panic:" <<<"$clean" && { echo "FAIL: kernel panic during COW test" >&2; ok=0; }
-grep -qF "reclaim FAIL" <<<"$clean" && { echo "FAIL: reclaim self-test reported failure" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: COW fork parent/child writes isolated; reclaim remains balanced"
+  echo "PASS: COW fork parent/child writes isolated"
   exit 0
 fi
 

@@ -231,8 +231,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/log/log.swift:ringTotalWritten`
 - `kernel/log/log.swift:sourceMinCount`
 - `kernel/log/log.swift:sourceMins`
-- `kernel/main.swift:c2SpawnExplicitPassed`
-- `kernel/main.swift:c4aEndpointRightsPassed`
 - `kernel/main.swift:kernelPolledKbdActive`
 - `kernel/main.swift:retainedProbe`
 - `kernel/mm/pmm.swift:pmm`
@@ -319,7 +317,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/runtime/heap.c:heap_limit`
 - `kernel/runtime/heap.c:heap_live_bytes`
 - `kernel/runtime/heap.c:heap_lock_acquire_count`
-- `kernel/runtime/heap.c:heap_lock_contention_count`
 - `kernel/runtime/heap.c:heap_lock_word`
 - `kernel/sched/futex.swift:futexAddr`
 - `kernel/sched/futex.swift:futexSlot`
@@ -371,71 +368,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:currentProcByCpu`
 - `kernel/user/process.swift:fileDemandFaults`
 - `kernel/user/process.swift:idleTicks`
-- `kernel/user/process.swift:lastPairDispatchCountA`
-- `kernel/user/process.swift:lastPairDispatchCountB`
-- `kernel/user/process.swift:lastPairDispatchCpuMaskA`
-- `kernel/user/process.swift:lastPairDispatchCpuMaskB`
-- `kernel/user/process.swift:lastPairDispatchTelemetryValid`
-- `kernel/user/process.swift:lastPairLastDispatchCpuA`
-- `kernel/user/process.swift:lastPairLastDispatchCpuB`
 - `kernel/user/process.swift:lastReapedKilled`
-- `kernel/user/process.swift:lastS5bBatchDispatchCountA`
-- `kernel/user/process.swift:lastS5bBatchDispatchCountB`
-- `kernel/user/process.swift:lastS5bBatchDispatchCountC`
-- `kernel/user/process.swift:lastS5bBatchDispatchCpuMaskA`
-- `kernel/user/process.swift:lastS5bBatchDispatchCpuMaskB`
-- `kernel/user/process.swift:lastS5bBatchDispatchCpuMaskC`
-- `kernel/user/process.swift:lastS5bBatchDispatchTelemetryValid`
-- `kernel/user/process.swift:lastS5bBatchLastDispatchCpuA`
-- `kernel/user/process.swift:lastS5bBatchLastDispatchCpuB`
-- `kernel/user/process.swift:lastS5bBatchLastDispatchCpuC`
-- `kernel/user/process.swift:lastS5cStressPrimaryCpuMask`
-- `kernel/user/process.swift:lastS5cStressPrimaryDispatchCount`
-- `kernel/user/process.swift:lastS5cStressProcessCount`
-- `kernel/user/process.swift:lastS5cStressRounds`
-- `kernel/user/process.swift:lastS5cStressRunQueueLockAcquireCount`
-- `kernel/user/process.swift:lastS5cStressRunQueueLockContentionCount`
-- `kernel/user/process.swift:lastS5cStressSecondaryCpu`
-- `kernel/user/process.swift:lastS5cStressSecondaryCpuMask`
-- `kernel/user/process.swift:lastS5cStressSecondaryDispatchCount`
-- `kernel/user/process.swift:lastS5cStressTelemetryValid`
-- `kernel/user/process.swift:lastS5dFanoutDispatchCount`
-- `kernel/user/process.swift:lastS5dFanoutDispatchCpuMask`
-- `kernel/user/process.swift:lastS5dFanoutExactCpuMatchCount`
-- `kernel/user/process.swift:lastS5dFanoutProcessCount`
-- `kernel/user/process.swift:lastS5dFanoutSchedulerCpuMask`
-- `kernel/user/process.swift:lastS5dFanoutSecondaryCpuMask`
-- `kernel/user/process.swift:lastS5dFanoutTelemetryValid`
-- `kernel/user/process.swift:lastS5eThreadCreateCount`
-- `kernel/user/process.swift:lastS5eThreadDispatchCount`
-- `kernel/user/process.swift:lastS5eThreadDispatchCpuMask`
-- `kernel/user/process.swift:lastS5eThreadExactCpuMatchCount`
-- `kernel/user/process.swift:lastS5eThreadExitCount`
-- `kernel/user/process.swift:lastS5eThreadFanoutTelemetryValid`
-- `kernel/user/process.swift:lastS5eThreadFutexLockAcquireCount`
-- `kernel/user/process.swift:lastS5eThreadFutexLockContentionCount`
-- `kernel/user/process.swift:lastS5eThreadHomeCpuMask`
-- `kernel/user/process.swift:lastS5eThreadSecondaryCpuMask`
-- `kernel/user/process.swift:lastS5eThreadSharedAddressSpaceCount`
-- `kernel/user/process.swift:lastS5eThreadTelemetryLockAcquireCount`
-- `kernel/user/process.swift:lastS5eThreadTelemetryLockContentionCount`
-- `kernel/user/process.swift:lastS5fRunAnyDispatchCount`
-- `kernel/user/process.swift:lastS5fRunAnyDispatchCpuMask`
-- `kernel/user/process.swift:lastS5fRunAnyExactCpuMatchCount`
-- `kernel/user/process.swift:lastS5fRunAnyExitOkCount`
-- `kernel/user/process.swift:lastS5fRunAnyPolicySelectionCount`
-- `kernel/user/process.swift:lastS5fRunAnyProcessCount`
-- `kernel/user/process.swift:lastS5fRunAnySchedulerCpuMask`
-- `kernel/user/process.swift:lastS5fRunAnySecondaryCpuMask`
-- `kernel/user/process.swift:lastS5fRunAnyTelemetryValid`
-- `kernel/user/process.swift:lastS5gDefaultPlacementDispatchCount`
-- `kernel/user/process.swift:lastS5gDefaultPlacementDispatchCpuMask`
-- `kernel/user/process.swift:lastS5gDefaultPlacementExactCpuMatchCount`
-- `kernel/user/process.swift:lastS5gDefaultPlacementPolicySelectionCount`
-- `kernel/user/process.swift:lastS5gDefaultPlacementProcessCount`
-- `kernel/user/process.swift:lastS5gDefaultPlacementSchedulerCpuMask`
-- `kernel/user/process.swift:lastS5gDefaultPlacementSecondaryCpuMask`
-- `kernel/user/process.swift:lastS5gDefaultPlacementTelemetryValid`
+- `kernel/user/process.swift:nextThreadCpu`
 - `kernel/user/process.swift:pAddressSpaceCpuMask`
 - `kernel/user/process.swift:pAnonVmaTables`
 - `kernel/user/process.swift:pBrk`
@@ -503,8 +437,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffResPages`
 - `kernel/user/process.swift:processOffRunNext`
 - `kernel/user/process.swift:processOffRunQueued`
-- `kernel/user/process.swift:processOffS5fRunAnySlots`
-- `kernel/user/process.swift:processOffS5gDefaultPlacementSlots`
 - `kernel/user/process.swift:processOffSchedulerQuiesced`
 - `kernel/user/process.swift:processOffSecurity`
 - `kernel/user/process.swift:processOffSignalBlocked`
@@ -530,7 +462,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processRunQueueTail`
 - `kernel/user/process.swift:processSecondarySchedulerActiveMask`
 - `kernel/user/process.swift:processSecondarySchedulerRunMask`
-- `kernel/user/process.swift:processSecondarySchedulerStopMask`
 - `kernel/user/process.swift:processSegmentBases`
 - `kernel/user/process.swift:processSegmentBytes`
 - `kernel/user/process.swift:processSegmentCount`
@@ -540,14 +471,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processSlotBackingCapacity`
 - `kernel/user/process.swift:processSlotLayoutReady`
 - `kernel/user/process.swift:processSlotStorageSpinLock`
-- `kernel/user/process.swift:s5dFanoutSlots`
-- `kernel/user/process.swift:s5eNextThreadCpu`
-- `kernel/user/process.swift:s5eThreadPlacementActive`
-- `kernel/user/process.swift:s5eThreadTelemetrySpinLock`
-- `kernel/user/process.swift:s5fNextPlacementCpu`
-- `kernel/user/process.swift:s5fRunAnyPlacementActive`
-- `kernel/user/process.swift:s5fRunAnySlots`
-- `kernel/user/process.swift:s5gDefaultPlacementSlots`
 - `kernel/user/process.swift:schedCtx`
 - `kernel/user/process.swift:schedCtxCpuCount`
 - `kernel/vfs/vfs.swift:cells`
@@ -573,31 +496,18 @@ manifest entries left behind after globals move or disappear.
 
 ## Immediate S1/S2 Risks
 
-- `currentThread`, the general process run queue, timer accounting, and shared
-  process/VFS/PMM tables still need protection before broad secondary scheduler
-  execution. S2h makes `currentProc` per-CPU and permits a restricted `coproc`
-  pair on CPU0 plus one secondary scheduler CPU. S3a/S3d now feed that restricted
-  active-CPU evidence into the TLB-flush facade, but only for independent
-  top-level address spaces and with scheduler-stack quiescence before reap.
-- PMM allocation/free/refcount entry points are now protected by the S4a lock
-  boundary. VFS shared pools and handle/open-description lifetimes are protected
-  by the S4b lock boundary. The small-object heap cursor is protected by the
-  S4c lock boundary, but it reuses freed blocks by size class without merging them. S4f
-  adds a restricted-SMP resource churn smoke over mmap/munmap, pipes, tmpfs,
-  fork/wait, and spawn/exec while secondary timers are active. S5a exports
-  per-CPU timer/idle counters through `SYS_sysinfo` and `/bin/top` so later S5
-  scheduler work has a visible utilization signal before broad secondary EL0
-  execution is enabled. S5c protects EL0 run queue enqueue/dequeue with a
-  per-CPU IRQ-save spinlock and repeatedly exercises the restricted CPU0 to
-  secondary run queue handoff. S5d expands that restricted path to one
-  independent EL0 process per online scheduler CPU, with exact placement
-  telemetry and idle-queue checks after all secondary schedulers stop. S5e adds
-  a futex wait-table lock and a gated `/bin/threadsdemo` path where sibling EL0
-  threads sharing one TTBR0 run on secondary scheduler CPUs. S5f adds a gated
-  run-any placement policy for independent EL0 processes that round-robins over
-  CPU0 plus active secondary scheduler CPUs while keeping migration, work
-  stealing, and concurrent mmap/brk mutation in one shared address space out of
-  scope. The last of these is supported since 2026-12-23, see the next item.
+- Kernel threads run on CPU 0 only: `currentThread` and the kernel run queue belong to it.
+- Every online CPU schedules processes from its own run queue. A per-CPU spinlock guards
+  each queue, `currentProc` is per CPU, and a slot stays on its home CPU: there is no
+  migration and no work stealing. A new thread gets the next running CPU in turn
+  (`nextThreadCpu`). A new process starts on CPU 0, where the UART interrupt and the
+  tick that wakes sleepers arrive.
+- The page allocator, the VFS pools, the kernel heap, the package store and the network
+  tables each have a lock of their own. The heap reuses freed blocks by size class without
+  merging them. The futex wait table has its own lock too.
+- `kernel/selftest/` checks all of this at boot under `-smp 1` to `-smp 8`, and
+  `/bin/s4stress` repeats the resource churn from a shell. `SYS_sysinfo` and `/bin/top`
+  show the timer and idle ticks of every CPU.
 - The mapping state of a process is protected by its `address-space` lock, which lives
   in the slot of the leader (`processOffAddressSpaceLock`): the user page tables, the
   break, the mmap cursor, both VMA tables, the resident count and `pThreadCpuMask`. The

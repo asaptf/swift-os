@@ -19,7 +19,6 @@ static uintptr_t heap_limit;
 static bool heap_initialized;
 static uint64_t heap_lock_word;
 static uint64_t heap_lock_acquire_count;
-static uint64_t heap_lock_contention_count;
 
 uintptr_t __stack_chk_guard = 0x21534654534f5357ULL;
 
@@ -53,18 +52,13 @@ static uintptr_t align_up(uintptr_t value, uintptr_t alignment) {
 
 static uint64_t heap_lock(void) {
     uint64_t daif = irq_save();
-    bool contended = false;
     for (;;) {
         uint64_t expected = 0;
         if (smp_atomic_compare_exchange_u64(&heap_lock_word, &expected, 1)) {
-            if (contended) {
-                smp_atomic_fetch_add_u64(&heap_lock_contention_count, 1);
-            }
             smp_atomic_fetch_add_u64(&heap_lock_acquire_count, 1);
             smp_dmb_ish();
             return daif;
         }
-        contended = true;
         smp_dmb_ishld();
     }
 }
@@ -204,11 +198,7 @@ uint64_t swiftos_heap_lock_acquire_count(void) {
     return smp_atomic_load_u64(&heap_lock_acquire_count);
 }
 
-uint64_t swiftos_heap_lock_contention_count(void) {
-    return smp_atomic_load_u64(&heap_lock_contention_count);
-}
-
-bool swiftos_heap_lock_boundary_self_test(void) {
+static bool heap_lock_boundary_self_test(void) {
     if (smp_atomic_load_u64(&heap_lock_word) != 0 ||
         swiftos_heap_lock_acquire_count() == 0) {
         return false;
@@ -257,7 +247,7 @@ bool swiftos_heap_s4c_self_test(void) {
         }
     }
     return swiftos_kernel_heap_used_bytes() == before &&
-           swiftos_heap_lock_boundary_self_test();
+           heap_lock_boundary_self_test();
 }
 
 void *swift_slowAlloc(uintptr_t byte_count, uintptr_t align_mask) {

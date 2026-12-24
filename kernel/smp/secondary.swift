@@ -327,22 +327,6 @@ func smpRequestPmmStressForCpuMask(_ requestedMask: UInt64) -> Bool {
     return false
 }
 
-func smpS3bIpiSchedulerBoundarySelfTest() -> Bool {
-    if smpIpiProbeDeliveredMask() != smpIpiProbeTargetMask() { return false }
-    return smpS2cNoSecondaryKernelSchedulerExecution()
-}
-
-func smpS3cTlbShootdownSchedulerBoundarySelfTest() -> Bool {
-    if smpTlbShootdownProbeAckMask() != smpTlbShootdownProbeTargetMask() { return false }
-    return smpS2cNoSecondaryKernelSchedulerExecution()
-}
-
-func smpS4aPmmStressSchedulerBoundarySelfTest() -> Bool {
-    if smpPmmStressProbeAckMask() != smpPmmStressProbeTargetMask() { return false }
-    if smpPmmStressProbeFailureMask() != 0 { return false }
-    return smpS2cNoSecondaryKernelSchedulerExecution()
-}
-
 private func smpLogS2ReadinessMarkers() {
     var i: UInt32 = 0
     while i < platform.cpuCount {
@@ -372,21 +356,6 @@ func smpS2ReadinessSelfTest() -> Bool {
     return true
 }
 
-func smpS2bNoSecondaryEl0Execution() -> Bool {
-    let primary = currentCpuId()
-    if primary >= smpMaxCpuCount() { return false }
-    if smpPerCpuEl0SwitchCount(primary) == 0 { return false }
-
-    var i: UInt32 = 0
-    while i < platform.cpuCount {
-        let cpu = platformCpuAff0(i)
-        if cpu >= smpMaxCpuCount() { return false }
-        if cpu != primary && smpPerCpuEl0SwitchCount(cpu) != 0 { return false }
-        i += 1
-    }
-    return true
-}
-
 func smpS2cKernelSchedulerReadinessSelfTest() -> Bool {
     let primary = currentCpuId()
     if primary != 0 || primary >= smpMaxCpuCount() { return false }
@@ -399,23 +368,6 @@ func smpS2cKernelSchedulerReadinessSelfTest() -> Bool {
         let cpu = platformCpuAff0(i)
         if cpu >= smpMaxCpuCount() { return false }
         if cpu != primary && !smpPerCpuSchedulerIdle(cpu) { return false }
-        i += 1
-    }
-    return true
-}
-
-func smpS2cNoSecondaryKernelSchedulerExecution() -> Bool {
-    let primary = currentCpuId()
-    if primary >= smpMaxCpuCount() { return false }
-    if !smpPerCpuKernelSchedulerReady(primary) { return false }
-    if smpPerCpuKernelSchedulerActivityCount(primary) == 0 { return false }
-
-    var i: UInt32 = 0
-    while i < platform.cpuCount {
-        let cpu = platformCpuAff0(i)
-        if cpu >= smpMaxCpuCount() { return false }
-        if cpu != primary && smpPerCpuKernelSchedulerReady(cpu) { return false }
-        if cpu != primary && smpPerCpuKernelSchedulerActivityCount(cpu) != 0 { return false }
         i += 1
     }
     return true

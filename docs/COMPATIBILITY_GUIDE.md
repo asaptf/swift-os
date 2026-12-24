@@ -105,7 +105,7 @@ Workload:
 | QEMU `virt`, direct `-kernel` | Primary | Used by most development and acceptance tests |
 | QEMU `virt`, UEFI/AAVMF disk | Primary boot path | Uses `build/swift-os.img` plus read-only base image |
 | QEMU `virt`, virtio-net | Supported for network tests | Required for `httpd`, `llmd`, echo tools, DNS, and TLS smoke paths |
-| QEMU `virt`, `-smp 4` | Acceptance-tested hardening profile | Covers CPU bring-up, per-CPU telemetry, and gated S5f run-any EL0 placement |
+| QEMU `virt`, `-smp 4` | Acceptance-tested hardening profile | Covers CPU bring-up, per-CPU telemetry, and processes and threads on every CPU |
 | QEMU `virt`, framebuffer/input | Smoke-tested | Used by graphical and busybox `vi` smoke paths |
 | VirtualBox ARM | Best effort | Board profile exists; see [VIRTUALBOX.md](VIRTUALBOX.md) |
 | ACPI-only ARM VM (Hetzner Cloud CAX topology: GICv3, PCIe ECAM, virtio-pci/scsi) | Deploy-tested | `make h5-acpi-test`, `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
@@ -551,7 +551,7 @@ Use the narrowest test that proves the compatibility path you changed.
 | Driver-service/device-authority smoke | `make c5-device-authority-test` |
 | LLM serving | `./tests/llm_serve_test.sh` |
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
-| SMP run-any placement | `make s5-run-any-placement-test` |
+| SMP scheduling | `make smp-test` |
 
 For broad release confidence, run:
 

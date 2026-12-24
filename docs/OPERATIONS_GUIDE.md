@@ -57,7 +57,7 @@ SwiftOS is intentionally small and static.
 | Networking | virtio-net plus capability-gated socket syscalls |
 | Packages | Host-built `.swpkg`, read-only payload overlays, package-store boot activation, local `pkg install FILE`, signed repository `pkg install NAME`, and next-boot `pkg remove NAME` |
 | A/B updates | Checked SWOSBOOT base-image slots plus UEFI ESP kernel slots; see [Update And Rollback Guide](UPDATE_GUIDE.md) |
-| SMP status | `make run` boots one CPU; with `-smp N` the kernel starts the secondaries and places EL0 work on any CPU by default (S5g). SMP tests cover CPU bring-up, per-CPU telemetry, EL0 fanout, shared-address-space threads, and run-any placement |
+| SMP status | `make run` boots one CPU; with `-smp N` the kernel starts the secondaries and spreads new threads over all CPUs; new processes start on CPU 0. SMP tests cover CPU bring-up, per-CPU telemetry, process and thread placement, and resource churn on every CPU |
 | Driver-service status | C5 supervisor and device handles, plus real MMIO grants to a supervised userland driver: the virtio-input driver runs in userland as `/bin/inputd` (C5h–C5j). IRQ and DMA handoff remain roadmap work |
 
 The most important operational consequence is that a running guest has no
@@ -635,12 +635,7 @@ Run the narrowest test that proves the path you touched:
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | SMP smoke | `SMP_CPUS=4 ./tests/smp_boot_test.sh` |
 | SMP CPU utilization | `make smp-cpu-utilization-test` |
-| Restricted S5 scheduler placement | `make s5-scheduler-placement-test` |
-| Restricted S5 placement stress | `make s5-placement-stress-test` |
-| Restricted S5 EL0 fanout | `make s5-el0-fanout-test` |
-| S5 shared-address-space thread fanout | `make s5-thread-fanout-test` |
-| S5 run-any EL0 placement | `make s5-run-any-placement-test` |
-| Aggregate S5 runtime readiness | `make s5-test` |
+| SMP utilization and self-tests | `make s5-test` |
 | C5a-C5f driver-service/device-authority smoke (`-smp 4`) | `make c5-device-authority-test` |
 | C5h-C5j MMIO grant and userland virtio-input driver | `make c5-mmio-grant-test`, `make c5-userland-driver-test`, `make c5-tty-inject-test` |
 | Aggregate C5 driver-service readiness | `make c5-test` |

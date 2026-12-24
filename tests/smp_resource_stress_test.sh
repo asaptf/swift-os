@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 # smp_resource_stress_test.sh — S4f acceptance: resource churn under SMP boot.
 #
-# This deliberately stays within the current S2h scheduler contract: general
-# EL0 work still runs on CPU0, while secondary CPUs are online, ticking, and
-# handling the existing SMP probes. The stress re-runs process/VFS/pipe/tmpfs
-# paths after the boot demos so S4a-S4e lock boundaries have to remain balanced
-# across sustained post-boot userland resource churn.
+# Runs the process, pipe, tmpfs and thread programs one after another from a root shell.
+# A lock left held or a table left broken by one of them stops the next one.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/bootargs.sh
-source "$ROOT/tests/lib/bootargs.sh"
 SEND_CHAR_DELAY="${S4F_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${S4F_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
@@ -32,7 +27,6 @@ if [[ ! -f "$SMP_DTB" && "$SMP_CPUS" == "4" ]]; then
 fi
 
 LOG="$(mktemp -t swiftos-s4f.XXXXXX)"
-SELFTEST_DTB=""
 PIDFILE="$(mktemp -t swiftos-s4f-pid.XXXXXX)"
 INFIFO="$(mktemp -u -t swiftos-s4f-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
@@ -43,7 +37,7 @@ stop_qemu() {
   fi
   [[ -n "$QP" ]] && wait "$QP" 2>/dev/null || true
 }
-trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO" "${SELFTEST_DTB:-}"' EXIT
+trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 
 await() {  # await MARKER [MAXSEC]
   local marker="$1" max="${2:-30}" n=0
@@ -65,12 +59,8 @@ drive_fail() {
 qemu_args=("$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPUS" -m 256M -nographic -no-reboot
   -pidfile "$PIDFILE"
   -global virtio-mmio.force-legacy=false)
-# Opt-in: this harness asserts boot-time S4a–S4e "stayed balanced" markers from
-# the milestone self-test path.
 if [[ -f "$SMP_DTB" ]]; then
-  SELFTEST_DTB="$(mktemp -t swiftos-s4f-selftest.XXXXXX.dtb)"
-  bake_selftest_dtb "$SMP_DTB" "$SELFTEST_DTB" || exit 2
-  qemu_args+=(-device "loader,file=$SELFTEST_DTB,addr=0x4FF00000,force-raw=on")
+  qemu_args+=(-device "loader,file=$SMP_DTB,addr=0x4FF00000,force-raw=on")
 fi
 qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
   -device virtio-blk-device,drive=swosbase
@@ -117,11 +107,6 @@ check_marker() { # <marker> <message>
   grep -qF "$1" <<<"$clean" || { echo "FAIL: $2" >&2; ok=0; }
 }
 
-check_marker "S4a OK: PMM lock boundary stayed balanced" "S4a PMM boundary did not stay balanced"
-check_marker "S4b OK: VFS lock boundary stayed balanced" "S4b VFS boundary did not stay balanced"
-check_marker "S4c OK: kernel heap lock boundary stayed balanced" "S4c heap boundary did not stay balanced"
-check_marker "S4d OK: package-store lock boundary stayed balanced" "S4d package-store boundary did not stay balanced"
-check_marker "S4e OK: network lock boundary stayed balanced" "S4e network boundary did not stay balanced"
 check_marker "S4F-FORK-RC=0" "fork stress command failed"
 check_marker "S4F-FDOPS-RC=0" "fdops stress command failed"
 check_marker "S4F-EXEC-RC=3" "exec stress command returned an unexpected status"

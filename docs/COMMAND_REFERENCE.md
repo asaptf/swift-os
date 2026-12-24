@@ -362,7 +362,7 @@ Notes:
 - Interactive mode accepts `q` to quit.
 
 Acceptance coverage: `tests/top_test.sh`, `make smp-cpu-utilization-test`,
-`make s5-el0-fanout-test`.
+`make smp-test`.
 
 ## File And Tmpfs Commands
 
@@ -1812,7 +1812,7 @@ are not the primary operator interface.
 | `s4stress` | S4f resource churn across mmap, pipes, tmpfs, fork/wait, and spawn under `-smp 4`. | Yes, but prefer the make target. | `make s4-resource-stress-test` |
 | `drvsvcdemo` | C5a-C5f pseudo/virtio-input driver supervisor, discovery metadata, withheld hardware authority, metadata-only grant rights, opaque grant transfer, restart, and reclaim. | Yes, for C5 diagnostics. | `make c5-test` |
 | `drvinputd` | Worker service started by `drvsvcdemo`; validates endpoint and device-grant handoff. | No; it expects endpoint fd arguments from the supervisor. | `make c5-device-authority-test` |
-| `orphandemo` | QW3 orphan-zombie reaper: a parent exits leaving running children, which are reparented and reaped without leaking process slots or endpoints. | Yes, for process-teardown diagnostics. | `make orphan-reap-test` |
+| `orphandemo` | QW3 orphan-zombie reaper: a parent exits leaving running children, which are reparented and reaped without leaking process slots or endpoints. | Yes, for process-teardown diagnostics. | `tests/boot_test.sh`, `tests/smp_boot_test.sh` |
 | `qw2-ipc` | QW2 blocking IPC: a receiver parks on an empty endpoint and is woken by `ipc_send` or by the last sender closing (EOF). | Yes, for IPC park/wake diagnostics. | `make qw2-blocking-ipc-test` |
 | `ipc-call-test` | QW1 synchronous request/reply IPC: `ipc_call`/`ipc_reply_recv` over a kernel reply port — correlated replies, a handle round-tripped both ways, and EINVAL/EPIPE error paths. | Yes, for synchronous-IPC diagnostics. | `make ipc-call-test` |
 | `qw4-badge` | QW4 endpoint badges: stamps a distinct server-chosen badge into two clients' send handles with `ipc_badge`, then proves `ipc_recv_badged` reports the right badge per client (and `0` for an unbadged send) on otherwise-identical endpoints. | Yes, for endpoint-badge diagnostics. | `make qw4-badge-test` |
@@ -1823,7 +1823,7 @@ are not the primary operator interface.
 | `edgestress` | Milestone-3 memory edge cases: sparse page-table pressure (munmap reclaims the intermediate page-table frames back to the free-frame baseline, and an absurd reservation is refused gracefully with no panic) and the COW fork lifecycle (the inc-on-fork/dec-on-exit refcount path leaks no frames). | Yes, but prefer the make target. | `tests/edge_stress_test.sh` |
 | `stackovf` | Deliberate runaway recursion that overflows the user stack; used to prove the kernel's EL0 fault report includes a bounded, collapsed frame-pointer backtrace and that the process dies with SIGSEGV without harming the kernel. | Yes, but prefer the make target. | `make el0-fault-backtrace-test` |
 | `satstress` | Kernel-pool saturation smoke: each still-bounded pool (per-process fds, pipes, IPC endpoints) saturates with a clean negative errno rather than a panic and returns to a usable baseline after release (no slot leak); process slots are growable so the process case forks past the initial capacity, reaps fully, and checks baseline return instead of asserting fork refusal; a tmpfs vnode create/unlink churn stays balanced. | Yes, but prefer the make target. | `tests/saturation_test.sh` |
-| `smprace` | Concurrent cross-CPU resource churn: N copies placed on different CPUs (S5f run-any) hammer the shared frame allocator, VFS/tmpfs, and pipe pools at once; the kernel asserts the S4 lock-boundary guards stay balanced and `pmm_free_count` returns to baseline after every copy is reaped. | Usually launched by the kernel/test harness under `-smp 4`. | `tests/smp_race_stress_test.sh` |
+| `smprace` | Resource churn on several CPUs at once: one copy per CPU hammers the shared frame allocator, tmpfs, and the pipe pools; the kernel self-test checks that every copy succeeds and that all page frames come back. | Usually launched by the kernel self-test. | `tests/smp_boot_test.sh` |
 | `slotscanstress` | Concurrent full-table process scans (`psinfo`/`sysinfo`/`procstat`) against fork/reap churn that grows and reclaims PMM-backed process-slot segments; asserts no panic, worker success, and free-memory return after the final cycle. Evidence for the scan/shrink UAF fix, not a formal proof. | Yes, but prefer the harness. | `tests/slot_scan_stress_test.sh` |
 | `futexprobe` | TH8 raw `SYS_FUTEX` boundaries: `FUTEX_WAIT` with `*uaddr != val` returns 0 without blocking, `FUTEX_WAKE` with no waiters returns 0 without faulting, and one word with several waiters wakes every waiter with no lost wakeup across CPUs (built for `-smp 4`). | Yes, when validating futex boundaries. | `tests/futex_test.sh` |
 | `malloclockprobe` | First-malloc + multi-thread heap churn through `__malloc_lock` / `__malloc_unlock` (guards the malloc↔emutls recursion fix). | Yes, when validating the TCB-slot malloc lock depth under `-smp 4`. | `tests/malloc_lock_tls_test.sh` |

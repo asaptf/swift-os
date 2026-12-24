@@ -63,54 +63,54 @@ private let milestones: [Milestone] = [
         id: "S5b",
         roadmapNeedle: "S5b placement batch (2026-06-10)",
         notesNeedle: "### S5b — bounded EL0 scheduler placement batch (DONE, 2026-06-10)",
-        target: "s5-scheduler-placement-test",
+        target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5b OK: three EL0 processes ran with scheduler placement"],
-        docsNeedles: ["make s5-scheduler-placement-test"]
+        markerNeedles: ["processes ran on the CPUs they were placed on"],
+        docsNeedles: ["make smp-test"]
     ),
     Milestone(
         id: "S5c",
         roadmapNeedle: "S5c placement stress (2026-06-10)",
         notesNeedle: "### S5c — repeated EL0 placement stress + run queue lock (DONE, 2026-06-10)",
-        target: "s5-placement-stress-test",
+        target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5c OK: repeated EL0 placement stress completed"],
-        docsNeedles: ["make s5-placement-stress-test"]
+        markerNeedles: ["processes ran on the CPUs they were placed on"],
+        docsNeedles: ["make smp-test"]
     ),
     Milestone(
         id: "S5d",
         roadmapNeedle: "S5d fanout (2026-06-10)",
         notesNeedle: "### S5d — independent EL0 fanout across scheduler CPUs (DONE, 2026-06-10)",
-        target: "s5-el0-fanout-test",
+        target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5d OK: EL0 fanout ran across scheduler CPUs"],
-        docsNeedles: ["make s5-el0-fanout-test"]
+        markerNeedles: ["every CPU runs processes"],
+        docsNeedles: ["make smp-test"]
     ),
     Milestone(
         id: "S5e",
         roadmapNeedle: "S5e thread fanout (2026-06-10)",
         notesNeedle: "### S5e — shared-address-space thread fanout (DONE, 2026-06-10)",
-        target: "s5-thread-fanout-test",
+        target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5e OK: shared-address-space thread fanout completed"],
-        docsNeedles: ["make s5-thread-fanout-test"]
+        markerNeedles: ["threads ran on every CPU"],
+        docsNeedles: ["make smp-test"]
     ),
     Milestone(
         id: "S5f",
         roadmapNeedle: "S5f run-any placement (2026-06-10)",
         notesNeedle: "### S5f — run-any EL0 placement policy (DONE, 2026-06-10)",
-        target: "s5-run-any-placement-test",
+        target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5f OK: run-any placement policy completed"],
-        docsNeedles: ["make s5-run-any-placement-test"]
+        markerNeedles: ["S5g OK: default multi-CPU EL0 placement enabled"],
+        docsNeedles: ["make smp-test"]
     ),
     Milestone(
         id: "S5",
         roadmapNeedle: "S5 aggregate readiness gate (2026-06-10)",
         notesNeedle: "### S5 aggregate readiness gate (DONE, 2026-06-10)",
         target: "s5-test",
-        targetFragments: ["s5-run-any-placement-test"],
-        markerNeedles: ["S5f OK: run-any placement policy completed"],
+        targetFragments: ["smp-test"],
+        markerNeedles: ["S5g OK: default multi-CPU EL0 placement enabled"],
         docsNeedles: ["make s5-test"]
     ),
     Milestone(

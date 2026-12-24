@@ -244,10 +244,10 @@ The batch output includes an aggregate `Cpu:` busy/idle line and a `CPUs:` line
 with the discovered CPU count plus per-CPU busy percentages. In SMP reports,
 capture that line and the boot `SMP_CPUS` value together.
 
-For S5f run-any placement reports, also keep the serial markers
-`S5f OK: run-any placement policy completed` and either the multi-CPU coverage
-or CPU0 fallback `klog` line. Those markers prove the gated placement path ran
-before the normal userland login sequence.
+For reports about process placement, also keep the boot line
+`S5g OK: default multi-CPU EL0 placement enabled`. Its `detail` value is the number of
+CPUs with a running scheduler. New threads go to these CPUs in turn; a new process
+starts on CPU 0.
 
 Prefer batch mode in logs and support bundles. Interactive `top` repaints the
 serial terminal and exits on `q`.
@@ -258,7 +258,7 @@ Acceptance coverage:
 | --- | --- |
 | `ps` | `tests/busybox_test.sh`, `tests/disk_exec_test.sh` |
 | `top` | `./tests/top_test.sh`, `make smp-cpu-utilization-test` |
-| S5f placement markers | `make s5-run-any-placement-test` |
+| Process placement | `make smp-test` |
 | C5 driver-service/device-authority markers | `make c5-device-authority-test` |
 
 ## Service Signals
