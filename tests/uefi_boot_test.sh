@@ -138,9 +138,7 @@ fi
 check "Hello from Swift kernel"               # kernel entered via UEFI
 check "M9 OK: hardware discovered from device tree"  # DTB the loader passed
 check "[I] smp: S0 OK: foundations ready"       # primary still owns kernel work
-check "[I] smp: S0b OK: atomics and barriers ready"
 check "[I] smp: S0d OK: per-CPU state ready"
-check "[I] smp: S0e OK: secondary park mailbox ready"
 check "[I] smp: S0f OK: CPU topology ready detail=$SMP_CPU_COUNT"
 check "[I] smp: S0g OK: PSCI discovery ready"
 if (( SMP_CPU_COUNT > 1 )); then
@@ -159,22 +157,7 @@ while (( cpu < SMP_CPU_COUNT )); do
 done
 check "[I] smp: S2a OK: scheduler boundary held detail=$SMP_CPU_COUNT"
 check "[I] smp: S1 OK: secondary CPUs online detail=$SMP_CPU_COUNT"
-check "[I] smp: S2a OK: scheduler owner ready"
-check "[I] smp: S2b OK: process scheduler context scaffold ready"
-check "[I] smp: S2c OK: kernel scheduler owner ready"
-check "[I] smp: S2d OK: process run queue scaffold ready"
-check "[I] smp: S2e OK: dormant process scheduler CPUs published"
-check "[I] smp: S2f OK: process dispatch telemetry ready"
-check "[I] smp: S2h OK: secondary EL0 gate ready"
-check "[I] smp: S3a OK: address-space CPU mask scaffold ready"
 check "[I] smp: S3b OK: GIC SGI IPI substrate ready"
-check "[I] smp: S3c OK: TLB shootdown IPI scaffold ready"
-check "[I] smp: S3d OK: address-space TLB flush facade ready"
-check "[I] smp: S4a OK: PMM lock boundary ready"
-check "[I] smp: S4d OK: package-store lock boundary ready"
-check "[I] smp: S4b OK: VFS lock boundary ready"
-check "[I] smp: S4c OK: kernel heap lock boundary ready"
-check "[I] smp: S4e OK: network lock boundary ready"
 check "[I] smp: S5g OK: default multi-CPU EL0 placement enabled"
 check "M12c: shell ready"                  # busybox came up
 check "M10-UEFI-OK"                           # echo applet
@@ -182,7 +165,7 @@ check "readme.txt"                            # ls applet
 grep -c "Welcome to swift-os." "$LOG" | grep -qvx 0 || { echo "FAIL: cat applet" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10/S0–S5a readiness + M7/login)"
+    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10, CPUs, M7/login)"
     exit 0
 fi
 echo "--- serial log ---" >&2

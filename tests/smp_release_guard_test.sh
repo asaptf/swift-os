@@ -85,23 +85,17 @@ fi
 
 for needle in \
   'smpSecondariesRemainSchedulerIdle' \
-  'smpLogS2ReadinessMarkers' \
-  'smpS2ReadinessSelfTest'; do
+  'smpLogS2ReadinessMarkers'; do
   if ! grep -q "$needle" "$SECONDARY_SWIFT"; then
     echo "FAIL: S2a readiness guard missing $needle in secondary bring-up contract." >&2
     exit 1
   fi
 done
 
-for needle in \
-  'smpPerCpuHasCurrentThread' \
-  'smpPerCpuProcessIdle' \
-  'smpPerCpuSchedulerIdle'; do
-  if ! grep -q "$needle" "$PERCPU_SWIFT"; then
-    echo "FAIL: S2a per-CPU readiness accessor missing $needle." >&2
-    exit 1
-  fi
-done
+if ! grep -q 'smpPerCpuSchedulerIdle' "$PERCPU_SWIFT"; then
+  echo "FAIL: S2a per-CPU readiness accessor missing smpPerCpuSchedulerIdle." >&2
+  exit 1
+fi
 
 if ! grep -q 'private var currentProcByCpu = \[Int\]' "$PROCESS_SWIFT" ||
    ! grep -q 'setCurrentProcessSlot(s)' "$PROCESS_SWIFT" ||
@@ -115,8 +109,7 @@ for needle in \
   'private var schedCtx: UnsafeMutablePointer<CPUContext>! = nil  // [smpMaxCpuCount()]' \
   'private var schedCtxCpuCount: UInt32 = 0' \
   'processSchedulerCpuIndex' \
-  'schedulerContextForCurrentCpu' \
-  'processSchedulerContextSelfTest'; do
+  'schedulerContextForCurrentCpu'; do
   if ! grep -Fq "$needle" "$PROCESS_SWIFT"; then
     echo "FAIL: S2b process scheduler context scaffold missing: $needle." >&2
     exit 1
@@ -131,13 +124,8 @@ if grep -Fq 'schedCtx = s.bindMemory(to: CPUContext.self, capacity: 1)' "$PROCES
 fi
 
 for needle in \
-  'smpSetProcessSchedulerContextForCpu' \
-  'smpPerCpuProcessSchedulerContext' \
   'smpSetProcessRunQueueForCpu' \
-  'smpSetProcessRunQueueForCurrentCpu' \
-  'smpPerCpuProcessRunQueueIdle' \
-  'smpPerCpuProcessRunQueueHead' \
-  'smpPerCpuProcessRunQueueTail'; do
+  'smpPerCpuProcessRunQueueIdle'; do
   if ! grep -q "$needle" "$PERCPU_SWIFT"; then
     echo "FAIL: S2d per-CPU process run queue mirror missing $needle." >&2
     exit 1
@@ -157,27 +145,16 @@ for needle in \
   'private var pSchedulerQuiesced = ProcessSlotField<Bool>()' \
   'private var processRunQueueHead = \[Int32\]' \
   'private var processRunQueueTail = \[Int32\]' \
-  'private var processRunQueueEnqueueCount = \[UInt64\]' \
-  'private var processRunQueueDispatchCount = \[UInt64\]' \
   'private var processDispatchTelemetryCount = \[UInt64\]' \
   'private var processAddressSpaceActivationCount = \[UInt64\]' \
   'private var processSecondarySchedulerRunMask: UInt64 = 0' \
   'private var processSecondarySchedulerActiveMask: UInt64 = 0' \
-  'schedulerContextAddressForCpu' \
   'markProcessReady' \
   'processHomeCpuForNewReadySlot' \
   'recordProcessDispatch' \
   'recordProcessAddressSpaceActivation' \
   'processAddressSpaceActiveCpuMaskForSlot' \
   'processCurrentAddressSpaceActiveCpuMask' \
-  'processSecondaryEl0GateEnabled' \
-  'processSecondaryEl0GateAllowsCpu' \
-  'processSecondaryEl0GateSelfTest' \
-  'processAddressSpaceCpuMaskSelfTest' \
-  'processAddressSpaceTlbFlushFacadeSelfTest' \
-  'processRunQueueScaffoldSelfTest' \
-  'processDormantSchedulerCpusSelfTest' \
-  'processDispatchTelemetrySelfTest' \
   'processSecondarySchedulerService' \
   'processStartSecondaryScheduler'; do
   if ! grep -q "$needle" "$PROCESS_SWIFT"; then
@@ -186,10 +163,8 @@ for needle in \
   fi
 done
 
-if ! grep -q 'smpSetProcessSchedulerContextForCpu(cpu, context)' "$PROCESS_SWIFT" ||
-   ! grep -q 'smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot)' "$PROCESS_SWIFT" ||
-   grep -q 'smpSetProcessSchedulerContextForCurrentCpu(UInt(bitPattern: schedCtx))' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2e requires processInit to publish dormant scheduler contexts and run queues for each CPU." >&2
+if ! grep -q 'smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot)' "$PROCESS_SWIFT"; then
+  echo "FAIL: S2e requires processInit to publish an empty run queue for each CPU." >&2
   exit 1
 fi
 
@@ -233,7 +208,6 @@ fi
 for needle in \
   'addressSpaceCurrentCpuTlbMask' \
   'addressSpaceFlushTlbForActiveCpuMask' \
-  'addressSpaceTlbFlushFacadeSelfTest' \
   'tlbi_all_cpus()' \
   'tlbi_va_all_cpus(pageVA)' \
   'addressSpaceMapForActiveCpuMask' \
@@ -250,7 +224,7 @@ for needle in \
   fi
 done
 
-if grep -q 'smpRequestTlbShootdownForCpuMask' "$VM_SWIFT"; then
+if grep -q 'gicSendSoftwareGeneratedInterruptToCpu' "$VM_SWIFT"; then
   echo "FAIL: page-table changes must not wait for an IPI: the caller may hold a spinlock that the other CPU spins for." >&2
   exit 1
 fi
@@ -308,16 +282,6 @@ if ! grep -q 'pmm_frame_release' "$IO_HDR" ||
   exit 1
 fi
 
-for needle in \
-  'smpPmmStressSelfTest' \
-  'smpRequestPmmStressForCpuMask' \
-  'smpHandlePmmStressForCurrentCpu()'; do
-  if ! grep -q "$needle" "$SECONDARY_SWIFT" "$MAIN_SWIFT"; then
-    echo "FAIL: S4a secondary PMM stress path missing $needle." >&2
-    exit 1
-  fi
-done
-
 ready_assignments="$(rg -n 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PROCESS_SWIFT" || true)"
 ready_assignment_count="$(rg -c 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PROCESS_SWIFT" || true)"
 ready_assignment_count="${ready_assignment_count:-0}"
@@ -361,33 +325,11 @@ fi
 for needle in \
   'smpCpuFlagKernelSchedulerReady' \
   'kernelSchedulerActivityCount' \
-  'smpIpiReceivedCount' \
-  'smpIpiProbeTargetMaskStorage' \
-  'smpIpiProbeDeliveredMaskStorage' \
-  'smpTlbShootdownRequestGeneration' \
-  'smpTlbShootdownAckGeneration' \
-  'smpTlbShootdownProbeTargetMaskStorage' \
-  'smpTlbShootdownProbeAckMaskStorage' \
-  'smpPmmStressRequestGeneration' \
-  'smpPmmStressAckGeneration' \
-  'smpPmmStressProbeTargetMaskStorage' \
-  'smpPmmStressProbeAckMaskStorage' \
-  'smpPmmStressProbeFailureMaskStorage' \
   'smpMarkKernelSchedulerReadyForCurrentCpu' \
   'smpRecordKernelSchedulerActivityForCurrentCpu' \
   'smpRecordIpiForCurrentCpu' \
-  'smpPerCpuIpiReceivedCount' \
-  'smpBeginTlbShootdownProbe' \
-  'smpPublishTlbShootdownRequest' \
-  'smpHandleTlbShootdownForCurrentCpu' \
-  'smpBeginPmmStressProbe' \
-  'smpPublishPmmStressRequest' \
-  'smpHandlePmmStressForCurrentCpu' \
-  'smpPmmStressProbeFailureMask' \
-  'smpPerCpuTlbShootdownAckGeneration' \
   'smpPerCpuKernelSchedulerReady' \
-  'smpPerCpuKernelSchedulerActivityCount' \
-  'smpPerCpuCurrentThreadIs'; do
+  'smpPerCpuKernelSchedulerActivityCount'; do
   if ! grep -q "$needle" "$PERCPU_SWIFT"; then
     echo "FAIL: S2c per-CPU kernel scheduler ownership state missing $needle." >&2
     exit 1
@@ -399,7 +341,6 @@ for needle in \
   'let smpIpiInterruptId: UInt32 = 1' \
   'gicSendSoftwareGeneratedInterruptToCpu' \
   'gicSoftwareGeneratedInterruptSource' \
-  'gicSoftwareGeneratedInterruptSelfTest' \
   '((targetMask & 0xFF) << 16)' \
   'smpStoreBarrier()' \
   'mmio_write32(gicdBase + gicdSgir'; do
@@ -411,10 +352,8 @@ done
 
 for needle in \
   'schedulerCpuIndex' \
-  'kernelSchedulerOwnershipSelfTest' \
   'smpMarkKernelSchedulerReadyForCurrentCpu()' \
-  'smpRecordKernelSchedulerActivityForCurrentCpu()' \
-  'smpPerCpuCurrentThreadIs(0, 0)'; do
+  'smpRecordKernelSchedulerActivityForCurrentCpu()'; do
   if ! grep -q "$needle" "$SCHED_SWIFT"; then
     echo "FAIL: S2c kernel scheduler owner guard missing $needle." >&2
     exit 1
@@ -447,62 +386,13 @@ if ! grep -q 'cpu != 0 || cpu >= smpMaxCpuCount()' "$SCHED_SWIFT" ||
   exit 1
 fi
 
-if ! grep -q 'smpS2cKernelSchedulerReadinessSelfTest' "$SECONDARY_SWIFT" ||
-   ! grep -q 'kernel threads ran on CPU 0 only' "$SELFTEST_SCHEDULING_SWIFT"; then
+if ! grep -q 'kernel threads ran on CPU 0 only' "$SELFTEST_SCHEDULING_SWIFT"; then
   echo "FAIL: S2c must verify no secondary CPU ran kernel scheduler work after the scheduler demo." >&2
   exit 1
 fi
 
-if ! grep -q 'S2d OK: process run queue scaffold ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S2d must log process run queue scaffold readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S2e OK: dormant process scheduler CPUs published' "$MAIN_SWIFT"; then
-  echo "FAIL: S2e must log dormant process scheduler publication." >&2
-  exit 1
-fi
-if ! grep -q 'S2f OK: process dispatch telemetry ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S2f must log process dispatch telemetry readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S2h OK: secondary EL0 gate ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S2h must log gate readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S3a OK: address-space CPU mask scaffold ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S3a must log address-space CPU mask readiness." >&2
-  exit 1
-fi
 if ! grep -q 'S3b OK: GIC SGI IPI substrate ready' "$MAIN_SWIFT"; then
   echo "FAIL: S3b must log GIC SGI/IPI readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S3c OK: TLB shootdown IPI scaffold ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S3c must log TLB shootdown readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S3d OK: address-space TLB flush facade ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S3d must log address-space TLB flush facade readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S4a OK: PMM lock boundary ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S4a must log PMM lock boundary readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S4b OK: VFS lock boundary ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S4b must log VFS lock boundary readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S4c OK: kernel heap lock boundary ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S4c must log kernel heap lock boundary readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S4d OK: package-store lock boundary ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S4d must log package-store lock boundary readiness." >&2
-  exit 1
-fi
-if ! grep -q 'S4e OK: network lock boundary ready' "$MAIN_SWIFT"; then
-  echo "FAIL: S4e must log network lock boundary readiness." >&2
   exit 1
 fi
 
@@ -629,101 +519,15 @@ if ! grep -Fq 'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_resour
   exit 1
 fi
 
-sched_line="$(rg -n '^[[:space:]]*schedulerInit\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2c_owner_line="$(rg -n 'kernelSchedulerOwnershipSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-proc_line="$(rg -n '^[[:space:]]*processInit\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2a_line="$(rg -n 'smpS2ReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2b_line="$(rg -n 'processSchedulerContextSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2d_line="$(rg -n 'processRunQueueScaffoldSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2e_line="$(rg -n 'processDormantSchedulerCpusSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2f_line="$(rg -n 'processDispatchTelemetrySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s2h_line="$(rg -n 'processSecondaryEl0GateSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3a_line="$(rg -n 'processAddressSpaceCpuMaskSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3b_line="$(rg -n 'smpIpiSubstrateSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3c_line="$(rg -n 'smpTlbShootdownSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s3d_line="$(rg -n 'processAddressSpaceTlbFlushFacadeSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4a_line="$(rg -n 'pmmS4aConcurrencySelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4a_smp_line="$(rg -n 'smpPmmStressSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4d_line="$(rg -n 'pkgStoreS4dReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4b_line="$(rg -n 'vfsS4bReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4c_line="$(rg -n 'swiftos_heap_s4c_self_test\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-net_probe_line="$(rg -n '^[[:space:]]*runVirtioNetProbe\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-s4e_line="$(rg -n 'netS4eReadinessSelfTest\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-demo_line="$(rg -n 'runBootSelfTests\(\)' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
-if [[ -z "$sched_line" || -z "$s2c_owner_line" || -z "$proc_line" || -z "$s2a_line" ||
-      "$sched_line" -ge "$s2c_owner_line" || "$s2c_owner_line" -ge "$proc_line" ||
-      "$proc_line" -ge "$s2a_line" ]]; then
-  echo "FAIL: S2c/S2a scheduler readiness self-tests must run in schedulerInit -> S2c -> processInit -> S2a order." >&2
+# Only checks of the machine run at every boot. Checks of the kernel's own code are in
+# kernel/selftest, and the shipped kernel must not grow new ones.
+boot_checks="$(grep -oE 'bootCheck\([A-Za-z0-9_]+' "$MAIN_SWIFT" | tail -n +2 | cut -d'(' -f2 | tr '\n' ' ')"
+if [[ "$boot_checks" != "smpEarlyInitCurrentCpu smpTopologyIsUsable smpPsciIsUsable smpBringupSecondaries smpIpiReachesEveryCpu " ]]; then
+  echo "FAIL: unexpected boot checks in main.swift: $boot_checks" >&2
+  echo "      A check of the kernel's own code belongs in kernel/selftest." >&2
   exit 1
 fi
-if [[ -z "$s2b_line" || "$s2a_line" -ge "$s2b_line" ]]; then
-  echo "FAIL: S2b process scheduler context self-test must run after the S2a scheduler readiness check." >&2
-  exit 1
-fi
-if [[ -z "$s2d_line" || "$s2b_line" -ge "$s2d_line" ]]; then
-  echo "FAIL: S2d process run queue scaffold self-test must run after the S2b context scaffold." >&2
-  exit 1
-fi
-if [[ -z "$s2e_line" || "$s2d_line" -ge "$s2e_line" ]]; then
-  echo "FAIL: S2e dormant scheduler CPU self-test must run after the S2d run queue scaffold." >&2
-  exit 1
-fi
-if [[ -z "$s2f_line" || "$s2e_line" -ge "$s2f_line" ]]; then
-  echo "FAIL: S2f dispatch telemetry self-test must run after the S2e dormant scheduler scaffold." >&2
-  exit 1
-fi
-if [[ -z "$s2h_line" || "$s2f_line" -ge "$s2h_line" || "$s2h_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S2h secondary EL0 gate self-test must run after S2f readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s3a_line" || "$s2h_line" -ge "$s3a_line" || "$s3a_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S3a address-space CPU mask self-test must run after S2h readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s3b_line" || "$s3a_line" -ge "$s3b_line" || "$s3b_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S3b IPI substrate self-test must run after S3a readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s3c_line" || "$s3b_line" -ge "$s3c_line" || "$s3c_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S3c TLB shootdown self-test must run after S3b readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s3d_line" || "$s3c_line" -ge "$s3d_line" || "$s3d_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S3d TLB flush facade self-test must run after S3c readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s4a_line" || -z "$s4a_smp_line" ||
-      "$s3d_line" -ge "$s4a_line" ||
-      "$s4a_line" -ge "$s4a_smp_line" ||
-      "$s4a_smp_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S4a PMM lock and SMP stress self-tests must run after S3d readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s4d_line" ||
-      "$s4a_smp_line" -ge "$s4d_line" ||
-      "$s4d_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S4d package-store lock self-test must run after S4a readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s4b_line" ||
-      "$s4d_line" -ge "$s4b_line" ||
-      "$s4b_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S4b VFS lock self-test must run after S4d package-store readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$s4c_line" ||
-      "$s4b_line" -ge "$s4c_line" ||
-      "$s4c_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S4c kernel heap lock self-test must run after S4b readiness and before scheduler/userland demos." >&2
-  exit 1
-fi
-if [[ -z "$net_probe_line" || -z "$s4e_line" ||
-      "$s4c_line" -ge "$net_probe_line" ||
-      "$net_probe_line" -ge "$s4e_line" ||
-      "$s4e_line" -ge "$demo_line" ]]; then
-  echo "FAIL: S4e network lock self-test must run after the net probe and before scheduler/userland demos." >&2
-  exit 1
-fi
+
 if ! grep -q 'smpHandleIpi(iar)' "$MAIN_SWIFT" ||
    ! grep -q 'interruptId == smpIpiInterruptId' "$MAIN_SWIFT"; then
   echo "FAIL: S3b IRQ path must dispatch SGIs to the SMP IPI handler." >&2
@@ -741,22 +545,6 @@ ipi_handler_block="$(sed -n '/^func smpHandleIpi/,/^}/p' "$SECONDARY_SWIFT")"
 if [[ -z "$ipi_handler_block" ]] ||
    rg -n 'klog\(|schedulerTick|processOnTick|schedYield|yieldToScheduler|cpu_switch_context|address_space_switch|tlbi|vmalle1|vae1|markProcessReady|processRun|vfs|virtio|pmm_' <<<"$ipi_handler_block" >/dev/null; then
   echo "FAIL: S3b IPI handler must stay side-effect-light: no logging, scheduler, process, VFS, PMM, virtio, or inline TLB primitives." >&2
-  exit 1
-fi
-
-tlb_handler_block="$(awk '/^func smpHandleTlbShootdownForCurrentCpu/ { flag=1 } flag { print } /^func smpTlbShootdownProbeTargetMask/ { exit }' "$PERCPU_SWIFT")"
-if [[ -z "$tlb_handler_block" ]] ||
-   ! grep -q 'tlbi_all()' <<<"$tlb_handler_block" ||
-   rg -n 'klog\(|schedulerTick|processOnTick|schedYield|yieldToScheduler|cpu_switch_context|address_space_switch|markProcessReady|processRun|vfs|virtio|pmm_|tableStore|linkPage|unmapRange' <<<"$tlb_handler_block" >/dev/null; then
-  echo "FAIL: S3c TLB shootdown handler must only do a local TLB invalidate plus atomic ack/counters." >&2
-  exit 1
-fi
-
-pmm_stress_handler_block="$(awk '/^func smpHandlePmmStressForCurrentCpu/ { flag=1 } flag { print } /^func smpPmmStressProbeTargetMask/ { exit }' "$PERCPU_SWIFT")"
-if [[ -z "$pmm_stress_handler_block" ]] ||
-   ! grep -q 'pmmS4aBoundedStressForCurrentCpu()' <<<"$pmm_stress_handler_block" ||
-   rg -n 'klog\(|schedulerTick|processOnTick|schedYield|yieldToScheduler|cpu_switch_context|address_space_switch|markProcessReady|processRun|vfs|virtio|pkgStore|tableStore|linkPage|unmapRange|tlbi|vmalle1|vae1' <<<"$pmm_stress_handler_block" >/dev/null; then
-  echo "FAIL: S4a PMM stress handler must stay bounded to PMM stress plus atomic ack/counters." >&2
   exit 1
 fi
 
@@ -820,8 +608,7 @@ done
 
 for needle in \
   'smpRecordIdleTickForCurrentCpu' \
-  'smpPerCpuIdleTicks' \
-  'smpPerCpuUtilizationSelfTest'; do
+  'smpPerCpuIdleTicks'; do
   if ! grep -Fq -- "$needle" "$PERCPU_SWIFT"; then
     echo "FAIL: S5a per-CPU utilization state missing $needle." >&2
     exit 1
@@ -843,10 +630,8 @@ if ! grep -Fq 'private let sysInfoLegacySize = 64' "$PROCESS_SWIFT" ||
   exit 1
 fi
 
-if ! grep -Fq 'bootCheck(smpPerCpuUtilizationSelfTest(platform.cpuCount)' "$MAIN_SWIFT" ||
-   ! grep -Fq 'S5a OK: per-CPU utilization counters ready' "$MAIN_SWIFT" ||
-   ! grep -Fq 'smpRecordIdleTickForCurrentCpu()' "$MAIN_SWIFT"; then
-  echo "FAIL: S5a boot/IRQ path must publish utilization readiness and parked-secondary idle ticks." >&2
+if ! grep -Fq 'smpRecordIdleTickForCurrentCpu()' "$MAIN_SWIFT"; then
+  echo "FAIL: S5a IRQ path must count the idle ticks of parked secondaries." >&2
   exit 1
 fi
 

@@ -187,15 +187,7 @@ private func uartRenderLogLine(tick: UInt64, level: LogLevel,
     uartPuts("\n")
 }
 
-func klogCurrentSinkKind() -> LogSinkKind {
-    currentLogSink.kind
-}
-
 func klogCanExportRing(capabilities caps: UInt64) -> Bool {
-    (caps & capLogExport) != 0
-}
-
-func klogCanInstallSink(capabilities caps: UInt64) -> Bool {
     (caps & capLogExport) != 0
 }
 

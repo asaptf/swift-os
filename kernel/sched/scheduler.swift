@@ -84,16 +84,6 @@ func schedulerInit() {
     klog(.info, "sched", "M4.5 sched: scheduler online", UInt64(maxThreads))
 }
 
-func kernelSchedulerOwnershipSelfTest() -> Bool {
-    if !schedulerReady { return false }
-    if currentCpuId() != 0 { return false }
-    if currentThread != 0 { return false }
-    if !smpPerCpuCurrentThreadIs(0, 0) { return false }
-    if !smpPerCpuKernelSchedulerReady(0) { return false }
-    if smpPerCpuKernelSchedulerActivityCount(0) != 0 { return false }
-    return true
-}
-
 /// Create a ready kernel thread that runs `entry(arg)`. Returns its id, or -1.
 func threadCreate(_ entry: @convention(c) (UInt) -> Void, _ arg: UInt) -> Int {
     _ = schedulerCpuIndex()

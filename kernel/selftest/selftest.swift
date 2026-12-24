@@ -6,6 +6,7 @@
 /// Runs after boot, before the first login, with every CPU running processes. A failed
 /// check panics; tests/boot_test.sh and tests/smp_boot_test.sh wait for the lines printed.
 func runBootSelfTests() {
+    checkFoundations()
     checkKernelThreads()
     runTestPrograms()
     checkScheduling()

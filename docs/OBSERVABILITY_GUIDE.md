@@ -186,11 +186,7 @@ Useful logger foundation markers:
 | Marker | Meaning |
 | --- | --- |
 | `L0 kernel logger active` | Kernel log facade is online |
-| `level filtering active (min INFO)` | Global minimum-level filtering is active |
-| `source filtering active` | Per-source filtering is active |
-| `source override allows error` | Source override table allowed an error record |
-| `sink indirection active` | Live log sink dispatch is active |
-| `sink capability hook active` | `capLogExport` hooks are compiled in |
+| `selftest: log levels decide what is logged` | Global and per-source filters work (self-test kernel) |
 | `log: recent` | Ring-tail dump was rendered (self-test kernel and panics) |
 
 Acceptance coverage: `make boot-test`.

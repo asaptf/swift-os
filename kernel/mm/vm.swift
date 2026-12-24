@@ -107,16 +107,6 @@ func addressSpaceFlushTlbForActiveCpuMask(_ activeCpuMask: UInt64,
     }
 }
 
-func addressSpaceTlbFlushFacadeSelfTest() -> Bool {
-    let currentMask = addressSpaceCurrentCpuTlbMask()
-    if currentMask == 0 { return false }
-    for mask in [currentMask, ~UInt64(0)] {
-        addressSpaceFlushTlbForActiveCpuMask(mask, pageVA: 0, singlePage: true)
-        addressSpaceFlushTlbForActiveCpuMask(mask, pageVA: 0, singlePage: false)
-    }
-    return true
-}
-
 // --- page-table entry access -----------------------------------------------
 // A table is a 4 KiB frame; RAM is identity-mapped so its PA is its pointer.
 // Entry `idx` is a little-endian UInt64 at byte offset idx*8.

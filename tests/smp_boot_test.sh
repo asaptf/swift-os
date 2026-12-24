@@ -34,30 +34,18 @@ expected_lines() {
   cat <<LINES
 [I] platform: M9 OK: hardware discovered from device tree
 [I] smp: S0 OK: foundations ready
-[I] smp: S0b OK: atomics and barriers ready
 [I] smp: S0d OK: per-CPU state ready
-[I] smp: S0e OK: secondary park mailbox ready
 [I] smp: S0f OK: CPU topology ready detail=$SMP_CPUS
 [I] smp: S1 OK: secondary CPUs online detail=$SMP_CPUS
 [I] smp: S2a OK: scheduler boundary held detail=$SMP_CPUS
-[I] smp: S2a OK: scheduler owner ready
-[I] smp: S2b OK: process scheduler context scaffold ready
-[I] smp: S2c OK: kernel scheduler owner ready
-[I] smp: S2d OK: process run queue scaffold ready
-[I] smp: S2e OK: dormant process scheduler CPUs published
-[I] smp: S2f OK: process dispatch telemetry ready
-[I] smp: S2h OK: secondary EL0 gate ready
-[I] smp: S3a OK: address-space CPU mask scaffold ready
 [I] smp: S3b OK: GIC SGI IPI substrate ready
-[I] smp: S3c OK: TLB shootdown IPI scaffold ready
-[I] smp: S3d OK: address-space TLB flush facade ready
-[I] smp: S4a OK: PMM lock boundary ready
-[I] smp: S4b OK: VFS lock boundary ready
-[I] smp: S4c OK: kernel heap lock boundary ready
-[I] smp: S4d OK: package-store lock boundary ready
-[I] smp: S4e OK: network lock boundary ready
-[I] smp: S5a OK: per-CPU utilization counters ready
 [I] smp: S5g OK: default multi-CPU EL0 placement enabled detail=$SMP_CPUS
+[I] selftest: atomic operations work
+[I] selftest: a class instance is freed with its last reference
+[I] selftest: address spaces are separate and give their pages back
+[I] selftest: a copy from unmapped user memory is an error
+[I] selftest: log levels decide what is logged
+[I] selftest: every CPU counts its time detail=$SMP_CPUS
 [I] selftest: kernel threads took turns
 [I] selftest: kernel threads ran on CPU 0 only
 [I] selftest: every CPU runs processes detail=$SMP_CPUS

@@ -589,6 +589,10 @@ and `make smp-test` on four; `SMP_CPUS=8 ./tests/smp_boot_test.sh` picks another
 
 Everything that a program can check belongs in `/bin` and a shell test instead.
 
+The shipped kernel checks only the machine at boot: that the firmware describes CPUs it
+can use, that they all start and their timers tick, that they answer interrupts, and that
+the devices respond. `tests/smp_release_guard_test.sh` lists these checks.
+
 ## Reading Failures
 
 Start with the first failing line. Most scripts print a `FAIL:` line and a tail

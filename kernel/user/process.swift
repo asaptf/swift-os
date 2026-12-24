@@ -495,8 +495,6 @@ private var processRunQueueHead = [Int32](repeating: noProcessSlot, count: proce
 private var processRunQueueTail = [Int32](repeating: noProcessSlot, count: processSchedulerCpuSlots)
 private var processRunQueueSpinLocks = [SpinLock](repeating: SpinLock("run-queue"),
                                                   count: processSchedulerCpuSlots)
-private var processRunQueueEnqueueCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
-private var processRunQueueDispatchCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processDispatchTelemetryCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 private var processAddressSpaceActivationCount = [UInt64](repeating: 0, count: processSchedulerCpuSlots)
 // True while a CPU's scheduler found nothing to run and sleeps, or is about to. Guarded
@@ -899,14 +897,10 @@ func processInit() {
         processRunQueueHead[Int(cpu)] = noProcessSlot
         processRunQueueTail[Int(cpu)] = noProcessSlot
         withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockReset($0) }
-        processRunQueueEnqueueCount[Int(cpu)] = 0
-        processRunQueueDispatchCount[Int(cpu)] = 0
         processCpuIdle[Int(cpu)] = false
         processDispatchTelemetryCount[Int(cpu)] = 0
         processAddressSpaceActivationCount[Int(cpu)] = 0
-        let context = UInt(bitPattern: schedCtx.advanced(by: Int(cpu)))
-        if !smpSetProcessSchedulerContextForCpu(cpu, context) ||
-           !smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot) {
+        if !smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot) {
             kpanic("process scheduler per-CPU publication failed")
         }
         cpu += 1
@@ -1280,50 +1274,8 @@ private func schedulerContextForCurrentCpu() -> UnsafeMutableRawPointer {
     UnsafeMutableRawPointer(schedCtx.advanced(by: processSchedulerCpuIndex()))
 }
 
-private func schedulerContextAddressForCpu(_ cpu: UInt32) -> UInt {
-    if cpu >= schedCtxCpuCount { return 0 }
-    return UInt(bitPattern: schedCtx.advanced(by: Int(cpu)))
-}
-
-func processSchedulerContextSelfTest() -> Bool {
-    if schedCtx == nil { return false }
-    if MemoryLayout<CPUContext>.stride != 104 { return false }
-    if schedCtxCpuCount != smpMaxCpuCount() { return false }
-    if processRunQueueCpuCount != schedCtxCpuCount { return false }
-    if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
-    if currentCpuId() >= schedCtxCpuCount { return false }
-    if (UInt(bitPattern: schedCtx) & 0xF) != 0 { return false }
-    if !smpPerCpuProcessSchedulerContextReady(currentCpuId()) { return false }
-    if smpPerCpuEl0SwitchCount(currentCpuId()) != 0 { return false }
-
-    var cpu: UInt32 = 0
-    while cpu < schedCtxCpuCount {
-        let ctx = schedCtx[Int(cpu)]
-        if ctx.x19 != 0 || ctx.x20 != 0 || ctx.x21 != 0 || ctx.x22 != 0 ||
-           ctx.x23 != 0 || ctx.x24 != 0 || ctx.x25 != 0 || ctx.x26 != 0 ||
-           ctx.x27 != 0 || ctx.x28 != 0 || ctx.fp != 0 || ctx.lr != 0 ||
-           ctx.sp != 0 {
-            return false
-        }
-        if smpPerCpuProcessSchedulerContext(cpu) != schedulerContextAddressForCpu(cpu) {
-            return false
-        }
-        if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-        cpu += 1
-    }
-    return true
-}
-
 private func processValidSchedulerCpu(_ cpu: UInt32) -> Bool {
     cpu < processRunQueueCpuCount && cpu < UInt32(processSchedulerCpuSlots)
-}
-
-private func processSecondaryEl0GateEnabled() -> Bool {
-    processSecondaryRunMask() != 0
-}
-
-private func processSecondaryEl0GateAllowsCpu(_ cpu: UInt32) -> Bool {
-    processCpuCanSchedule(cpu)
 }
 
 private func processMirrorRunQueueForCpu(_ cpu: UInt32) {
@@ -1465,7 +1417,6 @@ private func markProcessReady(_ slot: Int, cpu: UInt32, onlyIfBlocked: Bool = fa
     }
     processRunQueueTail[idx] = Int32(slot)
     pRunQueued[slot] = true
-    processRunQueueEnqueueCount[idx] &+= 1
     processMirrorRunQueueForCpu(cpu)
     let wasIdle = processCpuIdle[idx]
     processCpuIdle[idx] = false
@@ -1509,7 +1460,6 @@ private func pickReady() -> Int {
     }
     pRunNext[slot] = noProcessSlot
     pRunQueued[slot] = false
-    processRunQueueDispatchCount[idx] &+= 1
     processMirrorRunQueueForCpu(cpu)
 
     let corrupted = pState[slot] != pReady || pHomeCpu[slot] != cpu
@@ -1519,114 +1469,6 @@ private func pickReady() -> Int {
         kpanic("EL0 process run queue corrupted")
     }
     return slot
-}
-
-func processRunQueueScaffoldSelfTest() -> Bool {
-    if processRunQueueCpuCount != smpMaxCpuCount() { return false }
-    if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
-    let primary = currentCpuId()
-    if primary != 0 || !processValidSchedulerCpu(primary) { return false }
-    if smpPerCpuProcessRunQueueHead(primary) != noProcessSlot { return false }
-    if smpPerCpuProcessRunQueueTail(primary) != noProcessSlot { return false }
-    if !smpPerCpuProcessRunQueueIdle(primary) { return false }
-
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processRunQueueHead[idx] != noProcessSlot { return false }
-        if processRunQueueTail[idx] != noProcessSlot { return false }
-        if processRunQueueEnqueueCount[idx] != 0 { return false }
-        if processRunQueueDispatchCount[idx] != 0 { return false }
-        cpu += 1
-    }
-    return true
-}
-
-func processDormantSchedulerCpusSelfTest() -> Bool {
-    if processRunQueueCpuCount != smpMaxCpuCount() { return false }
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if smpPerCpuProcessSchedulerContext(cpu) != schedulerContextAddressForCpu(cpu) {
-            return false
-        }
-        if !smpPerCpuProcessRunQueueIdle(cpu) { return false }
-        if processRunQueueEnqueueCount[idx] != 0 { return false }
-        if processRunQueueDispatchCount[idx] != 0 { return false }
-        cpu += 1
-    }
-    return true
-}
-
-func processDispatchTelemetrySelfTest() -> Bool {
-    if processRunQueueCpuCount != smpMaxCpuCount() { return false }
-    if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if pLastDispatchCpu[slot] != unassignedCpu ||
-           pDispatchCount[slot] != 0 ||
-           pDispatchCpuMask[slot] != 0 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        let idx = Int(cpu)
-        if processDispatchTelemetryCount[idx] != 0 { return false }
-        if smpPerCpuEl0SwitchCount(cpu) != 0 { return false }
-        cpu += 1
-    }
-    return true
-}
-
-func processSecondaryEl0GateSelfTest() -> Bool {
-    if processSecondaryEl0GateEnabled() { return false }
-    if processRunQueueCpuCount != smpMaxCpuCount() { return false }
-    if !processSecondaryEl0GateAllowsCpu(0) { return false }
-    if processSecondaryEl0GateAllowsCpu(smpMaxCpuCount()) { return false }
-    if processHomeCpuForNewReadySlot(-1) != unassignedCpu { return false }
-    if processHomeCpuForNewReadySlot(processSlotCapacity()) != unassignedCpu { return false }
-
-    var cpu: UInt32 = 1
-    while cpu < processRunQueueCpuCount {
-        if processSecondaryEl0GateAllowsCpu(cpu) { return false }
-        cpu += 1
-    }
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if processHomeCpuForNewReadySlot(slot) != 0 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-    return true
-}
-
-func processAddressSpaceCpuMaskSelfTest() -> Bool {
-    if processRunQueueCpuCount != smpMaxCpuCount() { return false }
-    if processSchedulerCpuSlots != Int(smpMaxCpuCount()) { return false }
-    var cpu: UInt32 = 0
-    while cpu < processRunQueueCpuCount {
-        if processAddressSpaceActivationCount[Int(cpu)] != 0 { return false }
-        cpu += 1
-    }
-    let daif = processSlotStorageLock()
-    for slot in processSlotRange() {
-        if pAddressSpaceCpuMask[slot] != 0 {
-            processSlotStorageUnlock(daif)
-            return false
-        }
-    }
-    processSlotStorageUnlock(daif)
-    return true
-}
-
-func processAddressSpaceTlbFlushFacadeSelfTest() -> Bool {
-    if !addressSpaceTlbFlushFacadeSelfTest() { return false }
-    return processCurrentAddressSpaceActiveCpuMask() == addressSpaceCurrentCpuTlbMask()
 }
 
 func processIsActive() -> Bool { currentProcessSlot() >= 0 }

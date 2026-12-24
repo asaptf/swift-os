@@ -56,7 +56,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### S5a — per-CPU utilization export (DONE, 2026-06-10)",
         target: "smp-cpu-utilization-test",
         targetFragments: ["./tests/top_test.sh"],
-        markerNeedles: ["S5a OK: per-CPU utilization counters ready"],
+        markerNeedles: ["[I] selftest: every CPU counts its time"],
         docsNeedles: ["make smp-cpu-utilization-test"]
     ),
     Milestone(

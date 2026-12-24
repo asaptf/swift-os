@@ -9,7 +9,7 @@ grow. It is the detailed companion to the operator-focused
 
 SwiftOS logging is still serial-first. The current system provides human-readable
 UART log lines, a fixed in-memory kernel ring, panic auto-reboot, runtime
-filtering, compact structured payloads, a boot-time serialization sample, and
+filtering, compact structured payloads, a serialization sample in the self-tests, and
 local capability-gated userland tail/stats export. It does not yet provide a
 persistent guest log store, `/dev/klog`, remote log shipping, or a production
 log daemon.
@@ -52,19 +52,17 @@ because SwiftOS does not persist guest logs across reboot.
 The ring-tail dump (`log: recent`) and the `LOG-EXPORT` sample come from the
 self-tests, which only `build/kernel-selftest.elf` contains. `make boot-test` builds
 and boots that kernel; `make run` and the raw QEMU command below boot the normal one,
-which prints no ring dump. The logger
-foundation markers (`L0 kernel logger active` and the filter and sink lines)
-appear on every boot.
+which prints no ring dump. `L0 kernel logger active` appears on every boot.
 
 | Question | Capture | Expected markers | Proof |
 | --- | --- | --- | --- |
 | Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`; `log: recent` from the self-test kernel | `make boot-test` |
-| Did filtering suppress the right records? | Boot test output | `level filtering active`, `source filtering active`, and absence of the forbidden filtered line | `make boot-test` |
+| Did filtering suppress the right records? | Boot test output | `selftest: log levels decide what is logged`, and neither of the two hidden lines | `make boot-test` |
 | Did structured detail and context survive into the ring? | Ring-tail dump or export sample | `detail=...`, optional `pid=... principal=...` | `make boot-test` |
 | Did export serialization run? | `LOG-EXPORT-BEGIN` block | `source=log_export msg="tail serialization ready"` | `make boot-test` |
 | Did a service become ready or fail? | Serial log plus host client output | Service-prefixed readiness or first failure marker | Service-specific test |
 | Did a panic include enough context? | `support/panic-context.txt` | First `panic` line, the register dump, and preceding markers | Reproducer command plus panic excerpt |
-| Did a future log-export authority change stay constrained? | Security test output and boot markers | `sink capability hook active`; no seeded production export command | Security guide proof plus `make boot-test` |
+| Did a future log-export authority change stay constrained? | Security test output and boot markers | No seeded production export command | Security guide proof plus `make log-export-test` |
 
 ## Capture Logs
 
@@ -156,16 +154,15 @@ The logger supports:
   `klogClearSourceMinLevels`;
 - shared filtering for live `klog` and ring-only `klogRing`.
 
-The boot smoke path proves both global and per-source filtering:
+The self-test kernel checks both global and per-source filtering:
 
 ```text
-level filtering active (min INFO)
-source filtering active
-source override allows error
+[E] log_filter: source override allows error
+[I] selftest: log levels decide what is logged
 ```
 
-The same test forbids an intentionally filtered source line, so the gate proves
-that suppressed records do not leak to serial output.
+It also logs two lines that the filters must hide. `make boot-test` fails if either of
+them reaches the serial console.
 
 ## Ring Buffer
 
@@ -233,19 +230,7 @@ diagnostic surfaces, not a remote collector protocol.
 the reserved authority for future non-UART sink installation. It is not granted
 to seeded accounts by default; root remains `0x3f`.
 
-Current hook helpers:
-
-```text
-klogCanExportRing(capabilities:)
-klogCanInstallSink(capabilities:)
-```
-
-Current boot evidence:
-
-```text
-sink indirection active
-sink capability hook active
-```
+`klogCanExportRing(capabilities:)` is the check behind the export syscalls.
 
 Target command:
 
@@ -312,11 +297,8 @@ foundation through these markers:
 
 ```text
 L0 kernel logger active
-level filtering active (min INFO)
-source filtering active
-source override allows error
-sink indirection active
-sink capability hook active
+[E] log_filter: source override allows error
+[I] selftest: log levels decide what is logged
 log: recent
 detail=100
 detail=4

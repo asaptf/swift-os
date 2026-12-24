@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// topology.swift - DTB-discovered CPU topology checks for S0f.
+// topology.swift - is what the firmware says about the CPUs something we can boot with?
 
-func smpTopologySelfTest() -> Bool {
-    if platform.cpuCount == 0 { return false }
-    if platform.cpuCount > smpMaxCpuCount() { return false }
+/// The kernel keeps its per-CPU state by CPU number and looks for CPUs at 0..<cpuCount, so
+/// the numbers must be exactly these, each once. The CPU we boot on is listed first, as 0.
+func smpTopologyIsUsable() -> Bool {
+    if platform.cpuCount == 0 || platform.cpuCount > smpMaxCpuCount() { return false }
 
-    var i: UInt32 = 0
-    while i < platform.cpuCount {
-        let aff0 = platformCpuAff0(i)
-        if aff0 == UInt32.max { return false }
-        if aff0 >= smpMaxCpuCount() { return false }
-        i += 1
+    var seen: UInt64 = 0
+    for index in 0..<platform.cpuCount {
+        let cpu = platformCpuAff0(index)
+        if cpu >= platform.cpuCount { return false }
+        if seen & (1 << UInt64(cpu)) != 0 { return false }
+        seen |= 1 << UInt64(cpu)
     }
 
     return platformCpuAff0(0) == 0
 }
 
-func smpPsciDiscoverySelfTest() -> Bool {
+func smpPsciIsUsable() -> Bool {
     if platform.psciMethod != platformPsciMethodHvc &&
        platform.psciMethod != platformPsciMethodSmc {
         return false

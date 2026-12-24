@@ -1397,6 +1397,7 @@ func socketClose(_ s: Int) {
     freeSocketSlotLocked(s)
 }
 
+#if KERNEL_SELFTEST
 private func netS4eInvariantsLocked() -> Bool {
     netAssertLocked()
     if netReady && !virtioNetAvailable() { return false }
@@ -1440,13 +1441,16 @@ private func netS4eInvariantsLocked() -> Bool {
     }
     return orphans <= maxOrphanConns
 }
+#endif
 
 func netS4eLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &netSpinLock) { spinLockAcquireCount($0) }
 }
 
+#if KERNEL_SELFTEST
 func netS4eReadinessSelfTest() -> Bool {
     let daif = netLock()
     defer { netUnlock(daif) }
     return netS4eInvariantsLocked()
 }
+#endif

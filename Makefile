@@ -250,6 +250,7 @@ SWIFT_SRCS := \
 # Compiled only into the self-test kernel, build/kernel-selftest.elf.
 SELFTEST_SRCS := \
 	kernel/selftest/selftest.swift \
+	kernel/selftest/foundations.swift \
 	kernel/selftest/scheduling.swift \
 	kernel/selftest/programs.swift
 

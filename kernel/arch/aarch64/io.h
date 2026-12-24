@@ -217,43 +217,13 @@ typedef struct {
     uint64_t reserved3;
 } SMPSecondaryMailbox;
 
+_Static_assert(sizeof(SMPSecondaryMailbox) == SMP_SECONDARY_MAILBOX_STRIDE,
+               "boot.S finds a CPU's mailbox by this stride");
+
 extern SMPSecondaryMailbox smp_secondary_mailboxes[SMP_SECONDARY_MAILBOX_COUNT];
 extern uint8_t smp_secondary_stacks[SMP_SECONDARY_MAILBOX_COUNT][SMP_SECONDARY_STACK_SIZE];
 void smp_secondary_entry(void);
 
-static inline uint64_t smp_secondary_mailbox_count(void) {
-    return SMP_SECONDARY_MAILBOX_COUNT;
-}
-static inline uint64_t smp_secondary_mailbox_stride(void) {
-    return sizeof(SMPSecondaryMailbox);
-}
-static inline uintptr_t smp_secondary_mailbox_base(void) {
-    return (uintptr_t)smp_secondary_mailboxes;
-}
-static inline uint64_t smp_secondary_release_flag_load(uint32_t cpu) {
-    if (cpu >= SMP_SECONDARY_MAILBOX_COUNT) {
-        return UINT64_MAX;
-    }
-    return __atomic_load_n(&smp_secondary_mailboxes[cpu].release_flag, __ATOMIC_ACQUIRE);
-}
-static inline uint64_t smp_secondary_release_entry_load(uint32_t cpu) {
-    if (cpu >= SMP_SECONDARY_MAILBOX_COUNT) {
-        return UINT64_MAX;
-    }
-    return __atomic_load_n(&smp_secondary_mailboxes[cpu].entry, __ATOMIC_ACQUIRE);
-}
-static inline uint64_t smp_secondary_release_stack_load(uint32_t cpu) {
-    if (cpu >= SMP_SECONDARY_MAILBOX_COUNT) {
-        return UINT64_MAX;
-    }
-    return __atomic_load_n(&smp_secondary_mailboxes[cpu].stack_top, __ATOMIC_ACQUIRE);
-}
-static inline uint64_t smp_secondary_release_argument_load(uint32_t cpu) {
-    if (cpu >= SMP_SECONDARY_MAILBOX_COUNT) {
-        return UINT64_MAX;
-    }
-    return __atomic_load_n(&smp_secondary_mailboxes[cpu].argument, __ATOMIC_ACQUIRE);
-}
 static inline uintptr_t smp_secondary_stack_top(uint32_t cpu) {
     if (cpu >= SMP_SECONDARY_MAILBOX_COUNT) {
         return 0;

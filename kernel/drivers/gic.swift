@@ -337,21 +337,3 @@ private func gicv3EnableInterrupt(_ id: UInt32) {
     let enableAddr = gicdBase + gicdIsenabler + UInt((id / 32) * 4)
     mmio_write32(enableAddr, UInt32(1) << UInt32(id % 32))
 }
-
-// ---------------------------------------------------------------------------
-// Self-test (pure arithmetic; version-aware). Used by the SMP IPI substrate.
-// ---------------------------------------------------------------------------
-
-func gicSoftwareGeneratedInterruptSelfTest() -> Bool {
-    if smpIpiInterruptId >= 16 { return false }
-    if gicIsV3() {
-        if gicv3BuildSgi1r(id: 1, targetList: 0x01) != 0x0100_0001 { return false }
-        if gicv3BuildSgi1r(id: 7, targetList: 0xA5) != 0x0700_00A5 { return false }
-        return true
-    }
-    if gicdSgir != 0xF00 { return false }
-    if gicBuildSgirValue(id: 1, targetMask: 0x01) != 0x0001_0001 { return false }
-    if gicBuildSgirValue(id: 7, targetMask: 0xA5) != 0x00A5_0007 { return false }
-    if gicSoftwareGeneratedInterruptSource(0x0000_0801) != 2 { return false }
-    return true
-}

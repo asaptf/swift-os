@@ -97,11 +97,8 @@ PID PPID STAT CMD
 1 0 R ps
 ps OK: Swift ps exited, code 0
 L0 kernel logger active
-level filtering active (min INFO)
-source filtering active
-source override allows error
-sink indirection active
-sink capability hook active
+[E] log_filter: source override allows error
+[I] selftest: log levels decide what is logged
 log: recent
 detail=100
 detail=4
@@ -113,6 +110,7 @@ LOG-EXPORT-END}"
 FORBIDS="${FORBIDS:-SPAWN-ISO-LEAK
 SPAWN-ISO-SETUP-FAIL
 SPAWN-EXPLICIT-FAIL
+this debug line should be filtered by default
 this source-filtered info line should be hidden
 C3-FSTAT-ALLOW-FAIL
 C3-WRITE-DENY-LEAK
@@ -203,7 +201,10 @@ forbidden_found() {
 found=0
 for _ in $(seq 1 "$((DEMO_BOOT_TIMEOUT * 10))"); do
     if forbidden_found; then found=2; break; fi
+    # The tty prompt comes after the last self-test: nothing more will be printed.
+    finished=0; grep -qaE "panic:|M7 tty: type a line then Enter" "$LOG" 2>/dev/null && finished=1
     if all_found; then found=1; break; fi
+    (( finished )) && break
     kill -0 "$QEMU_PID" 2>/dev/null || break
     sleep 0.1
 done

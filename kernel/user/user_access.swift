@@ -12,13 +12,13 @@
 // functions that return a pointer into user memory do not: the kernel panics if the
 // memory goes away before it is done with the pointer.
 
-private let userAccessMinVA: UInt = 0x8000_0000
+let userAccessMinVA: UInt = 0x8000_0000
 // Top of the valid user VA window. T0SZ=16 gives a 48-bit TTBR0 space, so this
 // is policy, not a hardware limit. Raised to 16 GiB so V8 (Node) can reserve its
 // large — mostly virtual, committed on demand — heap/code arenas; the old 768 MiB
 // window left only a 128 MiB mmap arena, which V8 intermittently exhausted and
 // reported as a fatal OOM. See the user-VA map in kernel/user/process.swift.
-private let userAccessMaxVA: UInt = 0x4_0000_0000
+let userAccessMaxVA: UInt = 0x4_0000_0000
 private let userAccessPageMask: UInt = PageAllocator.pageSize - 1
 let userAccessMaxCString = 4096
 
@@ -186,19 +186,6 @@ struct UserBuffer {
             done += copyBytes(done, length - done)
         }
         return done
-    }
-}
-
-/// Boot self-test: a copy from and to a user address that nothing is mapped at must
-/// report all bytes as left, and one between two kernel buffers is not affected.
-func userCopyFaultSelfTest() -> Bool {
-    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 64) { bytes in
-        bytes.initialize(repeating: 0x5A)
-        let start = bytes.baseAddress!
-        return user_copy_in(start, userAccessMinVA, 64) == 64
-            && user_copy_in(start, userAccessMaxVA - 3, 3) == 3
-            && user_copy_out(userAccessMinVA + 1, start, 63) == 63
-            && bytes.allSatisfy { $0 == 0x5A }
     }
 }
 

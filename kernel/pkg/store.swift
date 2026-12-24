@@ -1329,11 +1329,13 @@ func pkgStoreS4dLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAcquireCount($0) }
 }
 
+#if KERNEL_SELFTEST
 func pkgStoreS4dReadinessSelfTest() -> Bool {
     let daif = pkgStoreLock()
     defer { pkgStoreUnlock(daif) }
     return pkgStoreS4dInvariantsLocked()
 }
+#endif
 
 func pkgStoreActiveInfo(_ activeIndex: Int, _ outVA: UInt, _ cap: UInt) -> Int {
     var payloadOffset: UInt64 = 0

@@ -25,7 +25,9 @@ first sight. Do not retell the code, and do not record what an earlier version d
   entries and reboots, so a remote machine comes back.
 - Code that has more to print, such as registers or a lock's name, prints it and
   calls `panicReboot`.
-- A boot self-test is one line: `bootCheck(passed, orPanic: "reason")`.
+- A check of the machine at boot, such as a CPU that does not start, is one line:
+  `bootCheck(passed, orPanic: "reason")`. A check of the kernel's own code belongs in
+  `kernel/selftest/`, not in the boot.
 - Halt only where a reboot cannot help, and then with `wfi()` in the loop. Never
   write `while true {}`.
 - A function that does not return has the type `-> Never`.

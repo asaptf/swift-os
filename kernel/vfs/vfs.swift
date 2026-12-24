@@ -3036,6 +3036,7 @@ private func nodeIsLive(_ node: Int) -> Bool {
     return false
 }
 
+#if KERNEL_SELFTEST
 private func vfsS4bAccountingSelfTestLocked() -> Bool {
     vfsAssertLocked()
     if nodes == nil || nodeCount <= 0 || !nodes[0].inUse || !nodes[0].isDir {
@@ -3188,16 +3189,19 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
         }
     }
 }
+#endif
 
 func vfsS4bLockAcquireCount() -> UInt64 {
     withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAcquireCount($0) }
 }
 
+#if KERNEL_SELFTEST
 func vfsS4bReadinessSelfTest() -> Bool {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
     return vfsS4bAccountingSelfTestLocked()
 }
+#endif
 
 // ---- syscalls -------------------------------------------------------------
 

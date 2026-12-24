@@ -7,22 +7,6 @@
 // M0 goal: prove the Swift toolchain, boot path, and UART all work by printing
 // a banner to the serial console. Everything else arrives in later milestones.
 
-final class HeapProbe {
-    let a: UInt
-    let b: UInt
-
-    init(_ a: UInt, _ b: UInt) {
-        self.a = a
-        self.b = b
-    }
-
-    func sum() -> UInt {
-        a + b
-    }
-}
-
-private var retainedProbe: HeapProbe? = nil
-
 /// Enable the MMU using the static boot page tables (kernel/mm/vm.c — these do
 /// not draw from the PMM). DTB parsing runs before this, so the parser avoids
 /// large value-copy layouts that would make Swift emit unaligned wide loads.
@@ -41,78 +25,6 @@ private func enableMMU() {
     if mmu_is_enabled() == 0 {
         kpanic("MMU did not enable")
     }
-}
-
-/// Exercise the page map/translate/unmap path. Requires the PMM (allocates a
-/// scratch frame), so it runs after pmmInit; the MMU is already enabled.
-private func runVirtualMemoryProbe() {
-    let physicalPage = pmmAllocZeroedPage()
-    if physicalPage == 0 {
-        kpanic("VM probe page allocation failed")
-    }
-    let rawPage = UnsafeMutableRawPointer(bitPattern: physicalPage)!
-    let testVA: UInt = 0x8000_0000
-    if vm_map_page(testVA, physicalPage, UInt32(VM_ATTR_NORMAL)) != 0 {
-        kpanic("vm_map_page failed")
-    }
-
-    if vm_translate(testVA) != physicalPage {
-        kpanic("vm_translate after map failed")
-    }
-
-    let mapped = UnsafeMutableRawPointer(bitPattern: testVA)!
-    mapped.storeBytes(of: UInt64(0xA11C_A7ED_0000_0003), as: UInt64.self)
-    let stored = rawPage.load(as: UInt64.self)
-    if stored != 0xA11C_A7ED_0000_0003 {
-        kpanic("mapped VA write did not reach PA")
-    }
-
-    if vm_unmap_page(testVA) != 0 || vm_translate(testVA) != 0 {
-        kpanic("vm_unmap_page failed")
-    }
-
-    uartPuts("M3 OK: MMU enabled and page map/unmap works\n")
-}
-
-private func runAddressSpaceProbe() {
-    uartPuts("swift-os M4.5: per-process address spaces\n")
-
-    let as1 = address_space_create()
-    let as2 = address_space_create()
-    if as1 == 0 || as2 == 0 {
-        kpanic("address_space_create failed")
-    }
-
-    let p1 = pmmAllocZeroedPage()
-    let p2 = pmmAllocZeroedPage()
-    if p1 == 0 || p2 == 0 {
-        kpanic("AS probe page allocation failed")
-    }
-
-    // Same virtual address, two address spaces, two physical frames.
-    let va: UInt = 0x9000_0000
-    if address_space_map(as1, va, p1, Int32(VM_PERM_USER_DATA)) != 0 ||
-        address_space_map(as2, va, p2, Int32(VM_PERM_USER_DATA)) != 0 {
-        kpanic("address_space_map failed")
-    }
-
-    UnsafeMutableRawPointer(bitPattern: p1)!.storeBytes(of: UInt64(0xA5A5_0001), as: UInt64.self)
-    UnsafeMutableRawPointer(bitPattern: p2)!.storeBytes(of: UInt64(0xB6B6_0002), as: UInt64.self)
-
-    address_space_switch(as1)
-    let seenIn1 = UnsafeMutableRawPointer(bitPattern: va)!.load(as: UInt64.self)
-    address_space_switch(as2)
-    let seenIn2 = UnsafeMutableRawPointer(bitPattern: va)!.load(as: UInt64.self)
-    address_space_switch(mmu_kernel_ttbr0())
-
-    if seenIn1 != 0xA5A5_0001 || seenIn2 != 0xB6B6_0002 {
-        kpanic("address space isolation broken")
-    }
-    if address_space_translate(as1, va) != p1 || address_space_translate(as2, va) != p2 {
-        kpanic("address_space_translate mismatch")
-    }
-
-    uartPuts("M4.5 AS: per-process isolation OK\n")
 }
 
 /// D0: bring the persistent "data" disk into play. Independent of the read-only
@@ -566,7 +478,7 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
     processTerminateBySignal(sig)
 }
 
-/// A self-test the kernel must pass before it goes on.
+/// Something about this machine the kernel cannot go on without.
 private func bootCheck(_ passed: Bool, orPanic message: StaticString) {
     if !passed { kpanic(message) }
 }
@@ -607,12 +519,6 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     platformInitCpuTopology()
 
     pmmInit()
-    if let raw = swiftos_kernel_alloc(32, 16) {
-        raw.storeBytes(of: UInt64(0xC0DEFACE_CAFEBEEF), as: UInt64.self)
-    } else {
-        kpanic("kernelAlloc failed")
-    }
-    uartPuts("M1 probe: raw heap allocation ok\n")
 
 #if PANIC_LOOP_INJECT
     // Test-only fault injector (the panic-loop-test kernel variant): auto-reboot on
@@ -630,11 +536,6 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     spinLockMisuseInject()
 #endif
 
-    let swiftRaw = UnsafeMutableRawPointer.allocate(byteCount: 24, alignment: 16)
-    swiftRaw.storeBytes(of: UInt64(0x1234_5678_90AB_CDEF), as: UInt64.self)
-    swiftRaw.deallocate()
-    uartPuts("M1 probe: Swift raw allocation hook ok\n")
-
     // Bring up a virtio-gpu scanout console as early as possible (right after the
     // PMM, which it needs for the framebuffer) so the boot log is visible on a
     // hypervisor whose only console is the graphical framebuffer — e.g. Hetzner
@@ -644,21 +545,10 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         uartPuts("virtio-gpu: scanout console active\n")
     }
 
-    let probe = HeapProbe(13, 29)
-    if probe.sum() != 42 {
-        kpanic("Swift class heap probe failed")
-    }
-    retainedProbe = probe
-    uartPuts("M1 probe: Swift class allocation ok\n")
-
-    uartPuts("M1 OK: heap, ARC class, exception vectors\n")
+    uartPuts("M1 OK: heap, exception vectors\n")
     uartPuts("heap used: ")
     uartPutHex(swiftos_kernel_heap_used_bytes())
     uartPuts("\n")
-
-    runVirtualMemoryProbe()
-    runAddressSpaceProbe()
-    bootCheck(userCopyFaultSelfTest(), orPanic: "user copy fault self-test failed")
 
 #if BOARD_VIRTUALBOX
     // M10.5: this proves swift-os runs on VirtualBox ARM — the UEFI loader staged
@@ -681,64 +571,18 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         klog(.info, "platform", "M9 OK: hardware discovered from device tree")
     }
     klog(.info, "smp", "S0 OK: foundations ready", UInt64(currentCpuId()))
-    bootCheck(smpAtomicSelfTest(), orPanic: "S0b atomic self-test failed")
-    klog(.info, "smp", "S0b OK: atomics and barriers ready")
-    bootCheck(smpEarlyInitCurrentCpu() && smpPerCpuSelfTest(), orPanic: "S0d per-CPU self-test failed")
+    bootCheck(smpEarlyInitCurrentCpu(), orPanic: "the boot CPU has no per-CPU slot")
     klog(.info, "smp", "S0d OK: per-CPU state ready", UInt64(smpMaxCpuCount()))
-    bootCheck(smpSecondaryParkSelfTest(), orPanic: "S0e secondary park mailbox self-test failed")
-    klog(.info, "smp", "S0e OK: secondary park mailbox ready")
-    bootCheck(smpTopologySelfTest(), orPanic: "S0f CPU topology self-test failed")
+    bootCheck(smpTopologyIsUsable(), orPanic: "S0f: unusable CPU topology")
     klog(.info, "smp", "S0f OK: CPU topology ready", UInt64(platform.cpuCount))
-    bootCheck(smpPsciDiscoverySelfTest(), orPanic: "S0g PSCI discovery self-test failed")
+    bootCheck(smpPsciIsUsable(), orPanic: "S0g: no usable PSCI")
     klog(.info, "smp", "S0g OK: PSCI discovery ready", UInt64(platform.cpuPsciEnableMask))
     bootCheck(smpBringupSecondaries(), orPanic: "S1 secondary CPU bring-up failed")
     klog(.info, "log", "L0 kernel logger active")
-    klog(.info, "log", "level filtering active (min INFO)")
-    // A .debug line that is suppressed by the L2 default (.info). This proves
-    // the filter is active without polluting normal boot logs or test output.
-    klog(.debug, "log", "this debug line should be filtered by default")
-    klog(.info, "log", "source filtering active")
-    klogSetSourceMinLevel("log_filter", .error)
-    klog(.info, "log_filter", "this source-filtered info line should be hidden")
-    klog(.error, "log_filter", "source override allows error")
-    if klogCurrentSinkKind() == .uart {
-        klog(.info, "log", "sink indirection active")
-    }
-    if !klogCanInstallSink(capabilities: 0) &&
-        klogCanExportRing(capabilities: capLogExport) {
-        klog(.info, "log", "sink capability hook active")
-    }
-    klogClearSourceMinLevels()
     schedulerInit()
-    bootCheck(kernelSchedulerOwnershipSelfTest() && smpS2cKernelSchedulerReadinessSelfTest(),
-              orPanic: "S2c kernel scheduler owner self-test failed")
-    klog(.info, "smp", "S2c OK: kernel scheduler owner ready", UInt64(currentCpuId()) + 1)
     processInit()
-    bootCheck(smpS2ReadinessSelfTest(), orPanic: "S2a scheduler readiness self-test failed")
-    klog(.info, "smp", "S2a OK: scheduler owner ready", UInt64(currentCpuId()) + 1)
-    bootCheck(processSchedulerContextSelfTest(), orPanic: "S2b process scheduler context self-test failed")
-    klog(.info, "smp", "S2b OK: process scheduler context scaffold ready", UInt64(smpMaxCpuCount()))
-    bootCheck(processRunQueueScaffoldSelfTest(), orPanic: "S2d process run queue scaffold self-test failed")
-    klog(.info, "smp", "S2d OK: process run queue scaffold ready", UInt64(smpMaxCpuCount()))
-    bootCheck(processDormantSchedulerCpusSelfTest(),
-              orPanic: "S2e dormant process scheduler CPU self-test failed")
-    klog(.info, "smp", "S2e OK: dormant process scheduler CPUs published", UInt64(smpMaxCpuCount()))
-    bootCheck(processDispatchTelemetrySelfTest(), orPanic: "S2f process dispatch telemetry self-test failed")
-    klog(.info, "smp", "S2f OK: process dispatch telemetry ready", UInt64(smpMaxCpuCount()))
-    bootCheck(processSecondaryEl0GateSelfTest(), orPanic: "S2h secondary EL0 gate self-test failed")
-    klog(.info, "smp", "S2h OK: secondary EL0 gate ready", UInt64(smpMaxCpuCount()))
-    bootCheck(processAddressSpaceCpuMaskSelfTest(), orPanic: "S3a address-space CPU mask self-test failed")
-    klog(.info, "smp", "S3a OK: address-space CPU mask scaffold ready", UInt64(smpMaxCpuCount()))
-    bootCheck(smpIpiSubstrateSelfTest(), orPanic: "S3b IPI substrate self-test failed")
+    bootCheck(smpIpiReachesEveryCpu(), orPanic: "S3b: a CPU does not answer interrupts")
     klog(.info, "smp", "S3b OK: GIC SGI IPI substrate ready", UInt64(platform.cpuCount))
-    bootCheck(smpTlbShootdownSelfTest(), orPanic: "S3c TLB shootdown self-test failed")
-    klog(.info, "smp", "S3c OK: TLB shootdown IPI scaffold ready", UInt64(platform.cpuCount))
-    bootCheck(processAddressSpaceTlbFlushFacadeSelfTest(),
-              orPanic: "S3d address-space TLB flush facade self-test failed")
-    klog(.info, "smp", "S3d OK: address-space TLB flush facade ready", UInt64(smpMaxCpuCount()))
-    bootCheck(pmmS4aConcurrencySelfTest(), orPanic: "S4a PMM lock boundary self-test failed")
-    bootCheck(smpPmmStressSelfTest(), orPanic: "S4a PMM SMP stress self-test failed")
-    klog(.info, "smp", "S4a OK: PMM lock boundary ready", UInt64(pmmS4aLockAcquireCount()))
     securityInit()
     runVirtioBlkProbe() // M11b: bring up the disk before the VFS may mount from it
     runDataDeviceProbeD0() // D0: persistent /data disk end-to-end persistence check
@@ -761,21 +605,10 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         klog(.warn, "rng", "SYS_RANDOM has no entropy source", 0)
     }
     pkgStoreInit()      // P3: read active package-store generation, if present
-    bootCheck(pkgStoreS4dReadinessSelfTest(), orPanic: "S4d package-store lock boundary self-test failed")
-    klog(.info, "smp", "S4d OK: package-store lock boundary ready", UInt64(pkgStoreS4dLockAcquireCount()))
     vfsInit()           // M11c: serves the read-only base from disk when present
     runFsyncProbeD2()   // D2: confirm the data-disk durable-sync path
-    bootCheck(vfsS4bReadinessSelfTest(), orPanic: "S4b VFS lock boundary self-test failed")
-    klog(.info, "smp", "S4b OK: VFS lock boundary ready", UInt64(vfsS4bLockAcquireCount()))
-    bootCheck(swiftos_heap_s4c_self_test(), orPanic: "S4c kernel heap lock boundary self-test failed")
-    klog(.info, "smp", "S4c OK: kernel heap lock boundary ready", UInt64(swiftos_heap_lock_acquire_count()))
     espProbe()          // U1g-4a: locate the ESP on the GPT boot disk (if attached on mmio)
     runVirtioNetProbe() // net-a: virtio-net + sans-IO ARP/ICMP against slirp
-    bootCheck(netS4eReadinessSelfTest(), orPanic: "S4e network lock boundary self-test failed")
-    klog(.info, "smp", "S4e OK: network lock boundary ready", UInt64(netS4eLockAcquireCount()))
-    bootCheck(smpPerCpuUtilizationSelfTest(platform.cpuCount),
-              orPanic: "S5a per-CPU utilization counter self-test failed")
-    klog(.info, "smp", "S5a OK: per-CPU utilization counters ready", UInt64(platform.cpuCount))
     usbProbe()          // USB M1: bring up the xHCI controller and detect attached devices
     ttyInit()
     uartRxInit()

@@ -18,11 +18,11 @@ manifest entries left behind after globals move or disappear.
 | --- | --- | --- |
 | Boot/platform/MMU tables | Written during early boot, then read as platform truth. S0g also records post-MMU DTB CPU/PSCI discovery fields in `platform`. | Keep primary-only until secondary entry is defined; later publish with barriers before CPU release. Treat PSCI method/function IDs and enable masks as read-only boot-published facts until S1 review enables CPU_ON. |
 | Secondary mailbox/stacks | Fixed 64-byte per-CPU mailbox slots are initialized in `.data`; fixed secondary stacks live in static storage and are used only for the S1 early-online path. | CPU0 publishes release metadata with release/acquire ordering plus `sev`/PSCI. Secondary CPUs may run early per-CPU init and heartbeat only; scheduler, PMM allocation, VFS, drivers, and EL0 work remain S2+ guarded. |
-| Runtime heap/PMM | S4c protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock and boot-time boundary checks. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, adds atomic last-ref release, host concurrent PageAllocator stress, and a bounded SGI-delivered secondary PMM stress. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
-| SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry in S0. S3b/S3c add separate fixed IPI and TLB shootdown probe counters so the 64-byte per-CPU scheduler slot stays stable. S3d routes VM invalidation through active CPU masks without adding new mutable globals. Since 2026-12-23 it uses broadcast TLB invalidates, and the shootdown IPI is only a boot self-test. | Reuse the fixed storage for S1 secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep IPI/TLB counters atomic and side-effect-free until later S3 work opens real secondary address-space activation. |
+| Runtime heap/PMM | S4c protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, and adds atomic last-ref release and host concurrent PageAllocator stress. The self-test kernel churns frames on every CPU and checks that none is lost. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
+| SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry in S0. S3b adds a fixed mask of the CPUs that answered an IPI and the last sender for each. S3d routes VM invalidation through active CPU masks with broadcast TLB invalidates, so no IPI is needed for it. | Reuse the fixed storage for S1 secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep the IPI records atomic and side-effect-free. |
 | Scheduler/process/futex/timer | Global current process/thread, wait queues, per-process signal-frame metadata, per-process signal handlers and restorers, and per-process mapping metadata, including file-backed and anonymous mmap VMA tables. | Replace `current*` with per-CPU state; protect process table, wake queues, signal delivery/return state, restorer metadata, and mapping metadata with a small lock protocol before broad concurrent faults or shared-address-space mmap mutation. |
-| VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. S4b protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and checks ref/accounting balance at boot and after demos. C5b keeps the opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; C5c-C5f store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
-| Networking/virtio/TTY/framebuffer/logging | Driver and service globals owned by CPU 0 today. P3b gives each virtio-blk device its own queue state, and one lock serializes the polled requests of all of them. HC25 adds one polled virtio-rng queue for runtime entropy, also CPU0-owned. S4e protects the in-kernel network/socket engine (`gNet`, DHCP-published/static IPv4 config, static/RA-published IPv6 config, DNS scratch, socket/TCP tables, RX datagram rings, and the virtio-net poll/TX/RX boundary) with a short IRQ-save lock and boot-time balance checks. | Do not hold the network lock across blocking waits. Longer term move at least one driver or the network stack toward a service boundary before broad multi-CPU service work. |
+| VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. S4b protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and the self-test kernel checks ref/accounting balance. C5b keeps the opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; C5c-C5f store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
+| Networking/virtio/TTY/framebuffer/logging | Driver and service globals owned by CPU 0 today. P3b gives each virtio-blk device its own queue state, and one lock serializes the polled requests of all of them. HC25 adds one polled virtio-rng queue for runtime entropy, also CPU0-owned. S4e protects the in-kernel network/socket engine (`gNet`, DHCP-published/static IPv4 config, static/RA-published IPv6 config, DNS scratch, socket/TCP tables, RX datagram rings, and the virtio-net poll/TX/RX boundary) with a short IRQ-save lock. The self-test kernel checks its balance. | Do not hold the network lock across blocking waits. Longer term move at least one driver or the network stack toward a service boundary before broad multi-CPU service work. |
 | Boot/demo flags | One-shot boot acceptance state. | Keep primary-only; do not let them influence S1 design. |
 
 ## Machine-Checked Manifest
@@ -230,7 +230,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/log/log.swift:sourceMinCount`
 - `kernel/log/log.swift:sourceMins`
 - `kernel/main.swift:kernelPolledKbdActive`
-- `kernel/main.swift:retainedProbe`
 - `kernel/mm/pmm.swift:pmm`
 - `kernel/mm/pmm.swift:pmmLowZoneFrames`
 - `kernel/mm/pmm.swift:pmmSpinLock`
@@ -328,23 +327,8 @@ manifest entries left behind after globals move or disappear.
 - `kernel/sched/scheduler.swift:states`
 - `kernel/sched/scheduler.swift:threadCount`
 - `kernel/smp/percpu.swift:smpCpuState`
+- `kernel/smp/percpu.swift:smpIpiAnsweredMask`
 - `kernel/smp/percpu.swift:smpIpiLastSourceCpu`
-- `kernel/smp/percpu.swift:smpIpiProbeDeliveredMaskStorage`
-- `kernel/smp/percpu.swift:smpIpiProbeTargetMaskStorage`
-- `kernel/smp/percpu.swift:smpIpiReceivedCount`
-- `kernel/smp/percpu.swift:smpPmmStressAckGeneration`
-- `kernel/smp/percpu.swift:smpPmmStressProbeAckMaskStorage`
-- `kernel/smp/percpu.swift:smpPmmStressProbeFailureMaskStorage`
-- `kernel/smp/percpu.swift:smpPmmStressProbeGenerationStorage`
-- `kernel/smp/percpu.swift:smpPmmStressProbeTargetMaskStorage`
-- `kernel/smp/percpu.swift:smpPmmStressReceivedCount`
-- `kernel/smp/percpu.swift:smpPmmStressRequestGeneration`
-- `kernel/smp/percpu.swift:smpTlbShootdownAckGeneration`
-- `kernel/smp/percpu.swift:smpTlbShootdownProbeAckMaskStorage`
-- `kernel/smp/percpu.swift:smpTlbShootdownProbeGenerationStorage`
-- `kernel/smp/percpu.swift:smpTlbShootdownProbeTargetMaskStorage`
-- `kernel/smp/percpu.swift:smpTlbShootdownReceivedCount`
-- `kernel/smp/percpu.swift:smpTlbShootdownRequestGeneration`
 - `kernel/smp/secondary.c:smp_secondary_mailboxes`
 - `kernel/smp/secondary.c:smp_secondary_stacks`
 - `kernel/smp/spinlock.swift:spinLockInjectLock`
@@ -453,8 +437,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:processOffWait`
 - `kernel/user/process.swift:processOffWakeTick`
 - `kernel/user/process.swift:processRunQueueCpuCount`
-- `kernel/user/process.swift:processRunQueueDispatchCount`
-- `kernel/user/process.swift:processRunQueueEnqueueCount`
 - `kernel/user/process.swift:processRunQueueHead`
 - `kernel/user/process.swift:processRunQueueSpinLocks`
 - `kernel/user/process.swift:processRunQueueTail`
@@ -528,9 +510,7 @@ manifest entries left behind after globals move or disappear.
   the `vfs` lock to count them.
 - Program loading shares nothing between CPUs. Each load reads the file into memory of
   its own (`ProgramImage`), and `elfLoad` returns the entry point and the page count.
-- Page-table changes flush the TLBs with broadcast invalidates. The
-  `smpTlbShootdown*` globals now belong to the S3c boot self-test alone, which has one
-  requester at a time.
+- Page-table changes flush the TLBs with broadcast invalidates and share no state.
 - Signal-frame metadata and restorer metadata are process-owned, but still live in
   global arrays without a lock.
 - The virtio-blk request slot, bounce sector and DMA buffer are protected by the
