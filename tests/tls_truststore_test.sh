@@ -90,7 +90,7 @@ require_await(){ await "$1" "$2" || { echo "FAIL: timeout: $1" >&2; sed 's/\r//'
   -netdev user,id=n0 -device virtio-net-device,netdev=n0 -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!; exec 3<>"$INFIFO"
 
-# Drive past the milestone demos and login; the probe then runs automatically.
+# Log in; the probe is the login shell and runs by itself.
 console_enter_password root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 require_await "TLS-TS-PROBE-START" 90
 require_await "TLS-TS-PROBE-DONE" 120

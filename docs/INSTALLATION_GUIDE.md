@@ -157,8 +157,7 @@ Expected user-facing result:
 swift-os login:
 ```
 
-Complete the interactive TTY smoke prompt, then log in as `root` with password
-`swordfish`.
+Log in as `root` with password `swordfish`.
 
 ## Install Profile: UEFI GPT Disk
 

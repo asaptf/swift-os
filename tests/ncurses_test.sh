@@ -68,7 +68,6 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-# Pre-login M7 tty demo: feed it a line then Ctrl-C to reach the login prompt.
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/ncdemo'
 await "NCDEMO-START" 60 || drive_fail "/bin/ncdemo did not start (link/load failure?)"

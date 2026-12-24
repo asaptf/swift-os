@@ -18,8 +18,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
 # shellcheck source=scripts/host-tools.sh
@@ -69,16 +69,9 @@ send_text() {
 QP=$!
 exec 3<>"$IN"
 
-# Drive the interactive milestones the boot path runs before login.
-wait_for "M7 tty: type a line then Enter" $((DEMO_BOOT_TIMEOUT * 10)) && send_text $'tty-line\n'
-wait_for "M7 tty: running; press Ctrl-C" 600 && send_text $'\003'
-if wait_for "swift-os login:" 600; then
-    send_text $'root\n'
-    wait_for "Password:" 240 || true
-    send_text $'swordfish\n'
-fi
-if wait_for "M12c: shell ready" 600; then
-    await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
+if ! console_login root "$LOG" "$QP"; then
+    echo "FAIL: $LOGIN_ERROR" >&2
+else
     send_text $'echo H3''-RAMDISK-OK\n'
     wait_for "H3-RAMDISK-OK" 240 || true
     send_text $'exit\n'

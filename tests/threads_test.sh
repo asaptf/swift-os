@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # threads_test.sh — rt-a acceptance: userland threads + futex.
 #
-# Boots the kernel (-kernel) with the packed base image attached, satisfies the
-# M7 tty demo (a line + Ctrl-C), logs in as root, then runs /bin/threadsdemo:
+# Boots the kernel (-kernel) with the packed base image attached,
+# logs in as root, then runs /bin/threadsdemo:
 # two EL0 threads share the address space and each increment a shared counter
 # 2000 times under a futex mutex, joining via a futex. The final counter must be
 # 2*2000 = 4000, printed as `threadsdemo: counter=4000`.

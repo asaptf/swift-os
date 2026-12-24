@@ -94,9 +94,9 @@ fi
   -kernel "$KERNEL" </dev/null >"$LOG" 2>&1 &
 QEMU_PID=$!
 
-# The tty prompt comes after the last self-test.
+# init is started after the last self-test.
 for (( i = 0; i < DEMO_BOOT_TIMEOUT * 10; i++ )); do
-  grep -qaE "panic:|M7 tty: type a line then Enter" "$LOG" && break
+  grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" && break
   kill -0 "$QEMU_PID" 2>/dev/null || break
   sleep 0.1
 done
@@ -105,7 +105,7 @@ ok=1
 if grep -qa "panic:" "$LOG"; then
   echo "FAIL: the kernel panicked" >&2
   ok=0
-elif ! grep -qaF "M7 tty: type a line then Enter" "$LOG"; then
+elif ! grep -qaF "swift-os M12c: starting swos-init" "$LOG"; then
   echo "FAIL: the self-tests did not finish in ${DEMO_BOOT_TIMEOUT}s" >&2
   ok=0
 fi

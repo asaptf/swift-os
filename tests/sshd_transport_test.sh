@@ -166,11 +166,7 @@ ssh_common=(
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-await "swos-init: starting configured services" 90 || drive_fail "swos-init did not start"
+await "swos-init: starting configured services" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start"
 await "swos-init: started sshd pid" 90 || drive_fail "swos-init did not start sshd"
 await "sshd: listening on 22 (session exec preflight)" 120 || drive_fail "autostarted /bin/sshd did not listen"
 await "swift-os login:" 90 || drive_fail "console-login prompt did not appear after autostart"
@@ -303,7 +299,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (sshd region) ---" >&2
-grep -iE 'swos-init:|sshd:|login:|panic|abort|M7' <<<"$clean" | tail -60 >&2 || true
+grep -iE 'swos-init:|sshd:|login:|panic|abort' <<<"$clean" | tail -60 >&2 || true
 echo "--- ssh stdout ---" >&2
 cat "$SSHOUT" >&2
 echo "--- ssh stderr ---" >&2

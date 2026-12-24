@@ -5,8 +5,8 @@
 #
 # Boots the base image with a virtio-input window. swos-init launches the persistent
 # /bin/inputd driver, which owns the device (the kernel skipped its polled driver at
-# C5i) and runs a forever poll+inject loop. The test drives past the serial milestone
-# demos to the login prompt, then uses QMP send-key to inject key events INTO the
+# C5i) and runs a forever poll+inject loop. The test waits for the
+# login prompt, then uses QMP send-key to inject key events INTO the
 # virtio-input device (not the serial line). inputd decodes them and feeds them to the
 # kernel tty via SYS_tty_inject, where console-login reads them. Asserts:
 #   * inputd came up and owns the device (driver-ready marker);
@@ -97,23 +97,16 @@ QP=$!
 exec 3<>"$INFIFO"
 
 # 1. Kernel must have handed virtio-input to userland (C5i precondition).
-# Early assertion — short ceiling; not the demo-boot wait.
+# Early assertion, so a short ceiling.
 await "virtio-kbd: kernel skipped virtioKbdInit (userland driver owns virtio-input)" 60 \
   || fail "kernel did not skip its in-kernel virtio-input driver"
 
-# 2. Drive past the serial milestone tty demo so boot reaches swos-init.
-# First readiness await covering the pre-login demo boot (role = DEMO_BOOT_TIMEOUT).
-await "M7 tty: type a line" "$DEMO_BOOT_TIMEOUT" || fail "timed out waiting for tty line prompt"
-send_line 'x'
-await "M7 tty: running; press Ctrl-C" 40 || fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-
-# 3. swos-init launches inputd, which claims the device and brings the queue up.
-await "inputd: virtio-input driver ready; injecting to tty" 90 \
+# 2. swos-init launches inputd, which claims the device and brings the queue up.
+await "inputd: virtio-input driver ready; injecting to tty" "$DEMO_BOOT_TIMEOUT" \
   || fail "persistent userland input driver did not come up"
 await "swift-os login:" 60 || fail "login prompt did not appear"
 
-# 4. Type "guest<Enter>" into the virtio device. inputd must decode each key and
+# 3. Type "guest<Enter>" into the virtio device. inputd must decode each key and
 #    feed it to the tty; console-login must read the whole username line (proving the
 #    injected bytes — including the newline — reached the line discipline and a real
 #    reader) and advance to the password prompt.

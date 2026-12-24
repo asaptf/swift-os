@@ -126,7 +126,7 @@ for _ in $(seq 1 30); do
 done
 
 # Reactive login + launch (same prompts as other net tests). The net stack
-# (incl. IPv6 link-local via NDP) initialises very early; we just need past M7.
+# (incl. IPv6 link-local via NDP) initialises very early.
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 printf '/bin/udpecho\n' >&3
 

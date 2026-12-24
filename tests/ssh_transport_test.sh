@@ -189,7 +189,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (ssh client region) ---" >&2
-grep -iE 'ssh:|login:|panic|abort|M7' <<<"$clean" | tail -60 >&2 || true
+grep -iE 'ssh:|login:|panic|abort' <<<"$clean" | tail -60 >&2 || true
 echo "--- host sshd log ---" >&2
 cat "$SSHD_LOG" >&2
 exit 1

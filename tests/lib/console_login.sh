@@ -48,15 +48,7 @@ console_enter_password() {
     password=swordfish
     [[ "$user" == guest ]] && password=guest
   fi
-  if (( from == 0 )); then
-    # The kernel runs an interactive demo once per boot, before the login prompt.
-    _login_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" "$log" "$pid" 0 \
-      "tty line prompt" || return 1
-    send_line 'tty-line'
-    _login_await "M7 tty: running; press Ctrl-C" 60 "$log" "$pid" 0 "tty Ctrl-C prompt" || return 1
-    printf '\003' >&3
-  fi
-  _login_await "swift-os login:" 180 "$log" "$pid" "$from" "login prompt" || return 1
+  _login_await "swift-os login:" "$DEMO_BOOT_TIMEOUT" "$log" "$pid" "$from" "login prompt" || return 1
   send_line "$user"
   _login_await "Password:" 90 "$log" "$pid" "$from" "password prompt" || return 1
   send_line "$password"

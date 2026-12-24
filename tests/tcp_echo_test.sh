@@ -71,7 +71,7 @@ await_regex() {  # await_regex REGEX [MAXSEC]
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (tcpecho driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/swift-os login:/,$p' >&2 || true
   exit 1
 }
 
@@ -94,7 +94,7 @@ exec 3<>"$INFIFO"
 # Wait for each stage's prompt before sending its input, rather than using fixed
 # sleeps: on a cold `make test` boot a fixed schedule can lag enough that a line
 # lands in the wrong reader and the guest never reaches tcpecho ("never reported
-# listening"). Skip the M7 tty demo, log in as root, then run tcpecho.
+# listening"). Log in as root, then run tcpecho.
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/tcpecho'
 

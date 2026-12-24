@@ -100,7 +100,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (tcpget-by-name driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' | tail -80 >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/swift-os login:/,$p' | tail -80 >&2 || true
   exit 1
 }
 

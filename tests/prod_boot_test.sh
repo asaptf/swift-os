@@ -38,9 +38,7 @@ if [[ ! -f "$DTB" ]]; then
 fi
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 
-# virtio-gpu (display none): production/headless path. Without a GPU scanout the
-# kernel runs the pure-serial demo sequence and blocks forever in /bin/ttydemo
-# waiting for a line that never arrives — swos-init would never start.
+# virtio-gpu (display none) and a serial line without input, as in production.
 "$QEMU" -M virt -cpu cortex-a72 -m 512M -display none -no-reboot \
   -global virtio-mmio.force-legacy=false \
   "${dtb_args[@]}" \

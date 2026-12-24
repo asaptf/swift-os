@@ -90,7 +90,8 @@ the headless/console reality.** Each fix came with a test that *does* reproduce 
      `swos-init` starts sshd. With no serial input, ttydemo blocked forever and
      sshd never started. Fix: a virtio-gpu-only console (server with a display,
      no keyboard) takes the "boot straight into swos-init/services" path,
-     skipping the serial demos.
+     skipping the serial demos. (Since 2026-12-24 the kernel runs no demo on any
+     path.)
 
 3. **PCIe bridge recursion** (`b7fa6d2`, `kernel/drivers/pci.swift`) — *the actual
    SSH blocker.* `virtioPciFindDevice` scanned only bus 0. On the real VM only the

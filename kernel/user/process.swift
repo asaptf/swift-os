@@ -511,7 +511,6 @@ private var processDefaultMultiCpuEl0 = false
 private var nextThreadCpu: UInt32 = 0
 
 private var currentProcByCpu = [Int](repeating: -1, count: processSchedulerCpuSlots)
-private var lastReapedKilled = false
 
 private func processDefaultSecurityContext() -> ProcessSecurityContext {
     ProcessSecurityContext(principal: 0, session: 0, caps: 0, cell: globalCell,
@@ -1472,7 +1471,6 @@ private func pickReady() -> Int {
 }
 
 func processIsActive() -> Bool { currentProcessSlot() >= 0 }
-func processLastKilledBySignal() -> Bool { lastReapedKilled }
 func processCurrentAddressSpace() -> UInt {
     let current = currentProcessSlot()
     return current >= 0 ? pTtbr0[current] : 0
@@ -1944,7 +1942,6 @@ func processRunElf(_ image: consuming ProgramImage, packed: UInt, packedLen: UIn
     onStart()
     schedule(until: { pState[slot] == pZombie && pSchedulerQuiesced[slot] })
     let code = pExit[slot]
-    lastReapedKilled = pKilled[slot]
     reapProcess(slot)
     return code
 }

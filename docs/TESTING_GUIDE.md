@@ -380,7 +380,9 @@ Typical script pattern:
 1. Verify required artifacts.
 2. Start `qemu-system-aarch64`.
 3. Capture serial output to a temp log.
-4. Drive the TTY smoke prompt and console login when needed.
+4. Log in on the console when a shell is needed: `console_login` in
+   `tests/lib/console_login.sh`. A test that only runs programs in a shell can leave
+   steps 1–4, 7 and 8 to `tests/lib/guest_shell.sh`.
 5. Run a guest command or service.
 6. Use host tools such as `curl`.
 7. Assert serial markers and host outputs.
@@ -602,12 +604,11 @@ Useful questions:
 
 1. Did the artifact exist before QEMU started?
 2. Did the kernel reach the expected boot marker?
-3. Did the TTY smoke prompt complete?
-4. Did `swift-os login:` appear?
-5. Did the shell start?
-6. Did the guest command print its readiness marker?
-7. Did the host client reach the forwarded port?
-8. Did the test assert the wrong marker after a legitimate output change?
+3. Did `swift-os login:` appear?
+4. Did the shell start?
+5. Did the guest command print its readiness marker?
+6. Did the host client reach the forwarded port?
+7. Did the test assert the wrong marker after a legitimate output change?
 
 Keep these outputs:
 

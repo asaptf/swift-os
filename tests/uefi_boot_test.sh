@@ -10,8 +10,8 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
 # shellcheck source=scripts/host-tools.sh
@@ -98,16 +98,9 @@ send_text() {  # send_text TEXT
 QP=$!
 
 exec 3<>"$IN"
-wait_for "M7 tty: type a line then Enter" $((DEMO_BOOT_TIMEOUT * 10)) && send_text $'tty-line\n'
-wait_for "M7 tty: running; press Ctrl-C" 480 && send_text $'\003'
-# M12c: console-login is the init program — authenticate before the shell.
-if wait_for "swift-os login:" 480; then
-    send_text $'root\n'
-    wait_for "Password:" 240 || true
-    send_text $'swordfish\n'
-fi
-if wait_for "M12c: shell ready" 480; then
-    await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
+if ! console_login root "$LOG" "$QP"; then
+    echo "FAIL: $LOGIN_ERROR" >&2
+else
     send_text $'echo M10\'\'-UEFI-OK\n'
     wait_for "M10-UEFI-OK" 240 || true
     send_text $'ls /\n'
@@ -165,7 +158,7 @@ check "readme.txt"                            # ls applet
 grep -c "Welcome to swift-os." "$LOG" | grep -qvx 0 || { echo "FAIL: cat applet" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10, CPUs, M7/login)"
+    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10, CPUs, login)"
     exit 0
 fi
 echo "--- serial log ---" >&2

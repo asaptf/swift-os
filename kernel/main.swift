@@ -249,20 +249,6 @@ private func runInit() {
     }
 }
 
-private func runTtyDemo() {
-    uartPuts("swift-os M7: interactive tty + signals\n")
-    guard let img = loadProgramImage("/bin/ttydemo") else { return }
-    let (p, n, argc) = packArgs(["ttydemo"])
-    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
-    if processLastKilledBySignal() {
-        uartPuts("M7 OK: foreground interrupted by Ctrl-C (SIGINT), status ")
-    } else {
-        uartPuts("M7: tty process exited, code ")
-    }
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
 @_cdecl("exception_handler")
 func exceptionHandler() {
     uartPuts("panic: unexpected EL1 exception\n")
@@ -573,33 +559,16 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         uartPuts("virtio-kbd: kernel skipped virtioKbdInit (userland driver owns virtio-input)\n")
     }
     kernelPolledKbdActive = userlandOwnsKbd ? false : (virtioKbdInit() > 0)
-    // `inputKeyboard` reflects the PRESENCE of a window keyboard for the
-    // interactive-console boot decision below, independent of whether the kernel
-    // or the userland driver owns it — so a graphical session still boots straight
-    // to the shell when a virtio keyboard + framebuffer are present.
-    let inputKeyboard = userlandOwnsKbd || kernelPolledKbdActive
-    // Take the "boot straight into swos-init / services" path (skipping the
-    // serial-only milestone demo sequence) when a human is at a graphical window
-    // (keyboard + framebuffer), OR when a virtio-gpu scanout console is the only
-    // console — a headless server like a Hetzner Cloud VM, whose noVNC console
-    // shows virtio-gpu and which has no serial input at all. Without this, the
-    // demo sequence runs /bin/ttydemo, which blocks forever on a serial read that
-    // never arrives, so swos-init (and therefore sshd) would never start. The
-    // pure-serial dev/test path (`make run`, no framebuffer) keeps the demos.
-    let interactiveConsole = (inputKeyboard && fb_available() != 0) || virtioGpuActive()
-    if inputKeyboard {
+    if userlandOwnsKbd || kernelPolledKbdActive {
         uartPuts("virtio-kbd: window keyboard ready\n")
     }
     enable_irq()
 
     let schedulingCpus = processEnableDefaultMultiCpuEl0()
     klog(.info, "smp", "S5g OK: default multi-CPU EL0 placement enabled", UInt64(schedulingCpus))
-    if !interactiveConsole {
 #if KERNEL_SELFTEST
-        runBootSelfTests()
+    runBootSelfTests()
 #endif
-        runTtyDemo() // the test harnesses wait for its prompt before they log in
-    }
     runInit()
 
     while true {

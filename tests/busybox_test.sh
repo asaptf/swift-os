@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # busybox_test.sh — M8 acceptance: interactive busybox sh runs ls/cat/echo.
 #
-# Boot order ends with the M7 tty demo then the busybox init shell. We satisfy
-# the tty demo (a line + Ctrl-C), then drive busybox: echo, ls /, cat /etc/motd,
-# exit. Asserts busybox's banner and each command's output.
+# Logs in as root, then drives busybox: echo, ls /, cat /etc/motd, exit. Asserts busybox's banner and each command's output.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -89,7 +87,7 @@ await_line() {  # await_line LINE [MAXSEC]
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (busybox driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/swift-os login:/,$p' >&2 || true
   exit 1
 }
 

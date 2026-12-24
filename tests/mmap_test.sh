@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # mmap_test.sh — Track B acceptance: mmap/munmap/mprotect + W^X.
 #
-# Boots the kernel (-kernel) with the packed base image attached, satisfies the
-# M7 tty demo (a line + Ctrl-C), logs in as root, then runs /bin/mmapdemo, which
+# Boots the kernel (-kernel) with the packed base image attached,
+# logs in as root, then runs /bin/mmapdemo, which
 # exercises the whole Track B surface and prints one `mmapdemo: <TAG>` line per
 # check:
 #   B1 — anonymous mmap: a fresh mapping reads as 0, then a write/read pattern

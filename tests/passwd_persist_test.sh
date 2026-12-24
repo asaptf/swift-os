@@ -68,12 +68,8 @@ launch() {  # start a fresh QEMU sharing DATA_IMG
   exec 3<>"$INFIFO"
 }
 
-reach_login() {  # drive past the boot tty probe to the first login prompt; 2 = boot failed
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || return 2
-  send_line 'tty-line'
-  await "M7 tty: running; press Ctrl-C" 40 || return 2
-  printf '\003' >&3
-  await "swift-os login:" 90 || return 2
+reach_login() {  # wait for the first login prompt; 2 = boot failed
+  await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || return 2
   return 0
 }
 

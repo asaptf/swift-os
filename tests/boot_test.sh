@@ -3,7 +3,7 @@
 #
 # Boots the self-test kernel (build/kernel-selftest.elf) in QEMU (headless), captures the serial console, and asserts
 # every required substring appears within a timeout. The kernel keeps running
-# (the M7 tty demo blocks on input), so we poll the log and then kill QEMU.
+# (it waits at the login prompt), so we poll the log and then kill QEMU.
 #
 # Required strings cover M6 (ELF load + exit) and M8a (argv delivery). Override
 # the list with EXPECTS (newline-separated) if needed.
@@ -201,8 +201,8 @@ forbidden_found() {
 found=0
 for _ in $(seq 1 "$((DEMO_BOOT_TIMEOUT * 10))"); do
     if forbidden_found; then found=2; break; fi
-    # The tty prompt comes after the last self-test: nothing more will be printed.
-    finished=0; grep -qaE "panic:|M7 tty: type a line then Enter" "$LOG" 2>/dev/null && finished=1
+    # init is started after the last self-test.
+    finished=0; grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" 2>/dev/null && finished=1
     if all_found; then found=1; break; fi
     (( finished )) && break
     kill -0 "$QEMU_PID" 2>/dev/null || break

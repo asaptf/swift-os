@@ -39,7 +39,7 @@ Use this path when you only need to prove that a checkout is healthy:
    make run
    ```
 
-3. Complete the early TTY prompt, then log in:
+3. Log in:
 
    ```text
    swift-os login: root
@@ -137,10 +137,7 @@ The normal serial-console boot is:
 make run
 ```
 
-You should see early kernel logs, an interactive TTY smoke prompt, and then the
-login prompt. At the smoke prompt, type a line when asked, press Enter, then
-press Ctrl-C when the next prompt asks for it. The system then starts
-`console-login`.
+You should see early kernel logs and then the login prompt of `console-login`.
 
 ## First Login
 

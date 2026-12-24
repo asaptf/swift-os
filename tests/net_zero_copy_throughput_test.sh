@@ -46,7 +46,7 @@ trap 'stop_qemu; exec 3>&-; rm -rf "$LOG" "$OUTDIR" "$PIDFILE" "$INFIFO"' EXIT
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (net zero-copy driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/swift-os login:/,$p' >&2 || true
   exit 1
 }
 

@@ -89,5 +89,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial ---" >&2
-sed 's/\r//' "$LOG" | grep -iE 'swupdate|update-store|kernel-store|coordinated|M7 tty|login' >&2 | tail -30
+sed 's/\r//' "$LOG" | grep -iE 'swupdate|update-store|kernel-store|coordinated|login' >&2 | tail -30
 exit 1

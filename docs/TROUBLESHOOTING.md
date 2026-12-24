@@ -45,7 +45,6 @@ signatures appear, start with the earliest one in the serial log or test output.
 | `stdio.h` missing, `libc.a` missing, or newlib include error | Host sysroot | `make newlib`, then `make build` | `make tools-check` output |
 | `build/busybox.elf` missing | Host userland prerequisite | `make busybox`, then `make base-image` | `test -f build/busybox.elf` |
 | QEMU prints nothing | Direct boot artifact or QEMU command | `make build base-image build/virt.dtb`, then `make run` | Full QEMU command and serial log |
-| `M7 tty: type a line then Enter` remains on screen | Expected interactive smoke gate | Type one line, press Enter, then Ctrl-C at the next prompt | Serial transcript through `swift-os login:` |
 | Missing `M11c: read-only base mounted from disk` | Base image or virtio-blk attach | `make base-image`, then `./tests/vfs_disk_test.sh` | QEMU drive/device arguments |
 | Login rejected for seeded users | Password changed earlier on the reused `/data` disk, identity store edit, or stale base image | See [Known Seeded Credentials](#known-seeded-credentials), then `./tests/console_login_test.sh` | `base/etc/swos/passwd` diff if changed |
 | `permission denied (need capConsole)` | Update command under wrong authority | Log in as `root`, run `id`, then retry the update command | `./tests/reboot_test.sh` if the capConsole gate itself changed |
@@ -171,26 +170,6 @@ If using a hand-written QEMU command, confirm it includes:
 - `-drive file=build/base.img,format=raw,if=none,id=swosbase,readonly=on`
 - `-device virtio-blk-device,drive=swosbase`
 - `-kernel build/kernel.elf`
-
-### Boot Reaches The TTY Smoke Prompt But Not Login
-
-The early TTY smoke prompt expects one line and then Ctrl-C:
-
-```text
-M7 tty: type a line then Enter
-```
-
-Type any line and press Enter. When prompted:
-
-```text
-M7 tty: running; press Ctrl-C to interrupt
-```
-
-Press Ctrl-C. The next stage should print:
-
-```text
-swift-os login:
-```
 
 ### Base Image Did Not Mount
 

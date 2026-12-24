@@ -25,12 +25,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 # shellcheck source=tests/lib/hostfwd_lanes.sh
 source "$ROOT/tests/lib/hostfwd_lanes.sh"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
 SMP_CPUS="${SMP_CPUS:-1}"
@@ -126,18 +124,10 @@ interrupt() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || fail "tty demo did not accept input"
-ctrl_c
-await "swift-os login:" 90 || fail "login prompt did not appear"
+await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "login prompt did not appear"
 send_text 'nobody'
-ctrl_c # drops the typed name; the login program stays
-send_line 'root'
-await "Password:" 90 || fail "password prompt did not appear"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || fail "root shell did not start"
-await_shell_ready "$LOG" 60
+ctrl_c                       # drops the typed name; the login program stays
+console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 SESSION="$(seen 'swift-os login:')"
 
 interrupt httpd     '/bin/httpd'     'httpd: listening on 8080'

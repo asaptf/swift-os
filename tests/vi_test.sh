@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # vi_test.sh — busybox vi acceptance: busybox vi edits and saves a file.
 #
-# Boot ends with the M7 tty demo, then console-login. We satisfy the tty demo
-# (a line + Ctrl-C), log in as root, then drive busybox vi:
+# Logs in as root, then drives busybox vi:
 #   vi /tmp/vitest        open a new tmpfs file (full-screen, raw mode)
 #   i hello-from-vi <ESC> insert text
 #   :wq                   write (open+full_write+ftruncate) and quit

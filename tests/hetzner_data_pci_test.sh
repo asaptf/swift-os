@@ -80,8 +80,8 @@ ssh_common=(-F /dev/null -p "$HOST_PORT" -o BatchMode=yes -o ConnectTimeout=90
   -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN" -o GlobalKnownHostsFile=/dev/null
   -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no)
 
-# Hetzner-faithful: UEFI/GPT boot on virtio-scsi-pci, GICv3, -smp 2, virtio-gpu console
-# (skips the blocking serial ttydemo), virtio devices behind PCIe root ports, /data on
+# Hetzner-faithful: UEFI/GPT boot on virtio-scsi-pci, GICv3, -smp 2, virtio-gpu console,
+# virtio devices behind PCIe root ports, /data on
 # virtio-blk-pci. Serial is output-only — no keystrokes, like a Hetzner Cloud VM.
 start_boot() { local log="$1"
   CURLOG="$log"

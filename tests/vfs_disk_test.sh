@@ -109,9 +109,9 @@ QP=$!
 exec 3<>"$INFIFO"
 
 # This throwaway disk intentionally carries only busybox, guard fixtures, and
-# test files. With no /bin/ttydemo or /bin/console-login, init falls back
-# directly to raw ash. First await after QEMU still covers the full pre-login
-# demo boot (role = DEMO_BOOT_TIMEOUT). The readiness marker is busybox's ash
+# test files. With no /bin/swos-init or /bin/console-login, the kernel falls back
+# directly to raw ash. First await after QEMU still covers the whole
+# boot (role = DEMO_BOOT_TIMEOUT). The readiness marker is busybox's ash
 # banner — not "M12c: shell ready", which only console-login emits (absent here).
 await "built-in shell (ash)" "$DEMO_BOOT_TIMEOUT" || drive_fail "busybox shell did not start"
 send_line 'cat /etc/motd'

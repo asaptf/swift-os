@@ -250,8 +250,6 @@ func virtioGpuInit() -> Bool {
     return true
 }
 
-func virtioGpuActive() -> Bool { gpuActive }
-
 // Push the whole framebuffer to the host scanout. fb.swift already cleans each
 // pixel write to PoC, so no extra clean is needed here — only the GPU transfer +
 // flush that a virtio-gpu scanout requires. Guarded so the timer-driven blink

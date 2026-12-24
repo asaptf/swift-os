@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # user_copy_test.sh — user memory that changes while a syscall works on it.
 #
-# Boots the kernel (-kernel) with the packed base image attached, satisfies the
-# M7 tty demo (a line + Ctrl-C), logs in as root, then runs the modes of
+# Boots the kernel (-kernel) with the packed base image attached,
+# logs in as root, then runs the modes of
 # /bin/usercopyprobe (see userland/usercopyprobe.swift). `munmap` and `fork` fail on
 # one CPU already; the others are races that need several.
 # SMP_CPUS selects the CPU count (default 1).

@@ -309,9 +309,6 @@ func fb_init(_ base: UInt64, _ width: UInt32, _ height: UInt32, _ stride_px: UIn
     fb_clean(g_fb_base, g_fb_size)
 }
 
-@_cdecl("fb_available")
-func fb_available() -> Int32 { g_fb != 0 ? 1 : 0 }
-
 // Text console dimensions (columns, rows) for TIOCGWINSZ, so curses apps (mc)
 // size themselves to the whole framebuffer window rather than a fixed 80x24.
 // (0, 0) when there is no framebuffer (serial-only console).

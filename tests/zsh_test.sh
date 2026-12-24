@@ -71,7 +71,6 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-# Boot: M7 tty demo → login → root ash shell.
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
 # Launch zsh; --no-rcs skips all startup files (none exist anyway).

@@ -81,8 +81,7 @@ def qmp(obj):
 time.sleep(0.5); mon.recv(65536)            # QMP greeting
 qmp({"execute":"qmp_capabilities"})
 
-# UEFI boot goes straight to the login prompt (the -kernel M7 tty demo is skipped
-# when swos-init + services are present). Wait for the prompt, then log in. The
+# Wait for the login prompt, then log in. The
 # inputd driver injects test bytes at boot that can trigger a spurious failed
 # login, so retry root/swordfish keyed on "shell ready" (extra sends after
 # success are harmless shell no-ops).

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # node_gdb.sh — catch WHERE `node -e` dies using GDB (no UART delays that mask the
 # timing bug). Boots free, logs in, THEN attaches GDB + arms death breakpoints
-# (post-boot, so boot-demo signals don't trip them), then runs node -e.
+# (after the boot, so that its signals don't trip them), then runs node -e.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/console_login.sh
@@ -24,7 +24,7 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2048M -nographic -no-reboot -pidf
   -gdb tcp::1234 -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!; echo "$QP" >"$PIDFILE"; exec 3<>"$INFIFO"
 
-# Free-run through boot + login FIRST (no GDB yet, so boot-demo faults are ignored).
+# Free-run through boot + login FIRST (no GDB yet, so faults on the way are ignored).
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
 # NOW attach GDB (halts guest at the idle shell), arm node death points, continue.

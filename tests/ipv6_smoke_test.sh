@@ -8,7 +8,6 @@
 # This version uses the project's standard robust test pattern:
 #   - FIFO for reactive console control (avoids fixed-sleep flakes on slow boots)
 #   - await() polling for log markers with bounded retries
-#   - Minimal input to get past M7 tty demo (Ctrl-C), then wait for the IPv6 log
 #
 # Assertions (must stay green):
 #   - "net: IPv6 link-local configured" appears in the log
@@ -82,19 +81,15 @@ qemu_args+=(
 QP=$!
 exec 3<>"$INFIFO"
 
-# Minimal reactive input to get past the M7 tty demo (the kernel net stack
-# initialises very early, but the M7 demo can delay visible progress).
+# The kernel net stack initialises very early.
 # We don't need full login for this smoke — we just need the kernel to have
 # run netInit and printed the IPv6 line.
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" && send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C"  20 && printf '\003'           >&3
-
 # Now wait specifically for the IPv6 link-local configuration log.
 # This is the key assertion that the dual-stack + NDP/EUI-64 path ran.
-if ! await "net: IPv6 link-local configured" 30; then
+if ! await "net: IPv6 link-local configured" "$DEMO_BOOT_TIMEOUT"; then
   echo "FAIL: kernel did not log IPv6 link-local (EUI-64 + NDP path)" >&2
   echo "--- relevant log ---" >&2
-  grep -iE 'net:|ipv6|panic|abort|M7' "$LOG" | tail -30 >&2 || true
+  grep -iE 'net:|ipv6|panic|abort' "$LOG" | tail -30 >&2 || true
   exit 1
 fi
 

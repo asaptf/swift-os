@@ -82,7 +82,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
+console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 await "M11d: exec loaded from disk /bin/logtail-probe" 60 ||
   drive_fail "logtail-probe was not exec'd as the login shell"
 

@@ -107,7 +107,7 @@ exec 3<>"$INFIFO"
 await "D1 OK: datafs mounted at /data" 90 || fail "datafs not mounted at /data"
 
 # Log in as root (same handoff the other base-image tests use). swos-init starts
-# the configured services (incl. crond) right after the tty demo, just before the
+# the configured services (incl. crond) just before the
 # login prompt — so the system-crond assertions come after we reach the shell.
 console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 

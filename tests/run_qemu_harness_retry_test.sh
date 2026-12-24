@@ -46,7 +46,7 @@ STAMP_DIR="${FAKE_STAMP_DIR:?}"
 STAMP="$STAMP_DIR/boot_timeout_then_pass.ran"
 if [[ ! -f "$STAMP" ]]; then
   touch "$STAMP"
-  echo "FAIL: timed out waiting for tty line prompt" >&2
+  echo "FAIL: timed out waiting for login prompt" >&2
   exit 1
 fi
 echo "PASS: fake boot-timeout recovered"
@@ -76,7 +76,7 @@ echo "PASS: always"
 exit 0
 EOF
 
-# 5) qw5-style boot marker timeout, then pass.
+# 5) Boot timeout that names the slot, then pass.
 cat >"$FAKE_DIR/boot_marker_timeout_then_pass.sh" <<'EOF'
 #!/usr/bin/env bash
 set -u
@@ -84,14 +84,14 @@ STAMP_DIR="${FAKE_STAMP_DIR:?}"
 STAMP="$STAMP_DIR/boot_marker.ran"
 if [[ ! -f "$STAMP" ]]; then
   touch "$STAMP"
-  echo "FAIL: timed out waiting for marker: M7 tty: type a line then Enter" >&2
+  echo "FAIL: A: did not exec from slot A" >&2
   exit 1
 fi
 echo "PASS: marker boot recovered"
 exit 0
 EOF
 
-# 6) Later-phase timeout (Ctrl-C) — must NOT retry.
+# 6) Later-phase timeout (password) — must NOT retry.
 cat >"$FAKE_DIR/later_timeout_fail.sh" <<'EOF'
 #!/usr/bin/env bash
 set -u
@@ -101,7 +101,7 @@ if [[ -f "$STAMP" ]]; then
   echo "RETRYED" >"$STAMP_DIR/later_timeout.retried"
 fi
 touch "$STAMP"
-echo "FAIL: timed out waiting for Ctrl-C prompt" >&2
+echo "FAIL: timed out waiting for password prompt" >&2
 exit 1
 EOF
 
@@ -167,7 +167,7 @@ grep -q 'PASS: always' "$out" || fail "happy path missing PASS"
 grep -q 'QEMU_HARNESS_RETRY:' "$out" && fail "happy path must not print retry; out=$(cat "$out")"
 [[ ! -s "$RETRY_LOG" ]] || fail "happy path must not append retry log"
 
-# Case 5: marker-style boot timeout
+# Case 5: boot timeout that names the slot
 rm -f "$FAKE_STAMP_DIR"/*
 : >"$RETRY_LOG"
 set +e
@@ -206,7 +206,7 @@ grep -q 'QEMU_HARNESS_RETRY_SUMMARY: none' <<<"$sum" \
 # Case 9: retry also fails → original rc and output reported
 cat >"$FAKE_DIR/boot_timeout_always.sh" <<'EOF'
 #!/usr/bin/env bash
-echo "FAIL: timed out waiting for tty line prompt" >&2
+echo "FAIL: timed out waiting for login prompt" >&2
 exit 7
 EOF
 chmod +x "$FAKE_DIR/boot_timeout_always.sh"

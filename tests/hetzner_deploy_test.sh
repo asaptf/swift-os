@@ -9,8 +9,8 @@
 #     bus-0-only PCI scan missed the NIC -> "net: no virtio-net device attached"
 #     -> "sshd: socket failed";
 #   * a virtio-gpu scanout console (the only console a Hetzner Cloud VM has);
-#   * headless boot: no serial input, so the interactive ttydemo must NOT gate
-#     swos-init/sshd;
+#   * headless boot: no serial input, so nothing on the way to
+#     swos-init/sshd may wait for a key;
 #   * supervised sshd so a second session still connects.
 #
 # Boot uses -smp 2 and serial OUTPUT-ONLY (file:) — the guest gets no serial

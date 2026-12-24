@@ -71,7 +71,6 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-# Boot sequence: M7 tty demo → login → root shell.
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
 # Launch bash with --norc so it doesn't look for non-existent rc files.

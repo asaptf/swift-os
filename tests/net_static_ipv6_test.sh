@@ -84,7 +84,7 @@ marker="net-hc23 OK: static IPv6 2001:0db8:0000:3df1:0000:0000:0000:0001/64 gate
 if ! await "$marker" 60; then
   echo "FAIL: kernel did not apply static IPv6 config from /etc/swos/net-ipv6" >&2
   echo "--- relevant log ---" >&2
-  grep -iE 'net-hc23|net:|ipv6|panic|abort|M7' "$LOG" | tail -80 >&2 || true
+  grep -iE 'net-hc23|net:|ipv6|panic|abort' "$LOG" | tail -80 >&2 || true
   exit 1
 fi
 

@@ -126,7 +126,7 @@ ok=1
 fail() { echo "FAIL: $1" >&2; ok=0; }
 
 
-# Drive the boot demo past the interactive ttydemo to a root shell.
+# Log in as root.
 to_shell() {
   console_login root "$LOG" "$QP" || return 1
   return 0

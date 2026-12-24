@@ -133,11 +133,7 @@ sftp_run() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-printf 'tty-line\n' >&3
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-await "swos-init: started sshd pid" 90 || drive_fail "swos-init did not start sshd"
+await "swos-init: started sshd pid" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start sshd"
 await "sshd: listening on 22 (session exec preflight)" 120 || drive_fail "autostarted /bin/sshd did not listen"
 await "swift-os login:" 90 || drive_fail "console-login prompt did not appear after autostart"
 

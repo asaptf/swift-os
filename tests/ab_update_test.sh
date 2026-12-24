@@ -16,8 +16,6 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${AB_UPDATE_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${AB_UPDATE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/console_login.sh
@@ -102,7 +100,7 @@ boot_with() { # boot_with <store-image> — the store disk is writable (A/B stor
 }
 
 
-# Drive the boot demo past the interactive ttydemo to a root shell.
+# Log in as root.
 to_shell() {
   console_login root "$LOG" "$QP" || return 1
   return 0
@@ -112,19 +110,19 @@ ok=1
 fail() { echo "FAIL: $1" >&2; ok=0; }
 
 # --- Case A: active slot A selected, verified, mounted, exec works ------------
-# The mount markers print at boot (tick 0). Reaching the tty demo proves the
-# kernel exec'd /bin/ttydemo from the selected slot (content reads work).
+# The mount markers print at boot (tick 0). A login prompt proves that init and
+# console-login were started from the selected slot (content reads work).
 boot_with "$STORE_A"
 await "update-store: SWOSBOOT manifest valid, active slot A" 60 || fail "A: slot A not selected"
 await "update-store: mounted active slot" 60 || fail "A: active slot not mounted"
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "A: did not exec from slot A"
+await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "A: did not exec from slot A"
 exec 3>&-; stop_qemu; QP=""
 
 # --- Case B: active slot B selected (a different LBA), verified, mounted ------
 boot_with "$STORE_B"
 await "update-store: SWOSBOOT manifest valid, active slot B" 60 || fail "B: slot B not selected"
 await "update-store: mounted active slot" 60 || fail "B: active slot not mounted"
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "B: did not exec from slot B"
+await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "B: did not exec from slot B"
 if grep -qF "active slot A" "$LOG"; then fail "B: selected slot A instead of B"; fi
 exec 3>&-; stop_qemu; QP=""
 

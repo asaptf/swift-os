@@ -20,10 +20,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 KERNEL="$ROOT/build/kernel.elf"
@@ -125,15 +123,8 @@ start_boot() {  # start_boot LOGFILE INFIFO
 }
 
 login() {
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty prompt"
-  send 'tty-line'
-  await "M7 tty: running; press Ctrl-C" 40 || fail "no tty Ctrl-C prompt"
-  printf '\003' >&3; sleep 0.15
-  await "sshd: listening on 22 (session exec preflight)" 120 || fail "sshd did not listen"
-  await "swift-os login:" 90 || fail "no login prompt"
-  send 'root'; await "Password:" 90 || fail "no password prompt"
-  send 'swordfish'; await "Welcome to swift-os, root" 120 || fail "login failed"
-  await_shell_ready "$CURLOG" 60 || fail "guest shell not reading after login"
+  await "sshd: listening on 22 (session exec preflight)" "$DEMO_BOOT_TIMEOUT" || fail "sshd did not listen"
+  console_login root "$CURLOG" "$QP" || fail "$LOGIN_ERROR"
 }
 
 start_nginx() { send "/sbin/nginx -c $CONF &"; sleep 4; grep -qiE "\[emerg\]|\[alert\]" "$CURLOG" && fail "nginx fatal error"; }

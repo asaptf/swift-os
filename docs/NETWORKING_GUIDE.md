@@ -254,7 +254,7 @@ full echo path.
 
 ## Login And Capability
 
-After boot, complete the interactive TTY smoke prompt and log in as `root`:
+After boot, log in as `root`:
 
 ```text
 swift-os login: root

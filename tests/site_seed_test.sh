@@ -114,8 +114,7 @@ curl_body() {  # curl_body OUTFILE  -> 0 if a non-empty body was fetched
 }
 
 # ---- Boot 1: fresh /data -> seed from baked default, serve it --------------
-# `swupdate seed` runs inside swos-init, which executes after the interactive tty
-# demo is dismissed (handled by login) and just before the login prompt — so we
+# `swupdate seed` runs inside swos-init, just before the login prompt — so we
 # log in first, then assert the seed message is already on the serial log.
 start_boot "$WORK/boot1.log" "$WORK/in1"
 await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"

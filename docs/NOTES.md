@@ -10802,3 +10802,19 @@ boot. `make fs-syscalls-test` is new. It covers `/bin/fsdemo` and `/bin/security
 `/bin/kill`. They claim the keyboard, so their tests stop `/bin/inputd` first. The helper then
 waits until `ps` no longer lists it: the pid says nothing, because the next program that the
 shell starts gets the same one.
+
+### The boot goes straight to the login prompt (2026-12-24)
+
+Since M7 a serial boot stopped before init and ran `/bin/ttydemo`: it asked for a line, printed
+it, and waited for Ctrl-C. That proved the terminal once. After that it was only in the way.
+Whoever ran `make run` had to answer it, a machine without serial input hung in it (the first
+Hetzner boot did), and `kernelMain` needed a rule for which consoles skip it. About 200 tests
+carried the same ten lines to get past it and log in.
+
+The kernel now starts init and nothing else. What the demo proved has its own tests:
+`tty_test.sh` and `uart_rx_test.sh` run `/bin/ttydemo` from the shell. The early byte that
+`uart_rx_test.sh` sends before the kernel listens is now the first letter of the login name.
+
+Tests log in through `console_login` in `tests/lib/console_login.sh`. It gives up at once when
+the kernel panics or QEMU is gone. `run_qemu_harness.sh` retries a boot that never reached the
+login prompt, as it did for the demo prompt.

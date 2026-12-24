@@ -1764,7 +1764,7 @@ are not the primary operator interface.
 | Command | What it proves | Run directly? | Acceptance coverage |
 | --- | --- | --- | --- |
 | `hello` | Minimal static ELF user program and exit-status path. | Yes, as a smoke test. | `tests/boot_test.sh`, `tests/userland_elf_test.sh` |
-| `ttydemo` | Canonical tty input, echo, and Ctrl-C signal delivery. | Usually only during scripted boot flows. | `tests/boot_test.sh`, `tests/vi_test.sh` |
+| `ttydemo` | Canonical tty input, line editing, echo, and Ctrl-C against a program that only computes. | Yes; type a line, then press Ctrl-C. | `tests/tty_test.sh`, `tests/uart_rx_test.sh`, `tests/console_ctrlc_test.sh` |
 | `argvdemo` | `argc`/`argv` setup plus C2/C3/C4 handle-right denial probes when spawned with test arguments. | Yes for basic argv display; special modes are driven by `spawndemo`. | `tests/boot_test.sh` |
 | `spawndemo` | `spawn`, `spawn_handles`, explicit handle inheritance, and endpoint rights attenuation. | Yes, for process-launch diagnostics. | `tests/boot_test.sh` |
 | `selfexecdemo` | Open executable reuse and malformed argv pointer rejection without an EL1 panic. | Yes, for exec regression checks. | `tests/spawn_self_exec_test.sh` |

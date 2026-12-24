@@ -90,7 +90,6 @@ await() {
 QP=$!
 exec 3<>"$INFIFO"
 
-# SMP demos (S5a–S5g) lengthen boot; give the tty demo generous time.
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llm'
 await "LM2: matmul pool workers=" 90 || drive_fail "LM2 pool banner missing"

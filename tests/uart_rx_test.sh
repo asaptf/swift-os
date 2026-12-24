@@ -12,9 +12,10 @@
 #   2. a byte arriving between the last FIFO check in uartHandleRx and the
 #      interrupt acknowledge.
 #
-# Part 1 queues a byte before the guest starts. Part 2 writes a long burst with no
-# pauses, so that every read of the data register has the next byte waiting, and
-# ends it with Ctrl-C, which stops the running demo. Every byte must be echoed.
+# Part 1 queues a byte before the guest starts; it is the first letter of the login
+# name. Part 2 starts /bin/ttydemo, which does not read its input, writes a long burst
+# with no pauses, so that every read of the data register has the next byte waiting,
+# and ends it with Ctrl-C. Every byte must be echoed.
 #
 # Environment: KERNEL (default build/kernel.elf), FLOOD_LINES (default 1000, 61
 # bytes each), FLOOD_TIMEOUT (seconds, default 60).
@@ -22,8 +23,8 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
 DTB="$ROOT/build/virt.dtb"
 BASE_IMG="$ROOT/build/base.img"
@@ -71,7 +72,7 @@ dtb_args=()
 
 mkfifo "$FIFO"
 exec 3<>"$FIFO"
-printf 'e' >&3   # part 1: in the UART before the kernel enables receive
+printf 'u' >&3   # part 1: in the UART before the kernel enables receive
 
 "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
   -global virtio-mmio.force-legacy=false \
@@ -81,10 +82,17 @@ printf 'e' >&3   # part 1: in the UART before the kernel enables receive
   -kernel "$KERNEL" <"$FIFO" >"$LOG" 2>&1 &
 QEMU_PID=$!
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty line prompt"
-printf 'arly\n' >&3
-await "you typed: early" 30 || fail "a byte sent before the kernel enabled receive stopped serial input"
-await "M7 tty: running; press Ctrl-C" 30 || fail "no tty Ctrl-C prompt"
+await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "no login prompt"
+printf 'ser\n' >&3               # with the early byte: "user"
+await "Password:" 30 || fail "a byte sent before the kernel enabled receive stopped serial input"
+send_line 'swordfish'
+await "Welcome to swift-os, user" 60 || fail "the byte sent before the kernel enabled receive was lost"
+await_shell_ready "$LOG" 60
+
+send_line '/bin/ttydemo'         # computes until Ctrl-C and leaves the input alone
+await "ttydemo: type a line then Enter" 30 || fail "ttydemo did not start"
+send_line 'ready'
+await "ttydemo: running; press Ctrl-C" 30 || fail "ttydemo did not start computing"
 
 # In the background: if input stalls, the pipe fills and this write blocks.
 before="$(wc -c <"$LOG" | tr -d ' ')"
@@ -92,7 +100,7 @@ line="$(printf 'x%.0s' {1..60})"
 { for (( i = 0; i < FLOOD_LINES; i++ )); do printf '%s\n' "$line"; done; printf '\003'; } >&3 &
 FLOOD_PID=$!
 
-if ! await "M7 OK: foreground interrupted by Ctrl-C (SIGINT)" "$FLOOD_TIMEOUT"; then
+if ! await '^C' "$FLOOD_TIMEOUT"; then   # its echo: the last byte arrived
   sleep 1
   size1="$(wc -c <"$LOG")"; sleep 1; size2="$(wc -c <"$LOG")"
   state="stopped"; (( size2 > size1 )) && state="still running, too slow"

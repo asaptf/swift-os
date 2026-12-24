@@ -10,8 +10,6 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 QEMU="${QEMU:-qemu-system-aarch64}"
@@ -26,8 +24,8 @@ EVIDENCE_DIR="${SSHD_DEPLOY_EVIDENCE_DIR:-}"
 source "$ROOT/tests/lib/ipv6_hostfwd.sh"
 SEND_CHAR_DELAY="${SSHD_DEPLOY_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${SSHD_DEPLOY_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 if [[ ! -f "$DTB" ]]; then
@@ -252,22 +250,13 @@ EOF
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-await "net-hc23 OK: static IPv6 2001:0db8:0000:3df1:0000:0000:0000:0001/64 gateway fe80:0000:0000:0000:0000:0000:0000:0001 applied" 90 \
+await "net-hc23 OK: static IPv6 2001:0db8:0000:3df1:0000:0000:0000:0001/64 gateway fe80:0000:0000:0000:0000:0000:0000:0001 applied" "$DEMO_BOOT_TIMEOUT" \
   || drive_fail "static deploy IPv6 config was not applied"
 await "virtio-rng: runtime entropy ready" 90 || drive_fail "virtio-rng did not become ready"
 await "swos-init: starting configured services" 90 || drive_fail "swos-init did not start"
 await "swos-init: started sshd6 pid" 90 || drive_fail "swos-init did not start sshd6"
 await "sshd: listening on 22 (IPv6 session exec preflight)" 120 || drive_fail "deploy /bin/sshd -6 did not listen"
-await "swift-os login:" 90 || drive_fail "console-login prompt did not appear after sshd6 autostart"
-send_line 'root'
-await "Password:" 90 || drive_fail "password prompt did not appear"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line "/bin/netinfo --check --require-static6"
 await "netinfo: check ok" 90 || drive_fail "/bin/netinfo deploy check did not complete in deploy image"
 
@@ -361,7 +350,7 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 
 echo "--- serial (sshd deploy region) ---" >&2
-grep -iE 'swos-init:|sshd:|netinfo:|net-hc23|virtio-rng|net:|panic|abort|M7' <<<"$clean" | tail -140 >&2 || true
+grep -iE 'swos-init:|sshd:|netinfo:|net-hc23|virtio-rng|net:|panic|abort' <<<"$clean" | tail -140 >&2 || true
 if [[ "$drive_openssh" -eq 1 ]]; then
   echo "--- ssh stdout ---" >&2; cat "$SSHOUT" >&2
   echo "--- ssh stderr ---" >&2; cat "$SSHERR" >&2

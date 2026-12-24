@@ -347,7 +347,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/user/process.swift:currentProcByCpu`
 - `kernel/user/process.swift:fileDemandFaults`
 - `kernel/user/process.swift:idleTicks`
-- `kernel/user/process.swift:lastReapedKilled`
 - `kernel/user/process.swift:nextThreadCpu`
 - `kernel/user/process.swift:pAddressSpaceCpuMask`
 - `kernel/user/process.swift:pAnonVmaTables`

@@ -89,8 +89,7 @@ make build base-image build/virt.dtb
 make run
 ```
 
-Complete the interactive TTY smoke prompt, then log in as `root` with password
-`swordfish`.
+Log in as `root` with password `swordfish`.
 
 See [GETTING_STARTED.md](GETTING_STARTED.md).
 

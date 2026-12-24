@@ -161,11 +161,7 @@ ssh_common=(
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-await "swos-init: starting configured services" 90 || drive_fail "swos-init did not start"
+await "swos-init: starting configured services" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start"
 await "swos-init: supervision active" 90 || drive_fail "swos-init did not enter supervision mode"
 await "swos-init: started sshd6-once pid" 90 || drive_fail "supervisor did not start sshd6-once"
 await "sshd: listening on 22 (IPv6 session exec preflight)" 120 || drive_fail "supervised sshd6 did not listen"
@@ -221,5 +217,5 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 
 echo "--- serial (sshd6 supervision region) ---" >&2
-grep -iE 'swos-init:|sshd:|panic|abort|M7' <<<"$clean" | tail -100 >&2 || true
+grep -iE 'swos-init:|sshd:|panic|abort' <<<"$clean" | tail -100 >&2 || true
 exit 1

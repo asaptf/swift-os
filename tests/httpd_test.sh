@@ -176,7 +176,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (httpd + net region) ---" >&2
-grep -iE 'httpd:|net: IPv6|panic|abort|login:|M7' <<<"$clean" | tail -30 >&2 || true
+grep -iE 'httpd:|net: IPv6|panic|abort|login:' <<<"$clean" | tail -30 >&2 || true
 echo "--- index (O1) ---" >&2; cat "$O1" >&2
 echo "--- index (O2) ---" >&2; cat "$O2" >&2
 echo "--- hello (OH) ---" >&2; cat "$OH" >&2

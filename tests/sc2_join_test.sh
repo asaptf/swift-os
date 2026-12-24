@@ -60,7 +60,7 @@ await() {  # await MARKER [MAXSEC]
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (sc2 driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/swift-os login:/,$p' >&2 || true
   exit 1
 }
 
@@ -80,7 +80,6 @@ qemu_args+=(
 QP=$!
 exec 3<>"$INFIFO"
 
-# Reach a root shell (skip the M7 tty demo, then log in).
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
 # Run the controller self-test (P-256/X25519-heavy under TCG ⇒ generous timeout).

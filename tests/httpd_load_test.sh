@@ -146,6 +146,6 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (httpd load region) ---" >&2
-grep -iE 'httpd:|net:|panic|abort|login:|M7' <<<"$clean" | tail -30 >&2 || true
+grep -iE 'httpd:|net:|panic|abort|login:' <<<"$clean" | tail -30 >&2 || true
 echo "--- burst_ok=$burst_ok slow_concurrent_ok=$slow_concurrent_ok recover_code=$recover_code served=$served ---" >&2
 exit 1

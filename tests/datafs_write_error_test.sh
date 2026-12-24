@@ -18,8 +18,6 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/console_login.sh
 source "$ROOT/tests/lib/console_login.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 KERNEL="${DATAFS_FAULT_KERNEL:-$ROOT/build/kernel.elf}"
 DTB="$ROOT/build/virt.dtb"
 QEMU="${QEMU:-qemu-system-aarch64}"

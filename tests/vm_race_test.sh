@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # vm_race_test.sh — memory and process syscalls of threads on several CPUs.
 #
-# Boots the kernel (-kernel) with the packed base image attached, satisfies the
-# M7 tty demo (a line + Ctrl-C), logs in as root, then runs every mode of
+# Boots the kernel (-kernel) with the packed base image attached,
+# logs in as root, then runs every mode of
 # /bin/vmraceprobe (see userland/vmraceprobe.swift):
 #   shootdown — TLB flushes that start on two CPUs at once both succeed;
 #   stale     — munmap and mprotect reach the CPUs that only a sibling thread ran on;

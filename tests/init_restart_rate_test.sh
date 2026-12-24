@@ -84,14 +84,9 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-# Walk the demo tty into swos-init, then require the supervised crash-loop to
+# Require the supervised crash-loop to
 # halt under the rate policy. Supervised mode is headless — no console-login.
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-
-await "swos-init: supervision active" 90 || drive_fail "swos-init did not enter supervision mode"
+await "swos-init: supervision active" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not enter supervision mode"
 await "swos-init: service false crash-looped; giving up after 5 restarts" 60 \
   || drive_fail "false service was not rate-limited / given up on"
 
@@ -140,5 +135,5 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 
 echo "--- serial (init restart rate region) ---" >&2
-grep -iE 'swos-init:|swift-os login:|panic|abort|M7' <<<"$clean" | tail -80 >&2 || true
+grep -iE 'swos-init:|swift-os login:|panic|abort' <<<"$clean" | tail -80 >&2 || true
 exit 1

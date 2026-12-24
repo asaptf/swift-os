@@ -48,7 +48,7 @@ is_static_gate() {
 }
 
 # True if this FAIL: line is a DEMO_BOOT_TIMEOUT / first-readiness await failure.
-# Later-phase timeouts (login, Ctrl-C, assertion markers) must return false.
+# Later-phase timeouts (password, shell, assertion markers) must return false.
 is_boot_phase_timeout_line() {
   local line="$1"
   # Strip optional leading whitespace; harnesses print "FAIL: ..." on its own line.
@@ -60,14 +60,7 @@ is_boot_phase_timeout_line() {
       ;;
   esac
   case "$line" in
-    *"timed out waiting for tty line prompt"*) return 0 ;;
-    *"tty demo did not become ready"*) return 0 ;;
-    *"tty demo not ready"*) return 0 ;;
-    *"no tty line prompt"*) return 0 ;;
-    *"no tty prompt"*) return 0 ;;
-    *"timed out waiting for marker: M7 tty"*) return 0 ;;
-    *"timeout: M7 tty"*) return 0 ;;
-    *"M7 tty prompt missing"*) return 0 ;;
+    *"timed out waiting for login prompt"*) return 0 ;;
     *"did not exec from slot A"*) return 0 ;;
     *"did not exec from slot B"*) return 0 ;;
     *"busybox shell did not start"*) return 0 ;;

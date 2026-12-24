@@ -6,7 +6,7 @@
 # three times and asserts the active slot's boot-attempt counter increments
 # 1 -> 2 -> 3, proving virtio-blk write + atomic double-buffered manifest
 # write-back + reboot persistence. (The attempt counter is recorded early at
-# vfsInit, before the interactive tty demo, so no login drive is needed.)
+# vfsInit, before the login prompt, so no login drive is needed.)
 #
 # cache=writethrough makes each completed guest write durable to the backing
 # file, so a subsequent QEMU instance sees the updated manifest even though we
