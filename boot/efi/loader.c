@@ -142,10 +142,11 @@ static void clean_dcache(UINT64 start, UINT64 len) {
     __asm__ volatile("dsb sy; isb" ::: "memory");
 }
 
-// Memory map scratch (static so requesting it does not perturb the map between
-// GetMemoryMap and ExitBootServices). QEMU virt's map is well under this.
-// 8-aligned: the kernel reads the final map in place (handoff below).
-static UINT8 mmap_buf[16384] __attribute__((aligned(16)));
+// Memory map scratch for the loader's own lookups. QEMU virt's map is well under
+// this. The final map goes to the handoff block below instead: the firmware may
+// have loaded us, and so this buffer, where the kernel's .bss or heap will be.
+#define MMAP_BYTES 16384
+static UINT8 mmap_buf[MMAP_BYTES] __attribute__((aligned(16)));
 
 // Memory-map handoff: the final memory map, the one ExitBootServices accepted.
 // Without a device tree (ACPI firmware, the Hetzner VM) it is the kernel's only
@@ -159,12 +160,31 @@ static UINT8 mmap_buf[16384] __attribute__((aligned(16)));
 // the loader writes the slot only when the magic is present.
 #define SWOS_MEMMAP_MAGIC 0x50414D4D534F5753ULL
 #define SWOS_HANDOFF_SLOT_MAGIC 0x46464F48534F5753ULL
-static struct {
+typedef struct {
     UINT64 magic;
-    UINT64 map;        // physical address of the descriptors (mmap_buf)
+    UINT64 map;        // physical address of the descriptors (the array below)
     UINT64 size;       // bytes of descriptors
     UINT64 desc_size;  // bytes per descriptor, as the firmware reports it
-} memmap_handoff __attribute__((aligned(16)));
+    UINT8  descriptors[MMAP_BYTES];
+} MEMMAP_HANDOFF;
+
+// How far the kernel reaches in RAM. The image file ends before .bss, the boot
+// stack and the heap, so the kernel states the end of those (__image_end) at
+// image offset 32, behind the magic "SWOSKEND" at offset 24 (boot.S). Kernels
+// older than that field end about 17 MiB past the load address, and 16 MiB of
+// that is the fixed heap (kernel.ld); assume 32 MiB for them.
+#define SWOS_IMAGE_END_MAGIC 0x444E454B534F5753ULL
+#define OLD_KERNEL_SPAN 0x2000000ULL
+
+// Behind its image the kernel puts the page allocator's metadata: one bit and one
+// 16-bit counter for each 4 KiB page of RAM, each table rounded up to a page
+// (kernel/mm/pmm.swift). Three bytes a page cover that. The kernel uses at most
+// 64 GiB of RAM (platformMaxRamBytes), whatever the machine has.
+#define PMM_BYTES_PER_PAGE 3
+#define KERNEL_MAX_RAM_PAGES ((64ULL << 30) / 0x1000)
+
+// The kernel identity-maps RAM only below 2 GiB (0x4000_0000..0x7FFF_FFFF).
+#define KERNEL_LINEAR_LIMIT 0x80000000ULL
 
 // U1g: ESP paths, as CHAR16 (UTF-16) arrays so we do not depend on the
 // toolchain's u"" literal. U1g-2 selects between two kernel slots (A/B) named by
@@ -488,6 +508,62 @@ static UINT64 load_slot(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st, int slot,
     return size;
 }
 
+// Allocate `npages` that stay in use after ExitBootServices: as high as possible
+// below 2 GiB, and clear of everything the kernel will occupy. The firmware cannot
+// pick the place for us. It knows only the pages of the kernel's image file, so it
+// may offer the RAM right behind them, where the kernel's .bss, heap and page
+// allocator metadata go. The kernel must already be at KERNEL_LOAD_ADDR. Returns 0,
+// with a message, if nothing fits.
+static UINT64 alloc_clear_of_kernel(EFI_SYSTEM_TABLE *st, UINT64 npages) {
+    EFI_BOOT_SERVICES *bs = st->BootServices;
+    UINTN msize = sizeof(mmap_buf), mkey = 0, dsize = 0;
+    UINT32 dver = 0;
+    if (bs->GetMemoryMap(&msize, mmap_buf, &mkey, &dsize, &dver) != EFI_SUCCESS ||
+        dsize < sizeof(EFI_MEMORY_DESCRIPTOR)) {
+        puts16(st, "UEFI: no memory map, cannot place data for the kernel\r\n");
+        return 0;
+    }
+
+    // Counting all RAM, not only the run that holds the kernel, errs on the safe side.
+    UINT64 ram_pages = 0;
+    for (UINTN off = 0; off + dsize <= msize; off += dsize) {
+        EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(mmap_buf + off);
+        if (d->Type != EfiMemoryMappedIO && d->Type != EfiMemoryMappedIOPortSpace) {
+            ram_pages += d->NumberOfPages;
+        }
+    }
+    if (ram_pages > KERNEL_MAX_RAM_PAGES) ram_pages = KERNEL_MAX_RAM_PAGES;
+
+    const UINT64 *image_end = (const UINT64 *)(UINTN)(KERNEL_LOAD_ADDR + 24);
+    UINT64 kernel_end = image_end[0] == SWOS_IMAGE_END_MAGIC
+        ? image_end[1] : KERNEL_LOAD_ADDR + OLD_KERNEL_SPAN;
+    kernel_end = (kernel_end + ram_pages * PMM_BYTES_PER_PAGE + 0xFFF) & ~0xFFFULL;
+
+    UINT64 best = 0;
+    for (UINTN off = 0; off + dsize <= msize; off += dsize) {
+        EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(mmap_buf + off);
+        if (d->Type != EfiConventionalMemory) continue;
+        UINT64 start = d->PhysicalStart;
+        UINT64 end = start + d->NumberOfPages * 0x1000;
+        if (start < kernel_end) start = kernel_end;
+        if (end > KERNEL_LINEAR_LIMIT) end = KERNEL_LINEAR_LIMIT;
+        if (end <= start || end - start < npages * 0x1000) continue;
+        if (end - npages * 0x1000 > best) best = end - npages * 0x1000;
+    }
+
+    EFI_PHYSICAL_ADDRESS addr = best;
+    if (best == 0 ||
+        bs->AllocatePages(AllocateAddress, EfiLoaderData, (UINTN)npages, &addr) != EFI_SUCCESS) {
+        puts16(st, "UEFI: no free RAM for ");
+        puthex(st, npages * 0x1000);
+        puts16(st, " bytes between the kernel's end ");
+        puthex(st, kernel_end);
+        puts16(st, " and 2 GiB\r\n");
+        return 0;
+    }
+    return best;
+}
+
 // H3: load the packed base image from the ESP into a RAM region below 2 GiB
 // (the kernel identity-maps 0x4000_0000..0x7FFF_FFFF as normal memory), so the
 // kernel can mount the read-only base FS from RAM with no block driver. Fills
@@ -506,12 +582,10 @@ static void load_base_ramdisk(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st,
         return;
     }
     UINTN npages = (UINTN)((size + 0xFFF) / 0x1000);
-    // AllocateMaxAddress bounds the TOP of the region, keeping the image below
-    // 2 GiB and thus inside the kernel's identity-mapped normal-RAM block.
-    EFI_PHYSICAL_ADDRESS addr = 0x80000000ULL;
-    if (bs->AllocatePages(AllocateMaxAddress, EfiLoaderData, npages, &addr) != EFI_SUCCESS) {
+    UINT64 addr = alloc_clear_of_kernel(st, npages);
+    if (addr == 0) {
         f->Close(f);
-        puts16(st, "UEFI: base.img AllocatePages failed\r\n");
+        puts16(st, "UEFI: base.img not staged in RAM\r\n");
         return;
     }
     int ok = read_file_into(f, addr, size);
@@ -522,7 +596,7 @@ static void load_base_ramdisk(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st,
         return;
     }
     clean_dcache(addr, size);
-    *out_base = (UINT64)addr;
+    *out_base = addr;
     *out_size = size;
     puts16(st, "UEFI: base.img staged in RAM at ");
     puthex(st, addr);
@@ -744,33 +818,39 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     UINT64 ramdisk_base = 0, ramdisk_size = 0;
     load_base_ramdisk(image_handle, st, &ramdisk_base, &ramdisk_size);
 
+    // The block the final memory map is handed over in. Without it the kernel runs
+    // as it does under a loader that hands over no map.
+    MEMMAP_HANDOFF *handoff = (MEMMAP_HANDOFF *)(UINTN)
+        alloc_clear_of_kernel(st, (sizeof(MEMMAP_HANDOFF) + 0xFFF) / 0x1000);
+    if (!handoff) puts16(st, "UEFI: kernel gets no memory map\r\n");
+    UINT8 *map = handoff ? handoff->descriptors : mmap_buf;
+
     puts16(st, "UEFI: kernel staged, launching (no more firmware output)\r\n");
 
     // Take ownership of the machine: get the current memory map key, then exit
     // boot services. Retry once if the map changed underneath us.
-    UINTN msize = sizeof(mmap_buf), mkey = 0, dsize = 0;
+    UINTN msize = MMAP_BYTES, mkey = 0, dsize = 0;
     UINT32 dver = 0;
-    bs->GetMemoryMap(&msize, mmap_buf, &mkey, &dsize, &dver);
+    bs->GetMemoryMap(&msize, map, &mkey, &dsize, &dver);
     EFI_STATUS s = bs->ExitBootServices(image_handle, mkey);
     if (s != EFI_SUCCESS) {
-        msize = sizeof(mmap_buf);
-        bs->GetMemoryMap(&msize, mmap_buf, &mkey, &dsize, &dver);
+        msize = MMAP_BYTES;
+        bs->GetMemoryMap(&msize, map, &mkey, &dsize, &dver);
         s = bs->ExitBootServices(image_handle, mkey);
     }
 
     // Hand the kernel the map ExitBootServices accepted. The kernel starts with
     // the data cache off, so clean the block, the descriptors and the slot to RAM.
     volatile UINT64 *handoff_hdr = (volatile UINT64 *)(UINTN)(KERNEL_LOAD_ADDR + 8);
-    if (s == EFI_SUCCESS && dsize >= sizeof(EFI_MEMORY_DESCRIPTOR) &&
-        msize >= dsize && msize <= sizeof(mmap_buf) &&
+    if (handoff && s == EFI_SUCCESS && dsize >= sizeof(EFI_MEMORY_DESCRIPTOR) &&
+        msize >= dsize && msize <= MMAP_BYTES &&
         handoff_hdr[0] == SWOS_HANDOFF_SLOT_MAGIC) {
-        memmap_handoff.magic = SWOS_MEMMAP_MAGIC;
-        memmap_handoff.map = (UINT64)(UINTN)mmap_buf;
-        memmap_handoff.size = msize;
-        memmap_handoff.desc_size = dsize;
-        clean_dcache((UINT64)(UINTN)mmap_buf, msize);
-        clean_dcache((UINT64)(UINTN)&memmap_handoff, sizeof(memmap_handoff));
-        handoff_hdr[1] = (UINT64)(UINTN)&memmap_handoff;
+        handoff->magic = SWOS_MEMMAP_MAGIC;
+        handoff->map = (UINT64)(UINTN)map;
+        handoff->size = msize;
+        handoff->desc_size = dsize;
+        clean_dcache((UINT64)(UINTN)handoff, sizeof(*handoff));
+        handoff_hdr[1] = (UINT64)(UINTN)handoff;
         clean_dcache(KERNEL_LOAD_ADDR + 8, 16);
     }
 

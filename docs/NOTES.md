@@ -3,6 +3,35 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## The loader keeps its data clear of the kernel (2026-12-24)
+
+With the firmware of QEMU 11.2.0 every UEFI boot stopped with `panic: pmm_init metadata
+would overwrite the RAM base image`, at any RAM size. The loader asked for any pages below
+2 GiB and took what it got. The firmware knows only the pages of the kernel's image file,
+so it may offer the RAM right behind them, and the new one does: the base image went to
+0x40EF4000, inside the kernel's heap (0x40080000 to 0x411751D0 with .bss, stack and heap).
+Older firmware happened to answer with a high address, as the one of the Hetzner VM does.
+
+- **The loader picks the place itself** (`alloc_clear_of_kernel`, `boot/efi/loader.c`). It
+  takes the highest free range below 2 GiB from the UEFI memory map, and only above the end
+  of the kernel. With 1 GiB or more, the base image is now at 0x7CEF0000 or so.
+- **The kernel says where it ends.** `__image_end` is in its header, at image offset 32
+  behind the magic "SWOSKEND" at offset 24 (`boot.S`). The loader adds three bytes for each
+  page of RAM, which covers the page allocator's metadata. For a kernel without the field
+  it assumes 32 MiB; such kernels take about 17.
+- **The memory map for the kernel moved too.** It was in the loader's own image, and the
+  firmware chooses where that goes. Now it is in pages from the same function.
+- **If nothing fits**, the loader says so, with the size and the end of the kernel, and
+  boots without the image, as it does when the ESP has none.
+- **Not covered:** what the firmware itself keeps (runtime services, ACPI tables, the
+  device tree) can still be where the kernel goes. The kernel stops if its page allocator
+  would overwrite memory that the firmware kept, but does not check .bss and the heap.
+- **Installed systems keep their loader.** `swupdate` replaces the kernel and the base, not
+  `BOOTAA64.EFI`, so this fix reaches a machine only with a new loader on its ESP.
+
+**Gates.** `make h5-acpi-test` (4 GiB) and `make h3-ramdisk-test`, which now boots with
+4 GiB and with 1 GiB. Both failed before on this firmware.
+
 ## The boot checks the machine, not the code (2026-12-24)
 
 Every boot ran about 25 checks, and most of them could only fail if the code was wrong:
