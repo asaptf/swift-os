@@ -5,26 +5,25 @@ The `/try` page boots a **real swift-os AArch64 VM in the browser**:
 toolchain), emulating the same `-M virt` machine as `make run`, with the guest
 serial console wired to an xterm.js terminal. No backend.
 
-Until the pinned artifacts are wired up, `/try` plays a faithful **recorded**
-boot/login and then hands off to a **simulated interactive shell** (clearly
-labelled "demo") so the keyboard works immediately — `id`, `uname -a`,
-`ls -l /`, `cat /etc/motd`, `ps`, `help`, with line editing and history. It also
-falls back to this on browsers that aren't cross-origin isolated.
+Until the pinned artifacts are wired up, `/try` plays the **recorded** boot from
+`docs/assets/boot.log` and then starts a **simulated shell** (labelled as such)
+that repeats the output of the commands in that recording. It also falls back to
+this on browsers that aren't cross-origin isolated.
 
 Keyboard input in the **live** VM is real: `xterm-pty` gives a bidirectional
 PTY, so keystrokes go straight to the guest serial console. The demo shell
-(`src/lib/qemu/shell.ts`) is a fixed-command stand-in, not a real OS.
+(`src/lib/qemu/shell.ts`) is a stand-in, not a real OS.
 
 ## Boot evidence explorer
 
-The first section imports `docs/assets/boot.log` directly at build time. Four
+The log section below the terminal imports `docs/assets/boot.log` directly at build time. Four
 selectable milestones show verbatim excerpts with original line numbers; a
 case-insensitive filter also works over the full capture. This is the recorded
 single-CPU session dated August 13, 2026, not current server telemetry. Boot
 self-tests were skipped in that capture; it is not an SMP or inference benchmark.
-The illustrative terminal playback below is separate from this source evidence.
+The terminal playback uses the same file; only its timing is invented.
 
-Run `npm run test:evidence` with Node 22.6+ to verify every excerpt marker and
+Run `npm test` with Node 22.6+ to verify every excerpt marker and
 documentation destination. Run `npm run check` and `npm run build:static` for the
 Svelte and production-static gates. No CMS or emulator download is needed to
 browse the capture.

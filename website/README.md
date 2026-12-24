@@ -4,8 +4,7 @@ The public website for **swift-os** — an experimental but real operating syste
 written entirely in Embedded Swift for `aarch64`.
 
 It is a **server-rendered (SSR) SvelteKit** frontend backed by a **Strapi v5
-CMS**, built to the dark / Swift-orange / monospace design system handed off from
-Claude Design.
+CMS**. The live site is a static build of the same pages.
 
 ```
 website/
@@ -14,7 +13,7 @@ website/
 │   └── cms/          Strapi v5 (SQLite) — the content backend
 ├── scripts/dev.mjs   runs both together with prefixed output
 ├── PLAN.md           original product plan
-└── DESIGN_PROMPT.md  the design brief
+└── DESIGN_PROMPT.md  the original design brief (superseded by `/design`)
 ```
 
 ## Content model — hybrid
@@ -23,13 +22,15 @@ Following the plan, content is split between the CMS and the repo:
 
 | Source | What |
 | --- | --- |
-| **Strapi** | Marketing pages (Home, Live-proof), Status (capability matrix, roadmap, non-goals, gates), Quickstart, Glossary, Articles, FAQ. Editable without a deploy. |
+| **Strapi** | Home, Status (capabilities, roadmap, limitations, out of scope), Quickstart, SwiftCube, Glossary, Articles, FAQ. Editable without a deploy. |
 | **Repo `docs/*.md`** | The ~50 technical docs — ingested at request time by the docs reader, single source of truth. No duplication. |
 
 The frontend always renders: every CMS fetch is best-effort and falls back to a
 bundled copy of the content (`apps/web/src/lib/content/defaults.ts`), so the site
 works even if Strapi is down. The Strapi seed (`apps/cms/src/seed-data.ts`) mirrors
-those defaults, so a fresh database renders identically to the design.
+those defaults, so a fresh database renders the same site; `npm test` in `apps/web`
+checks that they match. The seed only fills an empty database. After a change to
+the content types, delete `apps/cms/.tmp/data.db` or update the entries by hand.
 
 ## Prerequisites
 
@@ -83,14 +84,16 @@ design-system sheet) · `/articles` + `/articles/[slug]` · `/faq`.
 
 ## Design system
 
-Tokens and components are ported verbatim from the Claude Design handoff:
+Lines and tables carry the structure, and orange marks the one thing to notice.
+There are no cards, chips or decorative backgrounds. `/design` shows every part.
 
-- `src/lib/styles/{tokens,components,site-chrome,pages}.css` — dark default +
-  warm light theme, one Swift-orange accent, Hanken Grotesk + JetBrains Mono.
-- `src/lib/components/` — Nav, Footer, Terminal (animated boot/login), CodeBlock
-  (copy + terminal highlighting), Callout, Tabs, Accordion, Badge, Icon, …
-- Behaviors as Svelte actions: `reveal`, `countUp`/`uptime`, `scrollspy`,
-  `gloss` (inline glossary tooltips). All honor `prefers-reduced-motion`.
+- `src/lib/styles/tokens.css` — colours, type sizes and the two themes (dark is the
+  default). `components.css`, `site-chrome.css` and `pages.css` use the tokens.
+- `src/lib/components/` — shared parts such as `Path` (a sequence of steps),
+  `StatusColumns`, `Facts`, `CodeBlock`, `Callout` and `Tabs`.
+- Styles that only one page needs live in that page.
+- `src/lib/actions/scrollspy.ts` and the `gloss` action in `src/lib/glossary.ts`
+  add the active heading in the docs and the short definitions.
 
 ## Build & deploy
 
