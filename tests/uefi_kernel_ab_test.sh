@@ -95,8 +95,8 @@ cp "$FRESH" "$WORK"
 boot_work
 await "UEFI: kernel A/B manifest active slot B" 60 || fail "caseB: loader did not read active slot B"
 await "UEFI: booted kernel slot B" 30            || fail "caseB: loader did not boot slot B"
-await "Hello from Swift kernel" 60               || fail "caseB: kernel did not start from slot B"
-await "M9 OK: hardware discovered from device tree" 60 || fail "caseB: kernel did not progress"
+await "swift-os: kernel started" 60               || fail "caseB: kernel did not start from slot B"
+await "platform: hardware discovered from device tree" 60 || fail "caseB: kernel did not progress"
 stop_qemu
 
 # --- Fallback: active=B but kernelB.bin missing -> roll back to slot A -------
@@ -108,7 +108,7 @@ cp "$FRESH" "$WORK"
 boot_work
 await "UEFI: kernel slot unusable, trying slot A" 60 || fail "fallback: loader did not try slot A after missing active slot"
 await "UEFI: booted kernel slot A" 30   || fail "fallback: loader did not boot slot A"
-await "Hello from Swift kernel" 60      || fail "fallback: kernel did not start from slot A"
+await "swift-os: kernel started" 60      || fail "fallback: kernel did not start from slot A"
 stop_qemu
 
 # --- Integrity: active slot A corrupt -> SHA-256 mismatch -> roll back to B --
@@ -125,7 +125,7 @@ rm -f "$BADA"; BADA=""
 boot_work
 await "kernel slot A FAILED integrity check (sha256)" 60 || fail "integrity: loader did not detect the corrupt slot A"
 await "UEFI: booted kernel slot B" 30 || fail "integrity: loader did not roll back to slot B"
-await "Hello from Swift kernel" 60    || fail "integrity: kernel did not start from slot B"
+await "swift-os: kernel started" 60    || fail "integrity: kernel did not start from slot B"
 stop_qemu
 
 # --- Authenticity (v4, per-slot): tamper ONLY the active slot's signature ->
@@ -142,7 +142,7 @@ printf '\xFF' | dd of="$MANI2" bs=1 count=1 seek=64 conv=notrunc 2>/dev/null
 boot_work
 await "UEFI: kernel slot A signature INVALID" 60 || fail "auth: loader did not reject slot A's tampered signature"
 await "UEFI: booted kernel slot B" 30 || fail "auth: loader did not roll back to the still-signed slot B"
-await "Hello from Swift kernel" 60 || fail "auth: kernel did not start from slot B"
+await "swift-os: kernel started" 60 || fail "auth: kernel did not start from slot B"
 stop_qemu
 
 # --- Authenticity: tamper BOTH slots' signatures -> neither verifies -> loader
@@ -159,7 +159,7 @@ rm -f "$MANI2"; MANI2=""
 boot_work
 await "UEFI: kernel slot B signature INVALID" 60 || fail "auth: loader did not reject both slots' signatures"
 await "using embedded blob" 30 || fail "auth: loader did not fall back to the embedded blob"
-await "Hello from Swift kernel" 60 || fail "auth: kernel did not start from the embedded blob"
+await "swift-os: kernel started" 60 || fail "auth: kernel did not start from the embedded blob"
 stop_qemu
 
 if [[ "$ok" -eq 1 ]]; then
@@ -167,5 +167,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2
-sed 's/\r//' "$LOG" | grep -iE 'UEFI:|Hello from Swift|M9 OK' >&2 | tail -25
+sed 's/\r//' "$LOG" | grep -iE 'UEFI:|kernel started|platform: hardware' >&2 | tail -25
 exit 1

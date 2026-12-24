@@ -136,7 +136,7 @@ PY
 
 await "SOCKETPROBE-SERVER-OK" 120 || drive_fail "/bin/socketprobe server did not report success"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_all

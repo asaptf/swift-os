@@ -5,7 +5,7 @@
 #
 # Case A: a byte flipped inside the SIGNED metadata (the entry table) must make
 #         the kernel refuse the disk base at mount ("signature INVALID"), with
-#         no "M11c: read-only base mounted from disk" marker.
+#         no "read-only base mounted from disk" marker.
 # Case B: a byte flipped inside a FILE'S PAYLOAD (/etc/motd content) leaves the
 #         metadata signature intact, so the image mounts — but the first open
 #         of that file fails its signed content hash ("content hash mismatch")
@@ -135,7 +135,7 @@ to_shell() {
 # --- Case A: tampered metadata -> mount refused -------------------------------
 boot_with "$META_IMG"
 await "vfs: base image signature INVALID" 60 || fail "tampered metadata was not refused"
-if grep -qF "M11c: read-only base mounted from disk" "$LOG"; then
+if grep -qF "read-only base mounted from disk" "$LOG"; then
   fail "tampered image was mounted anyway"
 fi
 exec 3>&-; stop_qemu; QP=""
@@ -172,7 +172,7 @@ if cmp -s "$WRONGKEY_IMG" "$DISK"; then
 fi
 boot_with "$WRONGKEY_IMG"
 await "vfs: base image signature INVALID" 60 || fail "wrong-key (validly signed) image was not refused at mount"
-if grep -qF "M11c: read-only base mounted from disk" "$LOG"; then
+if grep -qF "read-only base mounted from disk" "$LOG"; then
   fail "wrong-key image was mounted anyway"
 fi
 exec 3>&-; stop_qemu; QP=""

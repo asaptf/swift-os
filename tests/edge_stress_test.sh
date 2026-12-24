@@ -104,10 +104,10 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/edgestress'
-await "M11d: exec loaded from disk /bin/edgestress" 60 || drive_fail "edgestress did not execute"
+await "exec: loaded from disk /bin/edgestress" 60 || drive_fail "edgestress did not execute"
 await "EDGE-OK coarse memory edge-case stress completed" "$TIMEOUT" || drive_fail "edgestress did not finish"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

@@ -95,7 +95,7 @@ await "cow-parent-after:parent" 60 || drive_fail "parent shell did not print pos
 send_line "/bin/forkdemo"
 await "forkdemo: parent waited child" 90 || drive_fail "forkdemo did not complete"
 send_line "exit"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

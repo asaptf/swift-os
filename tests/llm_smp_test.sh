@@ -3,7 +3,7 @@
 #
 # llm_smp_test.sh — LM2 acceptance: multi-thread matmul under -smp 4.
 #
-# Boots with S5g default multi-CPU EL0 placement, runs /bin/llm, and asserts:
+# Boots with processes placed on every CPU, runs /bin/llm, and asserts:
 #   - the matmul pool starts with more than one worker;
 #   - greedy generation still matches the llama2.c golden story (bit-identical
 #     int32 group dots + same fp32 path as the serial engine);
@@ -105,8 +105,8 @@ CLEAN="$(sed 's/\r//' "$LOG")"
 ok=1
 fail() { echo "FAIL: $1" >&2; ok=0; }
 
-grep -qF "S5g OK: default multi-CPU EL0 placement enabled" <<<"$CLEAN" \
-  || fail "S5g permanent multi-CPU EL0 not enabled"
+grep -qF "CPUs that run processes" <<<"$CLEAN" \
+  || fail "processes do not run on every CPU"
 grep -qE "LM2: matmul pool workers=[2-9]" <<<"$CLEAN" \
   || fail "matmul pool did not start with multiple workers"
 grep -qF "there was a little girl named Lily" <<<"$CLEAN" \
@@ -124,5 +124,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (llm smp region) ---" >&2
-sed -n '/S5g OK:/,/BACK-IN-SHELL/p' <<<"$CLEAN" | head -100 >&2
+sed -n '/CPUs that run processes/,/BACK-IN-SHELL/p' <<<"$CLEAN" | head -100 >&2
 exit 1

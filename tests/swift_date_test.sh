@@ -77,7 +77,7 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/date'
 await_regex '^20[0-9][0-9]-[01][0-9]-[0-3][0-9] [0-2][0-9]:[0-5][0-9]:[0-5][0-9] UTC$' 60 || true
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

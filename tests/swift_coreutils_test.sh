@@ -85,7 +85,7 @@ send_line '/bin/echo -n no-newline-here'
 await "no-newline-here" 60 || drive_fail "/bin/echo -n did not print marker"
 printf '\n' >&3
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

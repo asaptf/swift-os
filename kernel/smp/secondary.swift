@@ -104,12 +104,10 @@ func smpIpiReachesEveryCpu() -> Bool {
 private func smpLogS2ReadinessMarkers() {
     var i: UInt32 = 0
     while i < platform.cpuCount {
-        let cpu = platformCpuAff0(i)
-        // Detail is CPU id + 1 so CPU0 still has an explicit nonzero payload.
-        klog(.info, "smp", "S2a OK: per-CPU timer heartbeat ready", UInt64(cpu) + 1)
+        klog(.info, "smp", "timer ticks on CPU", UInt64(platformCpuAff0(i)))
         i += 1
     }
-    klog(.info, "smp", "S2a OK: scheduler boundary held", UInt64(platform.cpuCount))
+    klog(.info, "smp", "secondary CPUs wait for the scheduler", UInt64(platform.cpuCount))
 }
 
 func smpBringupSecondaries() -> Bool {
@@ -148,10 +146,10 @@ func smpBringupSecondaries() -> Bool {
             smpLogS2ReadinessMarkers()
             var i: UInt32 = 0
             while i < platform.cpuCount {
-                klog(.info, "smp", "S1 CPU online", UInt64(platformCpuAff0(i)))
+                klog(.info, "smp", "CPU online", UInt64(platformCpuAff0(i)))
                 i += 1
             }
-            klog(.info, "smp", "S1 OK: secondary CPUs online", UInt64(platform.cpuCount))
+            klog(.info, "smp", "CPUs online", UInt64(platform.cpuCount))
             return true
         }
     }

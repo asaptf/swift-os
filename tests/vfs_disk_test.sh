@@ -93,7 +93,7 @@ await() {  # await MARKER [MAXSEC]
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (vfs disk driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted/,$p' >&2 || true
   exit 1
 }
 
@@ -112,7 +112,7 @@ exec 3<>"$INFIFO"
 # test files. With no /bin/swos-init or /bin/console-login, the kernel falls back
 # directly to raw ash. First await after QEMU still covers the whole
 # boot (role = BOOT_TIMEOUT). The readiness marker is busybox's ash
-# banner — not "M12c: shell ready", which only console-login emits (absent here).
+# banner — not "console-login: shell ready", which only console-login emits (absent here).
 await "built-in shell (ash)" "$BOOT_TIMEOUT" || drive_fail "busybox shell did not start"
 send_line 'cat /etc/motd'
 await "$MARKER" 60 || drive_fail "/etc/motd marker not read from disk"
@@ -121,14 +121,14 @@ await "diskonly.txt" 60 || drive_fail "disk-only file missing from ls /"
 send_line 'cat /diskonly.txt'
 await "only-on-disk" 60 || drive_fail "disk-only file contents not read"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
 QP=""
 
 ok=1
-grep -qF "M11c: read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
+grep -qF "read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
 grep -qF "$MARKER" "$LOG"        || { echo "FAIL: /etc/motd marker not read from disk" >&2; ok=0; }
 grep -qF "diskonly.txt" "$LOG"   || { echo "FAIL: disk-only file missing from ls /" >&2; ok=0; }
 grep -qF "only-on-disk" "$LOG"   || { echo "FAIL: disk-only file contents not read" >&2; ok=0; }

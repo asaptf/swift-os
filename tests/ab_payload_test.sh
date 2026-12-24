@@ -68,7 +68,7 @@ fail() { echo "FAIL: $1" >&2; ok=0; }
 
 await "update-store: update payload disk present" 60 || fail "payload disk not discovered/read via the secondary device"
 await "update-store: SWOSBOOT manifest valid, active slot A" 30 || fail "store slot not selected"
-await "M11c: read-only base mounted from disk" 30 || fail "base did not mount from the store (payload probe disrupted the store)"
+await "read-only base mounted from disk" 30 || fail "base did not mount from the store (payload probe disrupted the store)"
 stop_qemu; QP=""
 
 if [[ "$ok" -eq 1 ]]; then

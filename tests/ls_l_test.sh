@@ -104,13 +104,13 @@ await_regex '-rwxr-xr-x +[0-9]+ +root +root .* busybox' 20 || drive_fail "root l
 send_line 'ls -l /etc'
 await_regex '-rw-r--r-- +[0-9]+ +root +root .* motd' 20 || drive_fail "root ls -l /etc did not list motd"
 send_line 'exit'
-await "M12c: session ended" 60 || drive_fail "root session did not end"
+await "init: session ended" 60 || drive_fail "root session did not end"
 await_count "swift-os login:" 2 60 || drive_fail "timed out waiting for user login prompt"
 send_line 'user'
 await_count "Password:" 2 60 || drive_fail "timed out waiting for user password prompt"
 send_line 'swordfish'
 await "Welcome to swift-os, user" 60 || drive_fail "user login did not complete"
-await_count "M12c: shell ready" 2 60 || drive_fail "user shell did not start"
+await_count "console-login: shell ready" 2 60 || drive_fail "user shell did not start"
 await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line 'mkdir /tmp/d; ls -l /tmp'
 await_regex 'drwxr-xr-x +[0-9]+ +user +user .* d$' 20 || drive_fail "user ls -l /tmp did not list /tmp/d"

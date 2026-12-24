@@ -68,7 +68,7 @@ send_line "/bin/npm --version"
 await "11.13.0" 180 || drive_fail "npm --version did not print 11.13.0"
 
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-; stop_qemu; QP=""
 
 if grep -qF "11.13.0" <(sed 's/\r//' "$LOG"); then echo "PASS: npm 11.13.0"; exit 0; fi

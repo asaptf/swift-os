@@ -69,7 +69,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (lua repo driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:\|pkg \|Lua /,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted\|pkg \|Lua /,$p' >&2 || true
   echo "--- http server ---" >&2
   sed -n '1,120p' "$HTTPLOG" >&2 || true
   echo "--- tail ---" >&2
@@ -127,7 +127,7 @@ await "Lua 5.4.8" 120 || drive_fail "lua -v did not run"
 send_line "/usr/bin/lua -e 'print(21 * 2)'"
 await "42" 120 || drive_fail "lua expression did not print 42"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_all
@@ -148,7 +148,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (lua repo region) ---" >&2
-sed 's/\r//' "$LOG" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG" | sed -n '/read-only base mounted/,$p' >&2
 echo "--- http server ---" >&2
 sed -n '1,120p' "$HTTPLOG" >&2 || true
 exit 1

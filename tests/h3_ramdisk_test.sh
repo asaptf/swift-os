@@ -82,14 +82,14 @@ kill "$QP" 2>/dev/null; wait "$QP" 2>/dev/null; QP=""
 ok=1
 check() { grep -qF "$1" "$LOG" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 check "base.img staged in RAM"                 # loader read base.img from the ESP
-check "H3 ramdisk: base"                       # kernel received the ramdisk handoff
+check "ramdisk: base"                       # kernel received the ramdisk handoff
 check "virtio-scsi: disk ready, target 0 LUN 0" # the kernel sees the boot disk ...
 if [[ "$(grep -c "virtio-scsi: disk ready" "$LOG")" != 1 ]] \
-        || grep -qE "SWOSBASE magic verified|SWOSBOOT manifest valid" "$LOG"; then
+        || grep -qE "sector 0 holds a base image|SWOSBOOT manifest valid" "$LOG"; then
     echo "FAIL: a block device offered a base image, so the RAM base is not proven" >&2; ok=0
 fi                                             # ... and it holds no base image
 check "base image signature verified"          # RAM base read + ed25519-verified
-check "M11c: read-only base mounted from disk" # base FS mounted (from RAM)
+check "read-only base mounted from disk" # base FS mounted (from RAM)
 check "swift-os login:"                        # booted to login
 check "H3-RAMDISK-OK"                           # a command ran, served from the RAM base
 

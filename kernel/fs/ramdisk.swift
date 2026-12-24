@@ -25,7 +25,7 @@ func ramdiskInit(base: UInt, size: UInt) {
     if base == 0 || size == 0 { return }
     ramdiskBase = base
     ramdiskSize = size
-    uartPuts("H3 ramdisk: base ")
+    uartPuts("ramdisk: base ")
     uartPutHex(base)
     uartPuts(" size ")
     uartPutHex(size)

@@ -117,7 +117,7 @@ QP=""
 
 ok=1
 check() { grep -qF "$1" "$LOG" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
-check "swift-os UEFI loader (M10)"            # loader ran under firmware
+check "swift-os UEFI loader"            # loader ran under firmware
 check "UEFI: kernel loaded from ESP file"     # U1g: kernel read from the ESP, not the embedded blob
 check "UEFI: kernel staged, launching"        # ExitBootServices handoff
 # U1g-4a: with the ESP/GPT disk on virtio-mmio, the kernel locates the ESP it
@@ -128,31 +128,28 @@ if [[ "$UEFI_BOOT" == "disk" ]]; then
     # disk is active slot A).
     check "kernel-store: ESP kernel A/B active slot A"
 fi
-check "Hello from Swift kernel"               # kernel entered via UEFI
-check "M9 OK: hardware discovered from device tree"  # DTB the loader passed
-check "[I] smp: S0 OK: foundations ready"       # primary still owns kernel work
-check "[I] smp: S0d OK: per-CPU state ready"
-check "[I] smp: S0f OK: CPU topology ready detail=$SMP_CPU_COUNT"
-check "[I] smp: S0g OK: PSCI discovery ready"
+check "swift-os: kernel started"               # kernel entered via UEFI
+check "platform: hardware discovered from device tree"  # DTB the loader passed
+check "[I] smp: per-CPU state ready"
+check "[I] smp: CPU topology ready detail=$SMP_CPU_COUNT"
+check "[I] smp: PSCI ready"
 if (( SMP_CPU_COUNT > 1 )); then
     psci_mask=$(((1 << SMP_CPU_COUNT) - 1))
-    check "[I] smp: S0g OK: PSCI discovery ready detail=$psci_mask"
+    check "[I] smp: PSCI ready detail=$psci_mask"
 fi
 cpu=0
 while (( cpu < SMP_CPU_COUNT )); do
-    check "[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$((cpu + 1))"
-    if (( cpu == 0 )); then
-        check "[I] smp: S1 CPU online"
-    else
-        check "[I] smp: S1 CPU online detail=$cpu"
-    fi
+    # CPU 0 has no detail value, so its line ends there.
+    if (( cpu == 0 )); then suffix=$'\r'; else suffix=" detail=$cpu"; fi
+    check "[I] smp: timer ticks on CPU$suffix"
+    check "[I] smp: CPU online$suffix"
     cpu=$((cpu + 1))
 done
-check "[I] smp: S2a OK: scheduler boundary held detail=$SMP_CPU_COUNT"
-check "[I] smp: S1 OK: secondary CPUs online detail=$SMP_CPU_COUNT"
-check "[I] smp: S3b OK: GIC SGI IPI substrate ready"
-check "[I] smp: S5g OK: default multi-CPU EL0 placement enabled"
-check "M12c: shell ready"                  # busybox came up
+check "[I] smp: secondary CPUs wait for the scheduler detail=$SMP_CPU_COUNT"
+check "[I] smp: CPUs online detail=$SMP_CPU_COUNT"
+check "[I] smp: every CPU answers interrupts"
+check "[I] smp: CPUs that run processes"
+check "console-login: shell ready"                  # busybox came up
 check "M10-UEFI-OK"                           # echo applet
 check "readme.txt"                            # ls applet
 grep -c "Welcome to swift-os." "$LOG" | grep -qvx 0 || { echo "FAIL: cat applet" >&2; ok=0; }

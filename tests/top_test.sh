@@ -120,7 +120,7 @@ await_regex_count '^top - up ' 2 40 || drive_fail "top did not render two frames
 send_line 'echo TOP-SHELL-ALIVE'
 await_line "TOP-SHELL-ALIVE" 20 || drive_fail "shell did not respond after top"
 send_line 'exit'
-await "M12c: session ended" 20 || drive_fail "shell did not exit cleanly"
+await "init: session ended" 20 || drive_fail "shell did not exit cleanly"
 
 exec 3>&-
 stop_qemu

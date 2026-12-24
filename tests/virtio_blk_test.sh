@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# virtio_blk_test.sh — M11b acceptance: read a sector from a real disk.
+# virtio_blk_test.sh — read a sector from a real disk.
 #
 # Attaches the packed base image (build/base.img) as a virtio-blk disk and boots
-# the kernel. The M11b probe brings up the block device discovered in the
+# the kernel. The disk probe brings up the block device discovered in the
 # virtio-mmio window, reads sector 0, and recognises the "SWOSBASE" magic that
 # starts every packed base image — proving the kernel read real bytes off the
 # disk, not a kernel literal.
@@ -66,20 +66,20 @@ await() {  # await MARKER [MAXSEC]
   -device virtio-blk-device,drive=disk0 \
   -kernel "$KERNEL" >"$LOG" 2>&1 &
 QP=$!
-await "M11b OK: sector 0 read from disk, SWOSBASE magic verified" 60 || true
+await "sector 0 holds a base image" 60 || true
 sleep 1
 stop_qemu
 QP=""
 
 ok=1
-grep -qF "M9 platform: virtio-mmio" "$LOG" || { echo "FAIL: HAL did not discover the virtio-mmio window" >&2; ok=0; }
-grep -qF "M11b: virtio-blk disk, capacity" "$LOG" || { echo "FAIL: block device not brought up" >&2; ok=0; }
-grep -qF "M11b OK: sector 0 read from disk, SWOSBASE magic verified" "$LOG" || { echo "FAIL: sector 0 read/verify" >&2; ok=0; }
+grep -qF "platform: virtio-mmio" "$LOG" || { echo "FAIL: HAL did not discover the virtio-mmio window" >&2; ok=0; }
+grep -qF "disk: virtio-blk, capacity" "$LOG" || { echo "FAIL: block device not brought up" >&2; ok=0; }
+grep -qF "sector 0 holds a base image" "$LOG" || { echo "FAIL: sector 0 read/verify" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: virtio-blk read sector 0 from disk (M11b acceptance)"
+  echo "PASS: virtio-blk read sector 0 from disk"
   exit 0
 fi
 echo "--- serial log ---" >&2
-sed 's/\r//' "$LOG" | grep -iE "M9 platform|M11b|virtio|panic" >&2
+sed 's/\r//' "$LOG" | grep -iE "platform:|disk:|virtio|panic" >&2
 exit 1

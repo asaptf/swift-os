@@ -5,11 +5,11 @@
 # QEMU feeds the guest PL011 UART from a host FIFO. The PL011 RX FIFO is only
 # 16 bytes. If the harness types a command line before the guest is reading
 # (e.g. right after await matches "Welcome to swift-os, root" or even
-# "M12c: shell ready" while ash is still being exec'd from disk), the FIFO
+# "console-login: shell ready" while ash is still being exec'd from disk), the FIFO
 # overflows and the *leading* characters are lost — the shell sees
 # `lo-redir > /tmp/r` instead of `echo hello-redir > /tmp/r`.
 #
-# console-login prints "Welcome …" and "M12c: shell ready" *before* exec of the
+# console-login prints "Welcome …" and "console-login: shell ready" *before* exec of the
 # login shell (see userland/console-login.swift). Those markers prove login
 # succeeded, not that anything is draining the UART. Wait for the shell itself
 # with await_shell_ready before the first post-login send_line.
@@ -84,12 +84,12 @@ _shell_ready_tail() {
 # await_shell_ready LOGFILE [MAXSEC [FROM_BYTE]]
 #
 # Wait until the interactive login shell is up and can drain UART input.
-# Call this after login markers (Welcome / M12c: shell ready) and before the
+# Call this after login markers (Welcome / console-login: shell ready) and before the
 # first command typed into that shell.
 #
 # Primary evidence: busybox ash prints "built-in shell (ash)" only after it has
 # been exec'd and entered interactive mode — not before. Scan the *whole* log:
-# harnesses that already awaited "M12c: shell ready" or Welcome often race ash
+# harnesses that already awaited "console-login: shell ready" or Welcome often race ash
 # past the banner before this helper starts, so a post-entry-only scan can miss
 # the only banner of the boot and never match. For a second login in the same
 # log, FROM_BYTE leaves the banner of the earlier shell out.

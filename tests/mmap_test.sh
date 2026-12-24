@@ -102,7 +102,7 @@ send_line '/bin/mmapdemo write-ro fresh; echo FRESH-RC=$?'
 send_line '/bin/mmapdemo write-ro loaded; echo LOADED-RC=$?'
 { await "mmapdemo: WRITE-RO loaded page" 30 && await "LOADED-RC=139" 30; } || drive_fail "a write to a loaded read-only file page was not fatal"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

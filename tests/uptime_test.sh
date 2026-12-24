@@ -77,7 +77,7 @@ send_line '/bin/uptime'
 # Match "up H:MM:SS" or "up N day(s), H:MM:SS".
 await_regex '^up ([0-9]+ days?, )?[0-9]+:[0-5][0-9]:[0-5][0-9]$' 60 || true
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

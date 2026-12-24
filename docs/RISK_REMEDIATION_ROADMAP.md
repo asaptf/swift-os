@@ -309,7 +309,7 @@ Risk note: GICv2 on QEMU virt with >4 or 8 CPUs has known limitations in real si
   secondaries online for ordinary userland (init, threads, LLM workers).
   Interactive/graphical boots that skip the demos enable the same path before
   `runInit`. Gate: `make s5-ungate-test` / `make s5-test` (markers
-  `S5g OK: default multi-CPU EL0 placement enabled` + covered/fallback).
+  `CPUs that run processes` + covered/fallback).
 - S5 self-tests replaced (2026-12-24): the staged S2h-S5g demos and their focused
   `s5-*` targets are gone. `kernel/selftest/` checks the live scheduler instead, with
   every secondary running as in production. Gate: `make smp-test`.

@@ -8,7 +8,7 @@
 ## How it was verified
 
 <!-- Which gates you ran and what you saw. Paste the acceptance line from the
-     serial log if the change has one (e.g. "S5 OK: ..."). -->
+     serial log if the change has one (e.g. "[I] smp: CPUs online detail=4"). -->
 
 ```
 make build

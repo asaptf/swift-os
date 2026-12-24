@@ -116,7 +116,7 @@ done
 send_line 'ps; echo PS-DONE-""2'
 await "PS-DONE-2" 30 || drive_fail "ps did not finish"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

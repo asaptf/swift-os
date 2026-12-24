@@ -101,10 +101,10 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/slotscanstress'
-await "M11d: exec loaded from disk /bin/slotscanstress" 60 || drive_fail "slotscanstress did not execute"
+await "exec: loaded from disk /bin/slotscanstress" 60 || drive_fail "slotscanstress did not execute"
 await "SLOTSCAN-OK scan+shrink concurrency completed" 180 || drive_fail "slotscanstress did not finish"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

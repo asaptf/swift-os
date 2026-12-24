@@ -66,7 +66,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (package overlay driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted/,$p' >&2 || true
   exit 1
 }
 
@@ -87,14 +87,14 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/usr/bin/pkghello'
 await "pkghello: hello from package overlay" 60 || drive_fail "/usr/bin/pkghello did not execute from package overlay"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
 QP=""
 
 ok=1
-grep -qF "M11c: read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
+grep -qF "read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
 grep -qF "pkghello: hello from package overlay" "$LOG" || { echo "FAIL: pkghello output missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
@@ -102,5 +102,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (package overlay region) ---" >&2
-sed 's/\r//' "$LOG" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG" | sed -n '/read-only base mounted/,$p' >&2
 exit 1

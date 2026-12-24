@@ -60,7 +60,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -84,8 +84,8 @@ login() {
 
 # ---- Boot 1: the PCI volume is enumerated + mounted; write a file --------------
 start_boot "$WORK/b1.log" "$WORK/in1"
-await "V4: virtio-blk-pci disks enumerated" 60 || fail "virtio-blk-pci disk not enumerated (PCI scan)"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "PCI media volume not mounted on boot 1"
+await "disk: virtio-blk-pci disks enumerated" 60 || fail "virtio-blk-pci disk not enumerated (PCI scan)"
+await "datafs: volume mounted under /mnt" 60 || fail "PCI media volume not mounted on boot 1"
 login
 send 'ls /mnt'
 await "$LABEL" 30 || fail "PCI volume did not mount at /mnt/$LABEL"
@@ -96,8 +96,8 @@ send 'sync'; send 'exit'; sleep 0.8; stop_qemu
 
 # ---- Boot 2: the PCI volume re-mounts; the file survives reboot ----------------
 start_boot "$WORK/b2.log" "$WORK/in2"
-await "V4: virtio-blk-pci disks enumerated" 60 || fail "virtio-blk-pci disk not enumerated on boot 2"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "PCI media volume not re-mounted on boot 2"
+await "disk: virtio-blk-pci disks enumerated" 60 || fail "virtio-blk-pci disk not enumerated on boot 2"
+await "datafs: volume mounted under /mnt" 60 || fail "PCI media volume not re-mounted on boot 2"
 login
 send "cat /mnt/$LABEL/f.txt"
 await "$FILEMARK" 30 || fail "PCI-backed file did NOT survive reboot"

@@ -90,7 +90,7 @@ cp "$FRESH" "$WORK"
 boot_work
 await "UEFI: booted kernel slot A" 60 || fail "caseA: loader did not boot slot A"
 await "base slot A coordinated with ESP kernel slot A" 60 || fail "caseA: base not coordinated to the ESP kernel slot A"
-await "M11c: read-only base mounted from disk" 60 || fail "caseA: coordinated base did not mount"
+await "read-only base mounted from disk" 60 || fail "caseA: coordinated base did not mount"
 stop_qemu
 
 # --- Case B: active=B -> base coordinated to slot B (store active is still A) -
@@ -103,7 +103,7 @@ cp "$FRESH" "$WORK"
 boot_work
 await "UEFI: booted kernel slot B" 60 || fail "caseB: loader did not boot slot B"
 await "base slot B coordinated with ESP kernel slot B" 60 || fail "caseB: base did not follow the kernel to slot B (single-authority broken)"
-await "M11c: read-only base mounted from disk" 60 || fail "caseB: coordinated base did not mount"
+await "read-only base mounted from disk" 60 || fail "caseB: coordinated base did not mount"
 stop_qemu
 
 if [[ "$ok" -eq 1 ]]; then
@@ -111,5 +111,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2
-sed 's/\r//' "$LOG" | grep -iE 'UEFI:|update-store|M11c|coordinated' >&2 | tail -25
+sed 's/\r//' "$LOG" | grep -iE 'UEFI:|update-store|read-only base|coordinated' >&2 | tail -25
 exit 1

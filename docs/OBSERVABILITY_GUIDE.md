@@ -125,11 +125,11 @@ Rows marked `drvsvcdemo` come from that program, started from a shell.
 
 | Marker | Meaning |
 | --- | --- |
-| `[I] platform: M9 OK: hardware discovered from device tree` | Device tree platform discovery succeeded |
-| `M11c: read-only base mounted from disk` | Packed base image was mounted from virtio-blk |
-| `M11d: exec loaded from disk /bin/...` | User program loaded through VFS |
+| `[I] platform: hardware discovered from device tree` | Device tree platform discovery succeeded |
+| `read-only base mounted from disk` | Packed base image was mounted from virtio-blk |
+| `exec: loaded from disk /bin/...` | User program loaded through VFS |
 | `reclaim OK: no frame leak across fork/exec/exit/reap` | *selftest:* process teardown reclaim self-test passed |
-| `swift-os M12c: starting swos-init` | Boot init was launched |
+| `init: starting /bin/swos-init` | Boot init was launched |
 | `swos-init: started sshd pid` | Boot init started the configured SSHD service (the default services file also starts `inputd` and `crond`) |
 | `drvsvc: C5a supervisor starting` | `drvsvcdemo`: C5a driver-service supervisor smoke started |
 | `drvsvc: C5c device manifest matched` | `drvsvcdemo`: registry metadata matched the expected pseudo or virtio-input manifest |
@@ -145,7 +145,7 @@ Rows marked `drvsvcdemo` come from that program, started from a shell.
 | `C5e OK: device authority withheld until explicit handoff` | `drvsvcdemo`: focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `swift-os login:` | Console login prompt reached |
 | `Welcome to swift-os, root` | Root login succeeded |
-| `M12c: session ended` | Login session exited and init recovered |
+| `init: session ended` | Login session exited and init recovered |
 
 The narrow boot gate is:
 
@@ -165,7 +165,7 @@ records in a fixed in-memory ring.
 Live line shape:
 
 ```text
-[23] [I] sched: M4.5 sched: scheduler online detail=4
+[23] [I] sched: scheduler online, thread slots detail=4
 ```
 
 Fields:
@@ -185,7 +185,7 @@ Useful logger foundation markers:
 
 | Marker | Meaning |
 | --- | --- |
-| `L0 kernel logger active` | Kernel log facade is online |
+| `kernel log active` | Kernel log facade is online |
 | `selftest: log levels decide what is logged` | Global and per-source filters work (self-test kernel) |
 | `log: recent` | Ring-tail dump was rendered (self-test kernel and panics) |
 
@@ -239,7 +239,7 @@ with the discovered CPU count plus per-CPU busy percentages. In SMP reports,
 capture that line and the boot `SMP_CPUS` value together.
 
 For reports about process placement, also keep the boot line
-`S5g OK: default multi-CPU EL0 placement enabled`. Its `detail` value is the number of
+`CPUs that run processes`. Its `detail` value is the number of
 CPUs with a running scheduler. New threads go to these CPUs in turn; a new process
 starts on CPU 0.
 

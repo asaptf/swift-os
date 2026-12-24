@@ -87,7 +87,7 @@ await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
 send_line 'echo LOGGED-IN-SHELL'
 await "LOGGED-IN-SHELL" 60 || drive_fail "user shell did not start"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

@@ -83,7 +83,7 @@ QP=$!
 exec 3<>"$INFIFO"
 
 console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
-await "M11d: exec loaded from disk /bin/logtail-probe" 60 ||
+await "exec: loaded from disk /bin/logtail-probe" 60 ||
   drive_fail "logtail-probe was not exec'd as the login shell"
 
 await "LOGTAIL-PROBE-DENIED" 60 || drive_fail "probe did not observe initial denial"
@@ -92,7 +92,7 @@ await "LOGTAIL-PROBE-RECORD-SHAPE" 60 || drive_fail "probe did not validate reco
 await "LOGTAIL-PROBE-STATS capacity=256" 60 || drive_fail "probe did not validate log ring stats"
 await "LOGTAIL-PROBE-BEGIN" 60 || drive_fail "probe did not print exported log begin marker"
 await "LOGTAIL-PROBE-END" 60 || drive_fail "probe did not print exported log end marker"
-await "M12c: session ended" 30 || drive_fail "probe session did not end cleanly"
+await "init: session ended" 30 || drive_fail "probe session did not end cleanly"
 
 exec 3>&-
 stop_qemu
@@ -110,7 +110,7 @@ grep -qF "LOGTAIL-PROBE-STATS capacity=256" <<<"$clean" ||
   { echo "FAIL: missing stats marker" >&2; ok=0; }
 grep -Eq 'tick=[0-9]+ level=[A-Z] source=[^ ]+ msg="' <<<"$clean" ||
   { echo "FAIL: exported log did not contain key=value records" >&2; ok=0; }
-grep -qF "M12c: session ended" <<<"$clean" ||
+grep -qF "init: session ended" <<<"$clean" ||
   { echo "FAIL: probe session did not end" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then

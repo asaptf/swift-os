@@ -62,7 +62,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -83,7 +83,7 @@ login() {
 
 # ---- Boot 1: media auto-mounts; seed a comment-only manifest -------------------
 start_boot "$WORK/b1.log" "$WORK/in1"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
+await "datafs: volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
 login
 send 'mkdir -p /data/.system'
 send 'echo "# v3c: media is mounted at runtime, not at boot" > /data/.system/mounts'
@@ -91,7 +91,7 @@ send 'sync'; send 'exit'; sleep 0.8; stop_qemu
 
 # ---- Boot 2: unprivileged mount/unmount denied; privileged mount succeeds -------
 start_boot "$WORK/b2.log" "$WORK/in2"
-await "V2 OK: mount manifest applied" 60 || fail "boot 2: manifest not read"
+await "mount: manifest applied" 60 || fail "boot 2: manifest not read"
 login
 
 # Unprivileged (capConsole dropped): mount AND unmount both EACCES (-13).
@@ -106,7 +106,7 @@ await "V3-DENY-NO-STORE" 30 || fail "denied mount still created /mnt/store"
 # was mountable, so the denial above was purely the capability gate.
 send 'mountprobe mount media /mnt/store'
 await "MP: mount rc=0" 30 || fail "privileged mount of the same volume failed"
-await "V3 OK: runtime mount" 30 || fail "kernel did not report the privileged mount"
+await "mount: mounted at run time" 30 || fail "kernel did not report the privileged mount"
 send 'exit'; sleep 0.3; stop_qemu
 
 echo "PASS: unprivileged mount/unmount denied (EACCES), privileged mount allowed (V3c acceptance)"

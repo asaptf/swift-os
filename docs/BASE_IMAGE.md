@@ -111,7 +111,7 @@ Expected boot evidence includes:
 
 ```text
 vfs: base image signature verified (ed25519)
-M11c: read-only base mounted from disk
+read-only base mounted from disk
 ```
 
 ## Build Inputs

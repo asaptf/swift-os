@@ -140,7 +140,7 @@ poll_for() {  # poll_for OUTFILE NEEDLE [MAXSEC]
 
 # ---- Boot 1: SSH-triggered update over HTTPS -------------------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 1)"
 login
 start_nginx
 poll_for "$WORK/baked" "$BAKED_MARK" 60 || fail "baseline (baked default) not served"
@@ -161,7 +161,7 @@ stop_qemu
 
 # ---- Boot 2: applied content persists across reboot ------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 2)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 2)"
 login
 start_nginx
 poll_for "$WORK/body2" "$NEWMARK" 60 || fail "updated content did NOT survive reboot"

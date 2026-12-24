@@ -222,7 +222,7 @@ private func xhciScanPorts() -> Int {
         if (v & PORTSC_CCS) != 0 {
             connected += 1
             let speed = (v >> 10) & 0xF
-            uartPuts("USB1: device connected on xHCI port ")
+            uartPuts("usb: device connected on xHCI port ")
             uartPutUInt(UInt64(port))
             uartPuts(" speed ")
             uartPutUInt(UInt64(speed))
@@ -249,7 +249,7 @@ func xhciInit(_ bar0: UInt) -> Bool {
     // access since QEMU's xHCI cap region rejects sub-word reads (returns 0).
     let ver = (capR32(0x00) >> 16) & 0xFFFF
 
-    uartPuts("USB1: xHCI ")
+    uartPuts("usb: xHCI ")
     uartPutHex(UInt(ver))
     uartPuts(" at ")
     uartPutHex(bar0)
@@ -260,11 +260,11 @@ func xhciInit(_ bar0: UInt) -> Bool {
     uartPuts("\n")
 
     if !xhciStartController() {
-        uartPuts("USB1: xHCI controller failed to start\n")
+        uartPuts("usb: xHCI controller failed to start\n")
         return false
     }
     let connected = xhciScanPorts()
-    uartPuts("USB1 OK: xHCI up, ")
+    uartPuts("usb: xHCI up, ")
     uartPutUInt(UInt64(connected))
     uartPuts(" device(s) connected\n")
     return true
@@ -274,7 +274,7 @@ func xhciInit(_ bar0: UInt) -> Bool {
 /// (with a log line) when no controller is present, so it is safe on every boot.
 func usbProbe() {
     guard let xhci = pciFindByClass(classCode: XHCI_CLASS, subclass: XHCI_SUBCLASS, progIf: XHCI_PROGIF) else {
-        uartPuts("USB1: no xHCI controller found\n")
+        uartPuts("usb: no xHCI controller found\n")
         return
     }
     _ = xhciInit(xhci.bar0)

@@ -62,6 +62,6 @@ console_enter_password() {
 console_login() {
   console_enter_password "$@" || return 1
   # Printed when the password was right, just before the shell is started.
-  _login_await "M12c: shell ready" 180 "$2" "$3" "${4:-0}" "shell of $1" || return 1
+  _login_await "console-login: shell ready" 180 "$2" "$3" "${4:-0}" "shell of $1" || return 1
   await_shell_ready "$2" 60 "${4:-0}"
 }

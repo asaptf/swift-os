@@ -51,7 +51,7 @@ await_probe() {
   local n=0
   while (( n < 1200 )); do
     grep -qF "SIGNALPROBE-OK" "$LOG" 2>/dev/null && return 0
-    grep -qE "panic:|signalprobe: FAIL|M12c: session ended" "$LOG" 2>/dev/null && { sleep 1; return 1; }
+    grep -qE "panic:|signalprobe: FAIL|init: session ended" "$LOG" 2>/dev/null && { sleep 1; return 1; }
     sleep 0.1; n=$((n + 1))
   done
   return 1
@@ -77,12 +77,12 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 if (( SMP_CPUS > 1 )); then
-  grep -qF "S1 OK: secondary CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
+  grep -qF "CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
 fi
 send_line '/bin/signalprobe'
 await_probe || drive_fail "/bin/signalprobe did not report success"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

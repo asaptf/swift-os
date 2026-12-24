@@ -77,17 +77,17 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line 'echo hi > /tmp/f'
 await "echo hi > /tmp/f" 60 || drive_fail "shell did not accept file creation command"
 send_line '/bin/chmod 600 /tmp/f'
-await "M11d: exec loaded from disk /bin/chmod" 60 || drive_fail "chmod did not execute"
+await "exec: loaded from disk /bin/chmod" 60 || drive_fail "chmod did not execute"
 send_line '/bin/ls -l /tmp/f'
 await_regex '^-rw------- +1 +root +root +3 +' 60 || drive_fail "chmod 600 was not reflected"
 send_line '/bin/chown 2 /tmp/f'
-await "M11d: exec loaded from disk /bin/chown" 60 || drive_fail "chown did not execute"
+await "exec: loaded from disk /bin/chown" 60 || drive_fail "chown did not execute"
 send_line '/bin/ls -l /tmp/f'
 await_regex '^-rw------- +1 +user +user +3 +' 60 || drive_fail "chown 2 was not reflected"
 send_line 'echo CHOWN-DONE'
 await "CHOWN-DONE" 180 || drive_fail "shell did not survive chmod/chown"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

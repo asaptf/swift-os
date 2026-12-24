@@ -13,6 +13,10 @@ messages. A reader of the code does not know them and should not have to.
 | --- | --- |
 | `vfsS4bReadinessSelfTest()` | `fileTablesAreSound()` |
 | `// U1d: attempt-based rollback.` | `// Roll back after too many failed boot attempts.` |
+| `uartPuts("D1 OK: datafs mounted at /data\n")` | `uartPuts("datafs: mounted at /data\n")` |
+
+A log line starts with the subsystem and then says what happened. `klog` prints the
+subsystem itself, so the message does not repeat it.
 
 ## Comments say why
 

@@ -86,10 +86,10 @@ sleep 0.3
 printf '\0330' >&3
 sleep 0.5
 printf '\r' >&3
-await "M12c: shell ready" 30 || await "swift-os login:" 20 || true
+await "console-login: shell ready" 30 || await "swift-os login:" 20 || true
 await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
 send_line 'exit'
-await "M12c: session ended" 30 || true
+await "init: session ended" 30 || true
 
 exec 3>&-
 stop_qemu

@@ -655,7 +655,7 @@ Good serial markers are short, stable, and tied to user-visible behavior:
 ```text
 httpd: listening on 8080
 pkghello: hello from package overlay
-M12a OK: identity demo exited, code 0
+identitydemo OK: exited, code 0
 ```
 
 Avoid markers that depend on temporary debug text, memory addresses, or timing.

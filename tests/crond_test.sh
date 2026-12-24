@@ -104,7 +104,7 @@ QP=$!
 exec 3<>"$INFIFO"
 
 # /data must come up early (kernel mount marker, before the tty handoff).
-await "D1 OK: datafs mounted at /data" 90 || fail "datafs not mounted at /data"
+await "datafs: mounted at /data" 90 || fail "datafs not mounted at /data"
 
 # Log in as root (same handoff the other base-image tests use). swos-init starts
 # the configured services (incl. crond) just before the

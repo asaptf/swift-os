@@ -231,7 +231,7 @@ await "42" 60 || drive_fail "sqlite SQL smoke output mismatch"
 send_line "cat /usr/share/sqlite/swiftos-sqlite.version"
 await "sqlite 3.53.2 swift-os static-shell" 60 || drive_fail "sqlite marker output mismatch"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_all

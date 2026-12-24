@@ -83,7 +83,7 @@ send_line '/bin/ls /tmp'
 send_line 'echo RMR-DONE'
 send_line 'exit'
 await "RMR-DONE" 180 || drive_fail "shell did not survive the rm-r ops"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
@@ -95,12 +95,12 @@ ok=1
 grep -qxF "RC1=0" <<<"$clean" && { echo "FAIL: rm of a directory without -r unexpectedly succeeded" >&2; ok=0; }
 grep -q "is a directory" <<<"$clean" || { echo "FAIL: rm did not report 'is a directory'" >&2; ok=0; }
 # After the refusal, /tmp/d is still listed.
-awk '/M11d: exec loaded from disk \/bin\/ls/{c++; next} c==1&&/^# /{c=0} c==1' <<<"$clean" | grep -qxF "d" \
+awk '/exec: loaded from disk \/bin\/ls/{c++; next} c==1&&/^# /{c=0} c==1' <<<"$clean" | grep -qxF "d" \
   || { echo "FAIL: /tmp/d missing after a refused (no -r) rm" >&2; ok=0; }
 # `rm -r /tmp/d` succeeds (status 0).
 grep -qxF "RC2=0" <<<"$clean" || { echo "FAIL: rm -r did not exit 0" >&2; ok=0; }
 # After rm -r, the *second* `ls /tmp` no longer lists d.
-awk '/M11d: exec loaded from disk \/bin\/ls/{c++; next} c==2&&/^# /{c=0} c==2' <<<"$clean" | grep -qxF "d" \
+awk '/exec: loaded from disk \/bin\/ls/{c++; next} c==2&&/^# /{c=0} c==2' <<<"$clean" | grep -qxF "d" \
   && { echo "FAIL: /tmp/d still present after rm -r" >&2; ok=0; }
 grep -qF "RMR-DONE" <<<"$clean" || { echo "FAIL: shell did not survive the rm -r ops" >&2; ok=0; }
 

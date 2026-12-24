@@ -925,9 +925,9 @@ private func mountModelDiskImage(_ root: Int) {
     if models >= 0 && buildImageFromDisk(image, models,
                                          allowExistingDirs: false,
                                          requireSigned: true) {
-        klog(.info, "vfs", "LM3b: model disk mounted read-only at /srv/models")
+        klog(.info, "vfs", "model disk mounted read-only at /srv/models")
     } else {
-        klog(.info, "vfs", "LM3b: model disk mount rejected")
+        klog(.info, "vfs", "model disk mount rejected")
     }
 }
 
@@ -941,9 +941,9 @@ private func mountPackageImages(_ root: Int, baseImage: Int) {
                 if buildImageFromDisk(image, root,
                                       allowExistingDirs: true,
                                       requireSigned: false) {
-                    klog(.info, "vfs", "P2: package image mounted", UInt64(image))
+                    klog(.info, "vfs", "package image mounted", UInt64(image))
                 } else {
-                    klog(.info, "vfs", "P2: package image rejected", UInt64(image))
+                    klog(.info, "vfs", "package image rejected", UInt64(image))
                 }
             }
             image += 1
@@ -956,9 +956,9 @@ private func mountPackageImages(_ root: Int, baseImage: Int) {
         if buildImageFromDisk(storeImage, root,
                               allowExistingDirs: true,
                               requireSigned: false) {
-            klog(.info, "pkg", "P3: package store payload mounted", UInt64(store))
+            klog(.info, "pkg", "package store payload mounted", UInt64(store))
         } else {
-            klog(.info, "pkg", "P3: package store payload rejected", UInt64(store))
+            klog(.info, "pkg", "package store payload rejected", UInt64(store))
         }
         store += 1
     }
@@ -1153,7 +1153,7 @@ func vfsInit() {
         usedFallback = baseMount.mounted
     }
     if baseMount.mounted {
-        klog(.info, "vfs", "M11c: read-only base mounted from disk")
+        klog(.info, "vfs", "read-only base mounted from disk")
         if virtioBlkUsingStore() {
             if usedFallback { uartPuts("update-store: mounted fallback slot\n") }
             else { uartPuts("update-store: mounted active slot\n") }
@@ -1167,7 +1167,7 @@ func vfsInit() {
         addFile(etc, "motd", "Welcome to swift-os.\n")
         addFile(etc, "hostname", "swiftos\n")
         addFile(root, "readme.txt", "swift-os read-only base fs\n")
-        addFile(root, "hello.txt", "M5 file: hello from VFS read()\n")
+        addFile(root, "hello.txt", "hello from the base image\n")
     }
     _ = addDir(root, "tmp", readOnly: false)
     let dev = addDir(root, "dev", readOnly: true)
@@ -1227,10 +1227,10 @@ func vfsMountActivePackageStore() -> Int {
         if buildImageFromDisk(storeImage, 0,
                               allowExistingDirs: true,
                               requireSigned: false) {
-            klog(.info, "pkg", "P3b: package store payload live-mounted", UInt64(store))
+            klog(.info, "pkg", "package store payload live-mounted", UInt64(store))
             mountedPackageStorePayloads += 1
         } else {
-            klog(.info, "pkg", "P3b: package store payload live-mount rejected", UInt64(store))
+            klog(.info, "pkg", "package store payload live-mount rejected", UInt64(store))
             return Errno.exists.code
         }
         store += 1
@@ -2469,8 +2469,8 @@ private func vfsMountDataFs(_ root: Int) {
     let rootOK = datafsRootUuidSet
         ? datafsMount(0, rootDev, pinnedLo: datafsRootUuidLo, pinnedHi: datafsRootUuidHi, usePinned: true)
         : datafsMount(0, rootDev)
-    if !rootOK { uartPuts("D1: datafs mount failed\n"); return }
-    uartPuts("V2c root: uuid=")
+    if !rootOK { uartPuts("datafs: /data mount failed\n"); return }
+    uartPuts("datafs: root uuid=")
     uartPutUInt(datafsVolumeUuidLo(0))
     uartPuts(":")
     uartPutUInt(datafsVolumeUuidHi(0))
@@ -2483,7 +2483,7 @@ private func vfsMountDataFs(_ root: Int) {
     nodes[data].mode = 0o755
     freeDetachedFiles(0)
     datafsMirror(0, data, datafsRootInode())
-    uartPuts("D1 OK: datafs mounted at /data\n")
+    uartPuts("datafs: mounted at /data\n")
 
     if n <= 1 { return }
 
@@ -2493,7 +2493,7 @@ private func vfsMountDataFs(_ root: Int) {
     // unmounted. With no manifest, fall back to the V2a default (auto-mount every
     // labeled disk at /mnt/<label>, unlabeled extras at /mnt/data<slot>).
     let mlen = readMountManifest()
-    if mlen > 0 { uartPuts("V2 OK: mount manifest applied\n") }
+    if mlen > 0 { uartPuts("mount: manifest applied\n") }
 
     let mnt = addDir(root, "mnt", readOnly: false)
     if mnt < 0 { return }
@@ -2519,7 +2519,7 @@ private func vfsMountDataFs(_ root: Int) {
                     }
                 }
                 if nameLen == 0 { skip = true }   // label not listed in the manifest
-                else if nameLen < 0 { uartPuts("V2: manifest mountpoint refused (not /mnt/<name>)\n"); skip = true }
+                else if nameLen < 0 { uartPuts("mount: manifest mountpoint refused (not /mnt/<name>)\n"); skip = true }
             }
         } else if ll > 0 {
             nameLen = ll
@@ -2632,9 +2632,9 @@ private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
     if dev < 0 || nameLen <= 0 { return false }
     let existing = findChild(parent, namePtr, nameLen)
     if existing != -1 && nodes[existing].firstChild != -1 {
-        uartPuts("V2: mountpoint not empty, skipped\n"); return false
+        uartPuts("mount: mountpoint not empty, skipped\n"); return false
     }
-    if !datafsMount(vol, dev, formatBlank: formatBlank) { uartPuts("V1: extra datafs mount failed\n"); return false }
+    if !datafsMount(vol, dev, formatBlank: formatBlank) { uartPuts("datafs: volume mount failed\n"); return false }
     let mp = existing != -1 ? existing : addDirNamed(parent, namePtr, nameLen, readOnly: readOnly)
     if mp < 0 { return false }
     nodes[mp].readOnly = readOnly
@@ -2645,14 +2645,14 @@ private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
     if !readOnly { freeDetachedFiles(vol) }
     datafsMirror(vol, mp, datafsRootInode())
     // Report the volume's stable identity (UUID halves + label length).
-    uartPuts("V2 vol: uuid=")
+    uartPuts("datafs: volume uuid=")
     uartPutUInt(datafsVolumeUuidLo(vol))
     uartPuts(":")
     uartPutUInt(datafsVolumeUuidHi(vol))
     uartPuts(" labellen=")
     uartPutUInt(UInt64(datafsVolumeLabelLen(vol)))
     uartPuts("\n")
-    uartPuts("V1 OK: datafs volume mounted under /mnt\n")
+    uartPuts("datafs: volume mounted under /mnt\n")
     return true
 }
 
@@ -2802,7 +2802,7 @@ func vfsMount(selector selVA: UInt, mountpoint mpVA: UInt, flags: UInt) -> Int {
                       formatBlank: formatBlank, readOnly: readOnly)
     }
     if !ok { return Errno.invalid.code }            // busy/non-empty mountpoint or datafs refused
-    uartPuts("V3 OK: runtime mount\n")
+    uartPuts("mount: mounted at run time\n")
 
     // V3b: PERSIST writes the entry through to /data/.system/mounts so the mount
     // re-applies on reboot. The manifest is label-keyed, so persistence needs a
@@ -2811,15 +2811,15 @@ func vfsMount(selector selVA: UInt, mountpoint mpVA: UInt, flags: UInt) -> Int {
         var lbl = [UInt8](repeating: 0, count: 32)
         let ll = lbl.withUnsafeMutableBufferPointer { datafsVolumeLabelCopy(slot, $0.baseAddress!, $0.count) }
         if ll <= 0 {
-            uartPuts("V3: persist skipped (volume is unlabeled)\n")
+            uartPuts("mount: not saved to the manifest, the volume has no label\n")
         } else {
             let persisted = lbl.withUnsafeBufferPointer { lp in
                 nameBuf.withUnsafeBufferPointer { np in
                     persistMountEntry(lp.baseAddress!, ll, np.baseAddress!, nameLen)
                 }
             }
-            uartPuts(persisted ? "V3 OK: mount persisted to manifest\n"
-                               : "V3: persist write-through failed\n")
+            uartPuts(persisted ? "mount: saved to the manifest\n"
+                               : "mount: saving to the manifest failed\n")
         }
     }
     return 0
@@ -2860,10 +2860,10 @@ func vfsUnmount(mountpoint mpVA: UInt) -> Int {
     // completes even if the final flush fails, but the caller is told.
     _ = unlinkChild(parent, node)
     if !datafsUnmount(slot) {
-        uartPuts("V3: runtime unmount: final flush failed\n")
+        uartPuts("mount: final flush failed at unmount\n")
         return Errno.io.code
     }
-    uartPuts("V3 OK: runtime unmount\n")
+    uartPuts("mount: unmounted at run time\n")
     return 0
 }
 

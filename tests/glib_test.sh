@@ -69,7 +69,7 @@ send_line '/bin/glibdemo'
 await "GLIBDEMO-START" 60 || drive_fail "/bin/glibdemo did not start (link/load failure?)"
 await "GLIBDEMO-OK" 60 || drive_fail "glibdemo did not complete"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

@@ -107,7 +107,7 @@ for mode in $MODES; do
   { grep -qF "usercopyprobe: $tag-OK" "$LOG" && grep -qE "COPY-$tag-RC=0" "$LOG"; } || drive_fail "usercopyprobe $mode did not pass (-smp $SMP_CPU_COUNT)"
 done
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

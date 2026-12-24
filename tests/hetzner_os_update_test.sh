@@ -68,7 +68,7 @@ dump() { echo "--- serial tail ---" >&2; sed 's/\r//' "$LOG" | tail -60 >&2; }
 fail() { echo "FAIL: $1" >&2; dump; exit 1; }
 
 await "virtio-gpu: scanout console active" 200 || fail "virtio-gpu console did not come up"
-await "V4: virtio-blk-pci disks enumerated" 120 || fail "virtio-blk-pci disks not enumerated"
+await "disk: virtio-blk-pci disks enumerated" 120 || fail "virtio-blk-pci disks not enumerated"
 await "base slot A coordinated with ESP kernel slot A" 120 || fail "base not coordinated to ESP kernel slot A"
 await "net-dhcp OK: lease" 180 || fail "NIC behind PCIe root port not found / no DHCP lease"
 await "swos-init: supervision active" 120 || fail "supervised sshd not active (headless autostart)"

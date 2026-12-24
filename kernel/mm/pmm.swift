@@ -121,7 +121,7 @@ func pmmInit() {
         ? min(Int((pmmLinearLimit - regionStart) / PageAllocator.pageSize), pageCount)
         : 0
 
-    uartPuts("M4.5 pmm: ")
+    uartPuts("pmm: ")
     uartPutUInt(UInt64(allocator.freePages))
     uartPuts(" free frames (")
     uartPutUInt(UInt64(pmmLowZoneFrames))

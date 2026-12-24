@@ -117,7 +117,7 @@ exec 3<>"$WORK/monitor.in"
   -display none -serial "file:$LOG" -monitor stdio < "$WORK/monitor.in" > "$MONITOR" 2>&1 &
 QP=$!
 
-await 'D1 OK: datafs mounted at /data' 180 || fail "/data did not mount from the SCSI disk"
+await 'datafs: mounted at /data' 180 || fail "/data did not mount from the SCSI disk"
 await 'sshd: listening on 22' 180 || fail "sshd did not start"
 await_site 120 || fail "site not serving before the stall"
 
@@ -126,7 +126,7 @@ timeouts='virtio-scsi: request timed out'
 # The probe writes and fsyncs a few hundred files, so the stall lands inside it.
 remote '/bin/systemdiskprobe write' > "$WORK/write.txt" 2> "$WORK/write.err" &
 PROBE=$!
-await 'exec loaded from disk /bin/systemdiskprobe' 60 || fail "the write probe did not start"
+await 'exec: loaded from disk /bin/systemdiskprobe' 60 || fail "the write probe did not start"
 kill -0 "$PROBE" 2>/dev/null || fail "the write probe finished before the stall; nothing was interrupted"
 # Writes only, so the request that times out is certain to be one of the probe's.
 throttle 0 0 1
@@ -144,7 +144,7 @@ grep -qF 'SYSTEM-DISK-PERSIST OK' "$WORK/write.txt" || fail "write probe did not
 remote_retry '/bin/systemdiskprobe read' "$WORK/read.txt" || fail "cannot run a program or read /data after recovery"
 grep -qF 'SYSTEM-DISK-PERSIST OK' "$WORK/read.txt" || fail "/data is wrong after recovery"
 grep -qF 'panic' "$LOG" && fail "kernel panicked on a stall it should survive"
-[[ "$(seen 'D1 OK: datafs mounted at /data')" -eq 1 ]] || fail "the machine rebooted during step 1"
+[[ "$(seen 'datafs: mounted at /data')" -eq 1 ]] || fail "the machine rebooted during step 1"
 echo "  site, program loading and /data work again without a reboot"
 
 # --- 2. the disk never comes back --------------------------------------------
@@ -153,7 +153,7 @@ throttle 1 0 0
 await 'panic: virtio-scsi' 150 || fail "disk dead for 150 s and the kernel neither recovered nor panicked"
 await 'panic: rebooting in' 10 || fail "no reboot countdown after the disk was given up on"
 throttle 0 0 0
-await 'D1 OK: datafs mounted at /data' 300 2 || fail "the panic did not reboot into a working system"
+await 'datafs: mounted at /data' 300 2 || fail "the panic did not reboot into a working system"
 await 'sshd: listening on 22' 1 || true
 await_site 180 || fail "site not serving after the automatic reboot"
 remote_retry '/bin/systemdiskprobe read' "$WORK/reread.txt" || fail "cannot read /data after the automatic reboot"

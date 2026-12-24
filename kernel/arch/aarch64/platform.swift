@@ -166,7 +166,7 @@ private func platformApplyEfiMemmap(_ handoff: UInt) {
     guard efiMemmapRamRun(m, containing: platform.ramBase + platformKernelLoadOffset,
                           load: platformPhysLoad64, base: &runBase, end: &runEnd),
           runEnd > platform.ramBase else {
-        uartPuts("M9 platform: UEFI memory map has no RAM at the kernel, ignored\n")
+        uartPuts("platform: UEFI memory map has no RAM at the kernel, ignored\n")
         return
     }
     // Only the QEMU-virt / Hetzner layout (RAM at 0x4000_0000) has the high-RAM
@@ -182,12 +182,12 @@ private func platformApplyEfiMemmap(_ handoff: UInt) {
     // only grows when the map can be kept.
     let ramEnd = platform.ramBase + ramSize
     guard m.map >= platform.ramBase, m.map + m.size <= ramEnd else {
-        uartPuts("M9 platform: UEFI memory map lies outside RAM, ignored\n")
+        uartPuts("platform: UEFI memory map lies outside RAM, ignored\n")
         return
     }
     platform.ramSize = ramSize
     platformEfiMemmap = m
-    uartPuts("M9 platform: UEFI memory map ")
+    uartPuts("platform: UEFI memory map ")
     uartPutUInt(UInt64(m.count))
     uartPuts(" entries, RAM run ")
     uartPutHex(runBase)
@@ -216,7 +216,7 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
             }
             if ai.haveCpuTopology && ai.cpuCount > 0 { applyAcpiTopology(ai) }
             // ECAM was written to platform.pcieEcamBase directly by the MCFG parse.
-            uartPuts("M9 platform: ACPI gic ")
+            uartPuts("platform: ACPI gic ")
             uartPutHex(platform.gicDist)
             uartPuts(" redist ")
             uartPutHex(platform.gicRedist)
@@ -224,11 +224,11 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
             uartPutHex(platform.uartBase)
             uartPuts(" ecam ")
             uartPutHex(platform.pcieEcamBase)
-            uartPuts("\nM9 OK: hardware discovered from ACPI\n")
+            uartPuts("\nplatform: hardware discovered from ACPI\n")
             platformDiscoveredFromAcpi = true
             return
         }
-        uartPuts("M9 platform: ACPI present but unparseable, trying device tree\n")
+        uartPuts("platform: ACPI present but unparseable, trying device tree\n")
     }
 
     var info = PlatformInfo()
@@ -258,18 +258,18 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
     }
 
     guard info.valid else {
-        uartPuts("M9 platform: no valid device tree, using QEMU virt defaults\n")
+        uartPuts("platform: no valid device tree, using QEMU virt defaults\n")
         return
     }
 
     platform.dtbBase = parsedDtb
     recoveryMode = fdtRecoveryRequested
-    if recoveryMode { uartPuts("K4 recovery: kernel command line requested recovery mode\n") }
+    if recoveryMode { uartPuts("platform: kernel command line requested recovery mode\n") }
 
     datafsRootUuidSet = fdtDatafsRootSet
     datafsRootUuidLo = fdtDatafsRootLo
     datafsRootUuidHi = fdtDatafsRootHi
-    if datafsRootUuidSet { uartPuts("V2c: kernel command line pins the /data root volume UUID\n") }
+    if datafsRootUuidSet { uartPuts("platform: kernel command line pins the /data root volume UUID\n") }
 
     if info.haveRam {
         platform.ramBase = info.ramBase
@@ -296,11 +296,11 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
         platform.virtioMmioCount = info.virtioCount
     }
 
-    uartPuts("M9 platform: ram ")
+    uartPuts("platform: ram ")
     uartPutHex(platform.ramBase)
     uartPuts(" size ")
     uartPutHex(platform.ramSize)
-    uartPuts("\nM9 platform: uart ")
+    uartPuts("\nplatform: uart ")
     uartPutHex(platform.uartBase)
     uartPuts(" irq ")
     uartPutUInt(UInt64(platform.uartIrq))
@@ -309,7 +309,7 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
     uartPuts(" / ")
     uartPutHex(platform.gicCpu)
     if info.haveVirtio {
-        uartPuts("\nM9 platform: virtio-mmio ")
+        uartPuts("\nplatform: virtio-mmio ")
         uartPutHex(platform.virtioMmioBase)
         uartPuts(" x")
         uartPutUInt(UInt64(platform.virtioMmioCount))
@@ -317,9 +317,9 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
     uartPuts("\n")
 
     if info.haveRam && info.haveUart && info.haveGic {
-        uartPuts("M9 OK: hardware discovered from device tree\n")
+        uartPuts("platform: hardware discovered from device tree\n")
     } else {
-        uartPuts("M9 WARN: device tree incomplete, kept defaults for missing fields\n")
+        uartPuts("platform: device tree incomplete, kept defaults for missing fields\n")
     }
 }
 

@@ -6,7 +6,7 @@
 # PCIe, ACPI firmware). The loader forwards the ACPI RSDP; the kernel walks
 # RSDP→XSDT→MADT/MCFG/SPCR/FADT and derives the GIC (GICD/GICR), the PCIe ECAM,
 # the console UART, the CPU topology, and the PSCI conduit — without an FDT. The
-# proof is "M9 OK: hardware discovered from ACPI" (not "from device tree"),
+# proof is "platform: hardware discovered from ACPI" (not "from device tree"),
 # followed by the whole stack coming up on those ACPI-derived values: GICv3
 # interrupts, the secondary CPU online via PSCI, a virtio-pci device (ECAM), and
 # a DHCP lease over virtio-net-pci. RAM is sized from the loader's UEFI memory
@@ -57,7 +57,7 @@ n=0
 while (( n < 1200 )); do
   grep -qF "net-dhcp OK: lease" "$LOG" 2>/dev/null && break
   grep -qF "panic" "$LOG" 2>/dev/null && break
-  grep -qF "M9 OK: hardware discovered from device tree" "$LOG" 2>/dev/null && break
+  grep -qF "platform: hardware discovered from device tree" "$LOG" 2>/dev/null && break
   sleep 0.1; n=$((n + 1))
 done
 stop_qemu; QP=""
@@ -68,25 +68,25 @@ chk() { grep -qF "$1" <<<"$clean" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 # Anchored at the end of the line, so detail=1 does not match detail=15.
 chk_end() { grep -qE "$1\$" <<<"$clean" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 # Platform config came from ACPI, not a device tree.
-chk "M9 OK: hardware discovered from ACPI"
-grep -qF "M9 OK: hardware discovered from device tree" <<<"$clean" \
+chk "platform: hardware discovered from ACPI"
+grep -qF "platform: hardware discovered from device tree" <<<"$clean" \
   && { echo "FAIL: kernel used the device tree, not ACPI" >&2; ok=0; }
 # The exact device map ACPI yielded (GICD/GICR/UART/ECAM).
-chk "M9 platform: ACPI gic 0x0000000008000000 redist 0x00000000080A0000 uart 0x0000000009000000 ecam 0x0000004010000000"
+chk "platform: ACPI gic 0x0000000008000000 redist 0x00000000080A0000 uart 0x0000000009000000 ecam 0x0000004010000000"
 # The whole stack came up on the ACPI-derived config:
-chk "M2 GIC: GICv3"                        # GIC from MADT → interrupts live
+chk "gic: GICv3"                        # GIC from MADT → interrupts live
 # CPU topology (MADT) + PSCI (FADT): every CPU found, in the PSCI mask, online.
-chk_end "S0f OK: CPU topology ready detail=$CPUS"
-chk_end "S0g OK: PSCI discovery ready detail=$(((1 << CPUS) - 1))"
-chk_end "S1 OK: secondary CPUs online detail=$CPUS"
-chk "H2 OK: virtio-pci"                    # ECAM (MCFG) → PCI enumeration
+chk_end "CPU topology ready detail=$CPUS"
+chk_end "PSCI ready detail=$(((1 << CPUS) - 1))"
+chk_end "CPUs online detail=$CPUS"
+chk "virtio-rng: virtio-pci"                    # ECAM (MCFG) → PCI enumeration
 chk "net-dhcp OK: lease"                   # NIC over PCI → DHCP
 # RAM came from the loader's UEFI memory map, not the 256 MiB default: the VM
 # has 4 GiB at 0x4000_0000, so the run ends at 0x1_4000_0000 and the 3 GiB past
 # the 1 GiB linear map go through the high-RAM window.
 chk "RAM run 0x0000000040000000..0x0000000140000000, kernel RAM 4096 MiB"
-chk "LM4 vm: high-RAM window mapped, 3 GiB above 0x8000_0000"
-free_frames="$(sed -n 's/.*M4\.5 pmm: \([0-9]*\) free frames.*/\1/p' <<<"$clean" | head -1)"
+chk "vm: high-RAM window mapped, 3 GiB above 0x8000_0000"
+free_frames="$(sed -n 's/.*pmm: \([0-9]*\) free frames.*/\1/p' <<<"$clean" | head -1)"
 # 4 GiB is 1,048,576 frames; the kernel image, PMM metadata, base image and
 # firmware take a few tens of MiB.
 if [[ -z "$free_frames" || "$free_frames" -lt 1000000 ]]; then
@@ -95,9 +95,9 @@ fi
 
 if [[ "$ok" -eq 1 ]]; then
   echo "PASS: $CPUS CPU(s), kernel derived GIC/ECAM/UART/CPU/PSCI from ACPI and booted the stack (no FDT)"
-  grep -aF "M9 platform: ACPI" <<<"$clean" | head -1
-  grep -aE "UEFI memory map|M4\.5 pmm|pmm: kept" <<<"$clean" | head -3
+  grep -aF "platform: ACPI" <<<"$clean" | head -1
+  grep -aE "UEFI memory map|pmm|pmm: kept" <<<"$clean" | head -3
   exit 0
 fi
-echo "--- serial ---" >&2; grep -aiE 'M9|ACPI|M2 GIC|S0[fg] |S1 |H2 OK|net-dhcp|LM4|pmm|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
+echo "--- serial ---" >&2; grep -aiE 'platform:|gic:|smp:|virtio-rng|net-dhcp|vm:|pmm|panic|FAR_EL1' <<<"$clean" | tail -40 >&2
 exit 1

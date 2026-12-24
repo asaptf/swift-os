@@ -82,7 +82,7 @@ func gicInit() {
     if gicIsV3() {
         gicv3InitDistributor()
         gicInitCpuInterfaceForCurrentCpu()
-        uartPuts("M2 GIC: GICv3 dist ")
+        uartPuts("gic: GICv3 dist ")
         uartPutHex(gicdBase)
         uartPuts(" redist ")
         uartPutHex(gicrBase)
@@ -96,7 +96,7 @@ func gicInit() {
     // Enable both groups. On the non-secure GICv2 view, bit 0 enables Group 1.
     mmio_write32(gicdBase + gicdCtlr, 0x3)
     gicInitCpuInterfaceForCurrentCpu()
-    uartPuts("M2 GIC: GICv2 dist ")
+    uartPuts("gic: GICv2 dist ")
     uartPutHex(gicdBase)
     uartPuts(" cpu ")
     uartPutHex(giccBase)

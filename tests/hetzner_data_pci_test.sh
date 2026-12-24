@@ -73,7 +73,7 @@ fail() {
 }
 
 data_uuid() {
-  sed 's/\r//' "$1" 2>/dev/null | sed -n 's/^V2c root: uuid=\([0-9]*:[0-9]*\)$/\1/p' | tail -1
+  sed 's/\r//' "$1" 2>/dev/null | sed -n 's/^datafs: root uuid=\([0-9]*:[0-9]*\)$/\1/p' | tail -1
 }
 
 ssh_common=(-F /dev/null -p "$HOST_PORT" -o BatchMode=yes -o ConnectTimeout=90
@@ -102,9 +102,9 @@ start_boot() { local log="$1"
 }
 
 wait_boot_markers() {
-  await "M9 OK: hardware discovered from ACPI" 240 || fail "platform config did not come from ACPI"
-  await "V4: virtio-blk-pci disks enumerated" 120 || fail "virtio-blk-pci data disk not enumerated"
-  await "D1 OK: datafs mounted at /data" 120 || fail "datafs not mounted at /data"
+  await "platform: hardware discovered from ACPI" 240 || fail "platform config did not come from ACPI"
+  await "disk: virtio-blk-pci disks enumerated" 120 || fail "virtio-blk-pci data disk not enumerated"
+  await "datafs: mounted at /data" 120 || fail "datafs not mounted at /data"
   await "virtio-gpu: scanout console active" 200 || fail "virtio-gpu console did not come up (headless path)"
   await "net-dhcp OK: lease" 180 || fail "NIC behind PCIe root port did not get a DHCP lease"
   await "swos-init: supervision active" 180 || fail "swos-init did not autostart services"

@@ -76,7 +76,7 @@ func setupHighRamWindow() {
     let blocks = Int((highBytes + 0x3FFF_FFFF) / 0x4000_0000)   // ceil to 1 GiB
     highRamWindowBlocks = blocks
     mmu_map_high_ram_window(UInt64(blocks))
-    uartPuts("LM4 vm: high-RAM window mapped, ")
+    uartPuts("vm: high-RAM window mapped, ")
     uartPutUInt(UInt64(blocks))
     uartPuts(" GiB above 0x8000_0000\n")
 }

@@ -771,7 +771,7 @@ private func pkgActivateInstalledPayload(generation: UInt64,
     if !published { return Errno.noSpace.code }
     let mountRc = vfsMountActivePackageStore()
     if mountRc != 0 { return mountRc }
-    klog(.info, "pkg", "P3b: package installed and activated", generation)
+    klog(.info, "pkg", "package installed and activated", generation)
     return 0
 }
 
@@ -925,7 +925,7 @@ func pkgStoreRemove(nameVA: UInt) -> Int {
     if !pkgEnsureActivation(generation, append.activationOffset, append.activationSize) {
         return Errno.noSpace.code
     }
-    klog(.info, "pkg", "P4: package deactivated for next boot", generation)
+    klog(.info, "pkg", "package deactivated for next boot", generation)
     return 0
 }
 
@@ -1006,7 +1006,7 @@ func pkgStoreInit() {
     pkgStoreUnlock(daif)
 
     if activeGeneration != 0 && activation.inUse && pkgLoadActivation(activation) {
-        klog(.info, "pkg", "P3: package store active generation", activeGeneration)
+        klog(.info, "pkg", "package store active generation", activeGeneration)
     }
 }
 

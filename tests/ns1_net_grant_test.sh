@@ -26,9 +26,9 @@ guest_login root
 guest_run /bin/netmmapprobe
 
 guest_expect \
-  "net-a: virtio-net up, MAC 52:54:00:12:34:56" \
+  "net: virtio-net up, MAC 52:54:00:12:34:56" \
   "NS1 OK: virtio-net MMIO mapped from userland, MAC 52:54:00:12:34:56, DEVID verified" \
-  "net-a OK: ICMP echo reply from 10.0.2.2"
+  "net: ICMP echo reply from 10.0.2.2"
 guest_forbid \
   "netmmapprobe: net grant not usable" \
   "netmmapprobe: device_mmap failed" \

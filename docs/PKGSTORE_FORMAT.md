@@ -247,8 +247,8 @@ pkg files pkghello
 Expected serial markers include:
 
 ```text
-P3: package store active generation
-P3b: package installed and activated
+package store active generation
+package installed and activated
 ```
 
 ## Current Limits

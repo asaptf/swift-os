@@ -54,8 +54,8 @@ boot() {
       -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:22" \
       -display none -serial "file:$LOG" -monitor none > "$WORK/qemu-$1.log" 2>&1 & QP=$!
     await 'virtio-scsi: disk ready, target 0 LUN 1'
-    await 'D1 OK: datafs mounted at /data'
-    await 'D2 OK: data sync path ready'
+    await 'datafs: mounted at /data'
+    await 'datafs: data disk flush works'
     await 'sshd: listening on 22'
 }
 remote() {

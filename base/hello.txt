@@ -1,1 +1,1 @@
-M5 file: hello from VFS read()
+hello from the base image

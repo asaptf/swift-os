@@ -119,7 +119,7 @@ export const defaultQuickstart: QuickstartPage = {
 Password:
 Welcome to swift-os, root
 session: principal=1 session=1 caps=63
-M12c: shell ready`
+console-login: shell ready`
 				},
 				{
 					title: 'Look around',

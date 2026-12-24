@@ -101,7 +101,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### S5f — run-any EL0 placement policy (DONE, 2026-06-10)",
         target: "smp-test",
         targetFragments: ["./tests/smp_boot_test.sh"],
-        markerNeedles: ["S5g OK: default multi-CPU EL0 placement enabled"],
+        markerNeedles: ["CPUs that run processes"],
         docsNeedles: ["make smp-test"]
     ),
     Milestone(
@@ -110,7 +110,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### S5 aggregate readiness gate (DONE, 2026-06-10)",
         target: "s5-test",
         targetFragments: ["smp-test"],
-        markerNeedles: ["S5g OK: default multi-CPU EL0 placement enabled"],
+        markerNeedles: ["CPUs that run processes"],
         docsNeedles: ["make s5-test"]
     ),
     Milestone(

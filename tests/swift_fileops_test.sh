@@ -80,7 +80,7 @@ send_line '/bin/ls /tmp'
 send_line 'echo FILEOPS-DONE'
 send_line 'exit'
 await "FILEOPS-DONE" 180 || drive_fail "shell did not survive the file ops"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
@@ -89,11 +89,11 @@ QP=""
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
 # After `mv f g`, ls /tmp/d shows g (and not f).
-awk '/M11d: exec loaded from disk \/bin\/ls/{c++; next} c==1&&/^# /{c=0} c==1' <<<"$clean" | grep -qxF "g" \
+awk '/exec: loaded from disk \/bin\/ls/{c++; next} c==1&&/^# /{c=0} c==1' <<<"$clean" | grep -qxF "g" \
   || { echo "FAIL: mv did not rename f->g in /tmp/d" >&2; ok=0; }
 grep -qxF "hi" <<<"$clean"        || { echo "FAIL: mv did not preserve file content (cat g != hi)" >&2; ok=0; }
 # After rm g + rmdir d, ls /tmp must not list d (but keeps the boot-created note).
-awk '/M11d: exec loaded from disk \/bin\/ls/{c++; next} c==2&&/^# /{c=0} c==2' <<<"$clean" | grep -qxF "d" \
+awk '/exec: loaded from disk \/bin\/ls/{c++; next} c==2&&/^# /{c=0} c==2' <<<"$clean" | grep -qxF "d" \
   && { echo "FAIL: /tmp/d still present after rmdir" >&2; ok=0; }
 grep -qF "FILEOPS-DONE" <<<"$clean" || { echo "FAIL: shell did not survive the file ops" >&2; ok=0; }
 

@@ -101,7 +101,7 @@ await_clean_regex '^hello-from-vi$' 120 || drive_fail "saved file content was no
 send_line 'echo VI-DONE-MARKER'
 await "VI-DONE-MARKER" 90 || drive_fail "shell did not survive vi"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-
 stop_qemu
 QP=""

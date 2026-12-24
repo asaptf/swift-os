@@ -21,25 +21,24 @@ for file in "$KERNEL" "$DISK"; do
   [[ -f "$file" ]] || { echo "FAIL: $file missing (make selftest-kernel base-image)" >&2; exit 2; }
 done
 
-# A log line shows its detail value only when it is not 0.
-detail() { (( $1 == 0 )) || echo " detail=$1"; }
+# A log line shows its detail value only when it is not 0; without one, it ends there.
+detail() { if (( $1 == 0 )); then printf '\r'; else printf ' detail=%s\r' "$1"; fi; }
 
 expected_lines() {
   local cpu psci=$(( SMP_CPUS == 1 ? 0 : (1 << SMP_CPUS) - 1 ))
-  echo "[I] smp: S0g OK: PSCI discovery ready$(detail "$psci")"
+  echo "[I] smp: PSCI ready$(detail "$psci")"
   for (( cpu = 0; cpu < SMP_CPUS; cpu++ )); do
-    echo "[I] smp: S1 CPU online$(detail "$cpu")"
-    echo "[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$((cpu + 1))"
+    echo "[I] smp: CPU online$(detail "$cpu")"
+    echo "[I] smp: timer ticks on CPU$(detail "$cpu")"
   done
   cat <<LINES
-[I] platform: M9 OK: hardware discovered from device tree
-[I] smp: S0 OK: foundations ready
-[I] smp: S0d OK: per-CPU state ready
-[I] smp: S0f OK: CPU topology ready detail=$SMP_CPUS
-[I] smp: S1 OK: secondary CPUs online detail=$SMP_CPUS
-[I] smp: S2a OK: scheduler boundary held detail=$SMP_CPUS
-[I] smp: S3b OK: GIC SGI IPI substrate ready
-[I] smp: S5g OK: default multi-CPU EL0 placement enabled detail=$SMP_CPUS
+[I] platform: hardware discovered from device tree
+[I] smp: per-CPU state ready
+[I] smp: CPU topology ready detail=$SMP_CPUS
+[I] smp: CPUs online detail=$SMP_CPUS
+[I] smp: secondary CPUs wait for the scheduler detail=$SMP_CPUS
+[I] smp: every CPU answers interrupts
+[I] smp: CPUs that run processes detail=$SMP_CPUS
 [I] selftest: atomic operations work
 [I] selftest: a class instance is freed with its last reference
 [I] selftest: address spaces are separate and give their pages back
@@ -96,7 +95,7 @@ QEMU_PID=$!
 
 # init is started after the last self-test.
 for (( i = 0; i < BOOT_TIMEOUT * 10; i++ )); do
-  grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" && break
+  grep -qaE "panic:|init: starting /bin/swos-init" "$LOG" && break
   kill -0 "$QEMU_PID" 2>/dev/null || break
   sleep 0.1
 done
@@ -105,7 +104,7 @@ ok=1
 if grep -qa "panic:" "$LOG"; then
   echo "FAIL: the kernel panicked" >&2
   ok=0
-elif ! grep -qaF "swift-os M12c: starting swos-init" "$LOG"; then
+elif ! grep -qaF "init: starting /bin/swos-init" "$LOG"; then
   echo "FAIL: the self-tests did not finish in ${BOOT_TIMEOUT}s" >&2
   ok=0
 fi

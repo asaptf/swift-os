@@ -197,9 +197,9 @@ UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 Healthy serial markers include:
 
 ```text
-swift-os UEFI loader (M10)
+swift-os UEFI loader
 UEFI: kernel staged, launching
-Hello from Swift kernel
+swift-os: kernel started
 built-in shell (ash)
 ```
 

@@ -26,7 +26,7 @@ guest_login root
 guest_run /bin/netdriverprobe
 
 guest_expect \
-  "net-a OK: ICMP echo reply from 10.0.2.2" \
+  "net: ICMP echo reply from 10.0.2.2" \
   "NS2: userland virtio-net up on virtio-net.1" \
   "NS2 OK: userland virtio-net TX/RX — ARP reply, 10.0.2.2 is at 52:55:0a:00:02:02"
 guest_forbid \

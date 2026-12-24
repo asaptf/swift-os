@@ -62,7 +62,7 @@ await() {  # await MARKER [MAXSEC]
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (disk exec driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:/,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted/,$p' >&2 || true
   exit 1
 }
 
@@ -78,20 +78,20 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 printf 'ps\n' >&3
-await "M11d: exec loaded from disk /bin/ps" 60 || drive_fail "/bin/ps was not exec'd from disk"
+await "exec: loaded from disk /bin/ps" 60 || drive_fail "/bin/ps was not exec'd from disk"
 await "PID PPID STATE CMD" 60 || drive_fail "ps output missing"
 printf 'exit\n' >&3
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
 QP=""
 
 ok=1
-grep -qF "M11c: read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
-grep -qF "M11d: exec loaded from disk /bin/console-login" "$LOG" || { echo "FAIL: console-login was not loaded from disk" >&2; ok=0; }
-grep -qF "M11d: exec loaded from disk /bin/busybox" "$LOG" || { echo "FAIL: busybox was not loaded from disk" >&2; ok=0; }
-grep -qF "M11d: exec loaded from disk /bin/ps" "$LOG" || { echo "FAIL: /bin/ps was not exec'd from disk" >&2; ok=0; }
+grep -qF "read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
+grep -qF "exec: loaded from disk /bin/console-login" "$LOG" || { echo "FAIL: console-login was not loaded from disk" >&2; ok=0; }
+grep -qF "exec: loaded from disk /bin/busybox" "$LOG" || { echo "FAIL: busybox was not loaded from disk" >&2; ok=0; }
+grep -qF "exec: loaded from disk /bin/ps" "$LOG" || { echo "FAIL: /bin/ps was not exec'd from disk" >&2; ok=0; }
 grep -qE "PID +PPID +STATE +CMD" "$LOG" || { echo "FAIL: ps output missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
@@ -99,5 +99,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (disk exec region) ---" >&2
-sed 's/\r//' "$LOG" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG" | sed -n '/read-only base mounted/,$p' >&2
 exit 1

@@ -101,7 +101,7 @@ fi
 
 # The injector fires before the healthy-boot marker every boot, so the steady-state
 # path must never be reached.
-if grep -qF "starting swos-init" <<<"$clean"; then
+if grep -qF "init: starting /bin/swos-init" <<<"$clean"; then
   echo "FAIL: kernel reached the healthy-boot path; injector did not fire pre-healthy" >&2
   exit 1
 fi

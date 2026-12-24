@@ -65,7 +65,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -86,7 +86,7 @@ login() {
 
 # ---- Boot 1: media auto-mounts; seed a comment-only manifest -------------------
 start_boot "$WORK/b1.log" "$WORK/in1"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
+await "datafs: volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
 login
 send 'mkdir -p /data/.system'
 send 'echo "# v3b: persisted mounts are appended below" > /data/.system/mounts'
@@ -94,7 +94,7 @@ send 'sync'; send 'exit'; sleep 0.8; stop_qemu
 
 # ---- Boot 2: media unmounted; PERSIST mount writes through to the manifest ------
 start_boot "$WORK/b2.log" "$WORK/in2"
-await "V2 OK: mount manifest applied" 60 || fail "boot 2: manifest not read"
+await "mount: manifest applied" 60 || fail "boot 2: manifest not read"
 login
 # media must be unmounted at boot (manifest lists nothing for it).
 send 'cat /mnt/media/x 2>/dev/null || echo V3-MEDIA-UNMOUNTED'
@@ -102,7 +102,7 @@ await "V3-MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot
 # Runtime mount with PERSIST.
 send 'mountprobe mount media /mnt/store persist'
 await "MP: mount rc=0" 30 || fail "persist mount failed"
-await "V3 OK: mount persisted to manifest" 30 || fail "kernel did not report the persist write-through"
+await "mount: saved to the manifest" 30 || fail "kernel did not report the persist write-through"
 send "echo $FILEMARK > /mnt/store/keep.txt"
 # The manifest now carries the entry.
 send 'cat /data/.system/mounts'
@@ -111,8 +111,8 @@ send 'sync'; send 'exit'; sleep 0.8; stop_qemu
 
 # ---- Boot 3: the persisted entry re-mounts media at /mnt/store (no mountprobe) --
 start_boot "$WORK/b3.log" "$WORK/in3"
-await "V2 OK: mount manifest applied" 60 || fail "boot 3: manifest not read"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "boot 3: media not re-mounted from the manifest"
+await "mount: manifest applied" 60 || fail "boot 3: manifest not read"
+await "datafs: volume mounted under /mnt" 60 || fail "boot 3: media not re-mounted from the manifest"
 login
 send 'ls /mnt'
 await "store" 30 || fail "boot 3: media did not re-mount at /mnt/store"

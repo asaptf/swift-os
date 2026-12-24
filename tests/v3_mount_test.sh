@@ -66,7 +66,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -87,7 +87,7 @@ login() {
 
 # ---- Boot 1: media auto-mounts; write a comment-only manifest so it won't next --
 start_boot "$WORK/b1.log" "$WORK/in1"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
+await "datafs: volume mounted under /mnt" 60 || fail "media disk not auto-mounted on boot 1"
 login
 send 'mkdir -p /data/.system'
 send 'echo "# v3a: media is mounted at runtime, not at boot" > /data/.system/mounts'
@@ -97,7 +97,7 @@ send 'sync'; send 'exit'; sleep 0.8; stop_qemu
 
 # ---- Boot 2: media enumerated but unmounted; drive the runtime mount syscalls ---
 start_boot "$WORK/b2.log" "$WORK/in2"
-await "V2 OK: mount manifest applied" 60 || fail "boot 2: manifest not read from /data"
+await "mount: manifest applied" 60 || fail "boot 2: manifest not read from /data"
 login
 
 # media must NOT be mounted at boot (manifest authoritative, lists nothing).
@@ -107,7 +107,7 @@ await "V3-MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot
 # Runtime mount media at /mnt/store.
 send 'mountprobe mount media /mnt/store'
 await "MP: mount rc=0" 30 || fail "runtime mount(media -> /mnt/store) failed"
-await "V3 OK: runtime mount" 30 || fail "kernel did not report the runtime mount"
+await "mount: mounted at run time" 30 || fail "kernel did not report the runtime mount"
 send 'ls /mnt'
 await "store" 30 || fail "/mnt/store not present after runtime mount"
 
@@ -125,7 +125,7 @@ await "MP: unmount rc=-16" 30 || fail "busy unmount was NOT refused with EBUSY"
 send 'cd /'
 send 'mountprobe unmount /mnt/store'
 await "MP: unmount rc=0" 30 || fail "idle unmount did not succeed"
-await "V3 OK: runtime unmount" 30 || fail "kernel did not report the runtime unmount"
+await "mount: unmounted at run time" 30 || fail "kernel did not report the runtime unmount"
 send 'cat /mnt/store/v3.txt 2>/dev/null || echo V3-NO-STORE'
 await "V3-NO-STORE" 30 || fail "/mnt/store still reachable after unmount"
 send 'exit'; sleep 0.3; stop_qemu

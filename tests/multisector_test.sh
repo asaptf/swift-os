@@ -13,7 +13,7 @@
 #   - a small payload file (/etc/motd, < 1 sector)          -> motd content
 #   - busybox.elf (~1.1 MB ≈ 18 of the 64 KiB multi-sector chunks), loaded by
 #     execResolve via virtioBlkReadRange in one call: the ash shell only launches
-#     if that large, multi-chunk read is byte-exact -> "M12c: shell ready"
+#     if that large, multi-chunk read is byte-exact -> "console-login: shell ready"
 #
 # A regression in the multi-sector logic (off-by-one sector count, chunk-boundary
 # copy slip, capacity clamp) corrupts one of these.
@@ -28,7 +28,7 @@ guest_boot
 guest_login root    # loads busybox.elf
 guest_expect \
   "base image signature verified (ed25519)" \
-  "M11c: read-only base mounted from disk"
+  "read-only base mounted from disk"
 
 guest_run 'cat /etc/motd'
 guest_expect "Welcome to swift-os."

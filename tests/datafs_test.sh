@@ -86,7 +86,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.15; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -113,7 +113,7 @@ login() {  # walk the boot tty + login prompts to a root busybox shell
 
 # ---- Boot 1: create files under /data via real syscalls --------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted on boot 1"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted on boot 1"
 login
 send "echo $PERSISTMARK > /data/persist.txt"
 send 'mkdir /data/subdir'
@@ -130,7 +130,7 @@ stop_qemu
 
 # ---- Boot 2: same data disk, read the files back ---------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted on boot 2"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted on boot 2"
 login
 send 'cat /data/persist.txt'
 await "$PERSISTMARK" 30 || fail "/data/persist.txt did NOT survive reboot"

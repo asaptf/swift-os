@@ -7,7 +7,7 @@
 # (a separate signed SWOSBASE image carrying the model bundle + a MODEL-DISK-ID
 # sentinel). The kernel must mount the base as usual and graft the model disk at
 # /srv/models. Then, through the normal shell, it asserts:
-#   - the boot log reports "LM3b: model disk mounted read-only at /srv/models";
+#   - the boot log reports "model disk mounted read-only at /srv/models";
 #   - /srv/models/MODEL-DISK-ID reads back the provenance sentinel (so the files
 #     genuinely came from the model disk, not the base — the base has no such
 #     file); and
@@ -75,7 +75,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "LM3b: model disk mounted read-only at /srv/models" 60 \
+await "model disk mounted read-only at /srv/models" 60 \
   || drive_fail "kernel did not report the model disk mounted at /srv/models"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
@@ -91,7 +91,7 @@ exec 3>&-; stop_qemu; QP=""
 clean="$(sed 's/\r//' "$LOG")"
 
 ok=1
-grep -qF "LM3b: model disk mounted read-only at /srv/models" <<<"$clean" || { echo "FAIL: no mount log line" >&2; ok=0; }
+grep -qF "model disk mounted read-only at /srv/models" <<<"$clean" || { echo "FAIL: no mount log line" >&2; ok=0; }
 grep -qF "$SENTINEL" <<<"$clean" || { echo "FAIL: sentinel not read from /srv/models" >&2; ok=0; }
 grep -qF "model.bin" <<<"$clean" || { echo "FAIL: model.bin not listed under /srv/models" >&2; ok=0; }
 

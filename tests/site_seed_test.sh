@@ -117,7 +117,7 @@ curl_body() {  # curl_body OUTFILE  -> 0 if a non-empty body was fetched
 # `swupdate seed` runs inside swos-init, just before the login prompt — so we
 # log in first, then assert the seed message is already on the serial log.
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 1)"
 login
 await "swupdate: seed: seeded /data/www/current from baked default" 5 \
   || fail "boot 1 did not seed /data/www/current from the baked default"
@@ -133,7 +133,7 @@ stop_qemu
 # commands run promptly. We leave the disk in exactly the state a power loss
 # *between the two renames* would: current already moved to prev, next staged.
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 2)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 2)"
 login
 # Use the busybox applets (bare names), which handle -p / dir rename cleanly.
 send 'mkdir -p /data/www/next'
@@ -147,7 +147,7 @@ stop_qemu
 
 # ---- Boot 3: same disk -> seed recovers the interrupted swap ---------------
 start_boot "$WORK/boot3.log" "$WORK/in3"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 3)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 3)"
 login
 await "swupdate: seed: completed interrupted update (next -> current)" 5 \
   || fail "boot 3 did not recover the interrupted swap (next -> current)"

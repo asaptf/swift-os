@@ -224,8 +224,8 @@ flashing.
 - The Hetzner noVNC console **is** the diagnostic channel now (it shows the
   virtio-gpu boot log). Prefer reading it (screenshot) over hammering the server
   with SSH probe loops.
-- Boot log markers worth knowing: `M9 OK: hardware discovered from ACPI`,
-  `M2 GIC: GICv3`, `net-dhcp OK: lease …`, `swos-init: supervision active`,
+- Boot log markers worth knowing: `platform: hardware discovered from ACPI`,
+  `gic: GICv3`, `net-dhcp OK: lease …`, `swos-init: supervision active`,
   `sshd: listening on 22`, `sshd: authorized key matched`. Bad signs:
   `net: no virtio-net device attached`, `sshd: socket failed`,
   `panic: unexpected EL1 exception … FAR_EL1=0x80_…` (a PCI MMIO map gap).

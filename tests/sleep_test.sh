@@ -87,7 +87,7 @@ send_line 'busybox sleep 1'
 send_line 'echo BUSYBOX-SLEEP-DONE'
 await "BUSYBOX-SLEEP-DONE" 120 || true
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

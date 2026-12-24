@@ -58,7 +58,7 @@ private let bootPrincipal: UInt32 = 1
 private let bootSession: UInt32 = 1
 
 func securityInit() {
-    uartPuts("M12a security: boot principal console session 1\n")
+    uartPuts("security: boot principal console session 1\n")
 }
 
 func securityBootContext() -> ProcessSecurityContext {

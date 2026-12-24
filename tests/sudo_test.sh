@@ -114,7 +114,7 @@ send_line '/bin/id'
 await_count "principal=2(user) session=2 caps=0xe" 2 60 || drive_fail "elevated identity leaked into the login shell"
 
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

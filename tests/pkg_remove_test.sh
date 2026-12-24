@@ -73,7 +73,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (pkg remove driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:\|pkg /,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted\|pkg /,$p' >&2 || true
   echo "--- tail ---" >&2
   sed 's/\r//' "$LOG" 2>/dev/null | tail -120 >&2 || true
   exit 1
@@ -109,7 +109,7 @@ await "pkg: installed pkghello-1.0.0_1" 90 || drive_fail "pkg install did not co
 send_line 'pkg remove pkghello'
 await "pkg: deactivated pkghello (effective after reboot)" 90 || drive_fail "pkg remove did not deactivate package"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-
 stop_qemu
 QP=""
@@ -123,7 +123,7 @@ await "pkg: package not found" 60 || drive_fail "pkg info still saw removed pack
 send_line 'pkg files pkghello'
 await "pkg: package not installed" 60 || drive_fail "pkg files still saw removed package after reboot"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-
 stop_qemu
 QP=""
@@ -132,16 +132,16 @@ ok=1
 grep -qF "pkg: deactivated pkghello (effective after reboot)" "$LOG1" || {
   echo "FAIL: pkg remove output missing" >&2; ok=0;
 }
-grep -qF "P4: package deactivated for next boot" "$LOG1" || {
+grep -qF "package deactivated for next boot" "$LOG1" || {
   echo "FAIL: kernel did not append remove activation" >&2; ok=0;
 }
-grep -qF "P3: package store active generation" "$LOG2" || {
+grep -qF "package store active generation" "$LOG2" || {
   echo "FAIL: package store generation was not loaded after reboot" >&2; ok=0;
 }
 grep -qF "no packages installed" "$LOG2" || {
   echo "FAIL: empty post-remove package list missing" >&2; ok=0;
 }
-grep -qF "P3: package store payload mounted" "$LOG2" && {
+grep -qF "package store payload mounted" "$LOG2" && {
   echo "FAIL: removed package payload was mounted after reboot" >&2; ok=0;
 }
 grep -qF "panic:" "$LOG1" "$LOG2" && {
@@ -153,7 +153,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- first boot ---" >&2
-sed 's/\r//' "$LOG1" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG1" | sed -n '/read-only base mounted/,$p' >&2
 echo "--- second boot ---" >&2
-sed 's/\r//' "$LOG2" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG2" | sed -n '/read-only base mounted/,$p' >&2
 exit 1

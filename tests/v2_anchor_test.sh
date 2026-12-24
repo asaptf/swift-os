@@ -4,7 +4,7 @@
 # /data follows that specific disk regardless of attach/scan order — and on first
 # boot a blank disk is formatted as the root stamping the pinned UUID.
 #
-# The pin is hi=0x0A (10), lo=0x14 (20) -> the kernel reports `V2c root: uuid=20:10`.
+# The pin is hi=0x0A (10), lo=0x14 (20) -> the kernel reports `datafs: root uuid=20:10`.
 # Two blank, unlabeled data disks are attached. Boot 1 (order A,B) formats the
 # first as the pinned root and writes a marker to /data. Boot 2 SWAPS the disk
 # order (B,A): the pinned disk — now second in scan order — must still be /data
@@ -20,7 +20,7 @@ BASE_IMG="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
 PIN_HEX="000000000000000a0000000000000014"   # hi=0x0A=10, lo=0x14=20
-PIN_MARK="V2c root: uuid=20:10"
+PIN_MARK="datafs: root uuid=20:10"
 ANCHOR="swiftos-V2C-anchor-6h2n"
 
 [[ -f "$KERNEL" ]]   || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
@@ -64,7 +64,7 @@ await() { local marker="$1" max="${2:-60}" n=0
 send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 
 fail() { echo "FAIL: $1" >&2; echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/V2c/,$p' | tail -40 >&2 || true; exit 1; }
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true; exit 1; }
 
 # start_boot LOGFILE INFIFO DISK1 DISK2  (DISK1 is first in scan order)
 start_boot() { local log="$1" fifo="$2" d1="$3" d2="$4"
@@ -85,7 +85,7 @@ login() {
 
 # ---- Boot 1 (order A,B): format the pinned root, write an anchor file ---------
 start_boot "$WORK/b1.log" "$WORK/in1" "$DA" "$DB"
-await "V2c: kernel command line pins the /data root volume UUID" 60 || fail "boot 1: cmdline pin not parsed"
+await "platform: kernel command line pins the /data root volume UUID" 60 || fail "boot 1: cmdline pin not parsed"
 await "$PIN_MARK" 60 || fail "boot 1: /data not formatted with the pinned UUID"
 login
 send "echo $ANCHOR > /data/anchor.txt"

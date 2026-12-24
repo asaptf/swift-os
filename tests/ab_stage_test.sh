@@ -151,7 +151,7 @@ exec 3>&-; stop_qemu; QP=""
 boot_quiet
 await "update-store: SWOSBOOT manifest valid, active slot B" 60 || fail "boot2: slot B not active (activate did not persist)"
 await "base image signature verified (ed25519)" 60 || fail "boot2: staged slot B image did not verify (stage copy wrote a bad image)"
-await "M11c: read-only base mounted from disk" 30 || fail "boot2: staged slot B did not mount"
+await "read-only base mounted from disk" 30 || fail "boot2: staged slot B did not mount"
 if grep -qF "vfs: base image signature INVALID" "$LOG"; then
   fail "boot2: slot B failed verification — stage copy did not overwrite the corrupt image"
 fi
@@ -162,5 +162,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2
-sed 's/\r//' "$LOG" | grep -iE 'update-store|swos-update|swos-activate|signature|M11c' >&2 | tail -25
+sed 's/\r//' "$LOG" | grep -iE 'update-store|swos-update|swos-activate|signature|read-only base' >&2 | tail -25
 exit 1

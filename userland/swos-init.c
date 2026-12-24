@@ -463,7 +463,7 @@ int main(void) {
     // that exits during the session and applies the same rate-based restart
     // policy to any supervised children that may be in the table; when the login
     // child ends it exits with that code — so slot0 exits and the kernel prints
-    // "M12c: session ended" and restarts init exactly as before.
+    // "init: session ended" and restarts init exactly as before.
     puts_raw("swos-init: starting console-login session\n");
     int login = fork();
     if (login < 0) {

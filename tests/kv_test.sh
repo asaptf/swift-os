@@ -156,7 +156,7 @@ await_line_count "bye" 1 "$STEP_WAIT" || drive_fail "kv did not exit"
 send_line 'echo BACK-IN-SHELL'
 await_line_count "BACK-IN-SHELL" 1 "$STEP_WAIT" || drive_fail "shell did not run after kv"
 send_line 'exit'
-await "M12c: session ended" 60 || drive_fail "shell did not exit cleanly"
+await "init: session ended" 60 || drive_fail "shell did not exit cleanly"
 
 exec 3>&-
 stop_qemu

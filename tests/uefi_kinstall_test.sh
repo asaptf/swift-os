@@ -158,7 +158,7 @@ if [[ "$ok" -eq 1 ]]; then
   await "UEFI: kernel slot B integrity verified (sha256)" 120 \
     || fail "boot 2: loader did not integrity-verify slot B against the new manifest entry"
   await "UEFI: booted kernel slot B" 30 || fail "boot 2: loader did not boot slot B"
-  await "Hello from Swift kernel" 60 || fail "boot 2: the installed slot-B kernel did not start"
+  await "swift-os: kernel started" 60 || fail "boot 2: the installed slot-B kernel did not start"
   stop_qemu
 fi
 

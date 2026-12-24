@@ -27,7 +27,7 @@ guest_login root
 guest_run /bin/netsvc-demo
 
 guest_expect \
-  "net-a OK: ICMP echo reply from 10.0.2.2" \
+  "net: ICMP echo reply from 10.0.2.2" \
   "netsvc: ready gen 1" \
   "netsvc-demo: gen 1 relayed ARP reply, 10.0.2.2 is at 52:55:0a:00:02:02" \
   "netsvc-demo: service stopped; restarting next generation" \

@@ -83,7 +83,7 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/epcapprobe'
 await "EPCAP-OK n=" 60 || drive_fail "epcapprobe did not report EPCAP-OK"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

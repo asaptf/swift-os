@@ -93,7 +93,7 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-await "LM3b: model disk mounted read-only at /srv/models" 120 \
+await "model disk mounted read-only at /srv/models" 120 \
   || drive_fail "model disk not mounted at /srv/models"
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llmd'

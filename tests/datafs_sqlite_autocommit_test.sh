@@ -100,7 +100,7 @@ login() {
 }
 
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted"
 login
 
 # The exact failing sequence from D3 probes: default DELETE journal, two

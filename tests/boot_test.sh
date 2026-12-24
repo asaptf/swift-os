@@ -19,12 +19,12 @@ QEMU="${QEMU:-qemu-system-aarch64}"
 # Poll ceiling for the full pre-login demo sequence (role = BOOT_TIMEOUT).
 # Override via BOOT_TIMEOUT or legacy TIMEOUT.
 
-EXPECTS="${EXPECTS:-[I] platform: M9 OK: hardware discovered from device tree
+EXPECTS="${EXPECTS:-[I] platform: hardware discovered from device tree
 [I] vfs: base image signature verified (ed25519)
 hello from ELF userland
-M6 OK: ELF process exited, code 7
+hello OK: exited, code 7
 argv[1]=alpha
-M8a OK: argv delivered, argc=3
+argvdemo OK: argv delivered, argc=3
 SPAWN-ISO-PARENT-FD3
 SPAWN-ISO-OK
 SPAWN-EXPLICIT-OK
@@ -41,13 +41,13 @@ C4A-ENDPOINT-SEND-XFER-DENY-OK err=-13
 C4A-ENDPOINT-RECV-XFER-DENY-OK err=-13
 C4A-XFER-RIGHTS-OK
 spawndemo: C4A endpoint rights child exit status 2
-M8a OK: spawn parent exited, code 0
+spawndemo OK: parent exited, code 0
 M8c brk: heap read/write OK
 M8c brk: shrink and regrow OK
 M8c brk: refused grow OK
 newlib: malloc works
 newlib motd: Welcome to swift-os.
-M8c OK: newlib program exited, code 0
+newlibtest OK: exited, code 0
 A done
 B done
 [I] selftest: two busy processes shared CPU 0
@@ -63,24 +63,24 @@ C4A-XFER-READ-OK
 forkdemo: IPC-MOVE-ONLY-OK err=-9
 C4A-XFER-MOVE-OK
 forkdemo: parent waited child
-M8d OK: fork demo exited, code 0
-C2 OK: explicit handle inheritance preserved
-C4a OK: endpoint IPC moved handles safely
+forkdemo OK: exited, code 0
+handles OK: a child gets only the handles it was given
+handles OK: endpoint IPC moved handles safely
 execdemo: before execve
 argv[1]=exec-alpha
 argv[2]=exec-beta
-M8d exec OK: exec demo exited, code 3
+execdemo OK: exited, code 3
 fdopsdemo: dup/dup2 shared offsets OK
 fdopsdemo: pipe/poll/fork OK
 fdopsdemo: pipe-poll preemption stress OK
 fdopsdemo: rename/unlink/mkdir/rmdir OK
-M8e OK: fdops demo exited, code 0
-C1 OK: fds-as-handles preserved
-M12a security: boot principal console session 1
+fdopsdemo OK: exited, code 0
+handles OK: file descriptors behave as handles
+security: boot principal console session 1
 identitydemo: boot principal/session/caps OK
 identitydemo: child inherited security context
 identitydemo: parent observed inherited context
-M12a OK: identity demo exited, code 0
+identitydemo OK: exited, code 0
 [I] selftest: reclaim OK: no frame leak across fork/exec/exit/reap
 tmpfsdemo: deleted files OK
 [I] selftest: reclaim OK: no kernel heap leak across fork/exec/exit/reap
@@ -96,7 +96,7 @@ root     1     0 R    ps
 PID PPID STAT CMD
 1 0 R ps
 ps OK: Swift ps exited, code 0
-L0 kernel logger active
+kernel log active
 [E] log_filter: source override allows error
 [I] selftest: log levels decide what is logged
 log: recent
@@ -202,7 +202,7 @@ found=0
 for _ in $(seq 1 "$((BOOT_TIMEOUT * 10))"); do
     if forbidden_found; then found=2; break; fi
     # init is started after the last self-test.
-    finished=0; grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" 2>/dev/null && finished=1
+    finished=0; grep -qaE "panic:|init: starting /bin/swos-init" "$LOG" 2>/dev/null && finished=1
     if all_found; then found=1; break; fi
     (( finished )) && break
     kill -0 "$QEMU_PID" 2>/dev/null || break

@@ -8,8 +8,8 @@
 #   * finds the virtio-rng function, assigns its BARs (no firmware on the
 #     `-kernel` path), resolves the modern virtio capabilities, and
 #   * runs a full virtqueue round trip (descriptor → avail → notify → used),
-#     returning entropy bytes — printed as "H2 OK: virtio-pci rng exchanged a
-#     queue".
+#     returning entropy bytes — printed as "virtio-rng: virtio-pci queue
+#     works".
 # This is emitted during early driver bring-up, before the base FS / userland,
 # so no base image is needed.
 #
@@ -50,15 +50,15 @@ QP=$!
 
 n=0
 while (( n < 200 )); do
-  grep -qaF "H2 OK: virtio-pci rng exchanged a queue" "$LOG" 2>/dev/null && break
-  grep -qaF "H2 WARN" "$LOG" 2>/dev/null && break
+  grep -qaF "virtio-rng: virtio-pci queue works" "$LOG" 2>/dev/null && break
+  grep -qaF "virtio-rng: queue read came back short" "$LOG" 2>/dev/null && break
   grep -qaF "panic: unexpected EL1 exception" "$LOG" 2>/dev/null && break
   sleep 0.1; n=$((n + 1))
 done
 
-if grep -qaF "H2 OK: virtio-pci rng exchanged a queue" "$LOG"; then
+if grep -qaF "virtio-rng: virtio-pci queue works" "$LOG"; then
   echo "PASS: virtio-pci device discovered and exchanged a queue"
-  grep -aF "H2 OK: virtio-pci" "$LOG" | sed 's/\r//' | head -1
+  grep -aF "virtio-rng: virtio-pci" "$LOG" | sed 's/\r//' | head -1
   exit 0
 fi
 

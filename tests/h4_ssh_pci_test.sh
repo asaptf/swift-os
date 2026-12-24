@@ -124,5 +124,5 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 echo "--- ssh stdout ---" >&2; cat "$SSHOUT" >&2
 echo "--- ssh stderr ---" >&2; tail -20 "$SSHERR" >&2
-echo "--- serial ---" >&2; grep -iE 'net-|sshd:|swos-init:|panic|H2 OK|virtio-net' <<<"$clean" | tail -60 >&2
+echo "--- serial ---" >&2; grep -iE 'net-|sshd:|swos-init:|panic|virtio-rng|virtio-net' <<<"$clean" | tail -60 >&2
 exit 1

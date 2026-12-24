@@ -592,7 +592,7 @@ Useful markers:
 
 | Marker | Meaning |
 | --- | --- |
-| `M11c: read-only base mounted from disk` | Base image mounted from virtio-blk |
+| `read-only base mounted from disk` | Base image mounted from virtio-blk |
 | `swift-os login:` | `console-login` is running |
 | `Welcome to swift-os, root` | Authentication succeeded |
 | `httpd: listening on 8080` | HTTP server bound and entered its event loop |

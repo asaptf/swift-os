@@ -52,11 +52,11 @@ because SwiftOS does not persist guest logs across reboot.
 The ring-tail dump (`log: recent`) and the `LOG-EXPORT` sample come from the
 self-tests, which only `build/kernel-selftest.elf` contains. `make boot-test` builds
 and boots that kernel; `make run` and the raw QEMU command below boot the normal one,
-which prints no ring dump. `L0 kernel logger active` appears on every boot.
+which prints no ring dump. `kernel log active` appears on every boot.
 
 | Question | Capture | Expected markers | Proof |
 | --- | --- | --- | --- |
-| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`; `log: recent` from the self-test kernel | `make boot-test` |
+| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `kernel log active`; `log: recent` from the self-test kernel | `make boot-test` |
 | Did filtering suppress the right records? | Boot test output | `selftest: log levels decide what is logged`, and neither of the two hidden lines | `make boot-test` |
 | Did structured detail and context survive into the ring? | Ring-tail dump or export sample | `detail=...`, optional `pid=... principal=...` | `make boot-test` |
 | Did export serialization run? | `LOG-EXPORT-BEGIN` block | `source=log_export msg="tail serialization ready"` | `make boot-test` |
@@ -94,7 +94,7 @@ the evidence matters.
 Live kernel log lines use a compact shape:
 
 ```text
-[23] [I] sched: M4.5 sched: scheduler online detail=4
+[23] [I] sched: scheduler online, thread slots detail=4
 ```
 
 Fields:
@@ -278,7 +278,7 @@ panic triage recipe.
 Current kernel-side helpers include:
 
 ```swift
-klog(.info, "log", "L0 kernel logger active")
+klog(.info, "log", "kernel log active")
 klog(.info, "timer", "tick rate (Hz)", 100)
 klogRing(.info, "proc", "psinfo")
 klogSetMinLevel(.warn)
@@ -296,7 +296,7 @@ avoid heap allocation and remain safe in early boot and panic-adjacent paths.
 foundation through these markers:
 
 ```text
-L0 kernel logger active
+kernel log active
 [E] log_filter: source override allows error
 [I] selftest: log levels decide what is logged
 log: recent

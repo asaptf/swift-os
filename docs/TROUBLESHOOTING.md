@@ -45,7 +45,7 @@ signatures appear, start with the earliest one in the serial log or test output.
 | `stdio.h` missing, `libc.a` missing, or newlib include error | Host sysroot | `make newlib`, then `make build` | `make tools-check` output |
 | `build/busybox.elf` missing | Host userland prerequisite | `make busybox`, then `make base-image` | `test -f build/busybox.elf` |
 | QEMU prints nothing | Direct boot artifact or QEMU command | `make build base-image build/virt.dtb`, then `make run` | Full QEMU command and serial log |
-| Missing `M11c: read-only base mounted from disk` | Base image or virtio-blk attach | `make base-image`, then `./tests/vfs_disk_test.sh` | QEMU drive/device arguments |
+| Missing `read-only base mounted from disk` | Base image or virtio-blk attach | `make base-image`, then `./tests/vfs_disk_test.sh` | QEMU drive/device arguments |
 | Login rejected for seeded users | Password changed earlier on the reused `/data` disk, identity store edit, or stale base image | See [Known Seeded Credentials](#known-seeded-credentials), then `./tests/console_login_test.sh` | `base/etc/swos/passwd` diff if changed |
 | `permission denied (need capConsole)` | Update command under wrong authority | Log in as `root`, run `id`, then retry the update command | `./tests/reboot_test.sh` if the capConsole gate itself changed |
 | `socket failed` | Missing NIC, missing `capNet`, or unsupported socket path | Boot a networking profile and run `id` | Network QEMU command and service marker |
@@ -176,7 +176,7 @@ If using a hand-written QEMU command, confirm it includes:
 Look for:
 
 ```text
-M11c: read-only base mounted from disk
+read-only base mounted from disk
 ```
 
 If it is missing, rebuild the base image:
@@ -597,8 +597,8 @@ pkg install pkghello
 The serial log should include:
 
 ```text
-P3: package store active generation
-P3: package store payload mounted
+package store active generation
+package store payload mounted
 pkg: catalog updated
 depends: pkgdep
 pkg: installed pkgdep-1.0.0_1

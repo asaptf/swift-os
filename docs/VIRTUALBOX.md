@@ -129,9 +129,9 @@ The useful lines begin with `UEFI:`. A healthy QEMU+AAVMF reference run looks
 like:
 
 ```text
-swift-os UEFI loader (M10)
+swift-os UEFI loader
 UEFI: kernel staged, launching
-Hello from Swift kernel
+swift-os: kernel started
 ```
 
 On VirtualBox, the most useful evidence is whether any loader text appears at

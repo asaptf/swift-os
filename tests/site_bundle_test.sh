@@ -117,7 +117,7 @@ curl_body() {  # curl_body OUTFILE — tolerant of a slow boot/nginx start under
 
 # ---- Boot 1: reject tampered bundle, apply the valid one -------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 1)"
 login
 await "swupdate: seed: seeded /data/www/current from baked default" 5 \
   || fail "boot 1 did not seed the baked default"
@@ -164,7 +164,7 @@ stop_qemu
 
 # ---- Boot 2: applied content persists across reboot ------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 2)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 2)"
 login
 await "swupdate: seed: /data/www/current present" 30 \
   || fail "boot 2 did not find the persisted docroot"

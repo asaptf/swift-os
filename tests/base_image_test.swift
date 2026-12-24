@@ -115,7 +115,7 @@ struct BaseImageTest {
         guard String(decoding: motd.data, as: UTF8.self) == "Welcome to swift-os.\n" else { fail("bad motd") }
         guard String(decoding: hostname.data, as: UTF8.self) == "swiftos\n" else { fail("bad hostname") }
         guard String(decoding: readme.data, as: UTF8.self) == "swift-os read-only base fs\n" else { fail("bad readme") }
-        guard String(decoding: hello.data, as: UTF8.self) == "M5 file: hello from VFS read()\n" else { fail("bad hello") }
+        guard String(decoding: hello.data, as: UTF8.self) == "hello from the base image\n" else { fail("bad hello") }
 
         for exe in [busybox, identitydemo, ps] {
             guard exe.data.count > 4 else { fail("\(exe.path) too short") }

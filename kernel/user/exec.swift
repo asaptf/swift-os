@@ -75,7 +75,7 @@ private func readProgram(_ path: StaticString) -> ProgramImage? {
 /// embedded blob is gone — every boot medium supplies a base image.
 func loadProgramImage(_ path: StaticString) -> ProgramImage? {
     guard let image = readProgram(path) else { return nil }
-    uartPuts("M11d: exec loaded from disk ")
+    uartPuts("exec: loaded from disk ")
     uartPuts(path)
     uartPuts("\n")
     return image
@@ -85,7 +85,7 @@ func loadProgramImage(_ path: StaticString) -> ProgramImage? {
 /// launcher (main.swift).
 func resolveBusyboxImage() -> ProgramImage? {
     guard let image = readProgram("/bin/busybox") else { return nil }
-    uartPuts("M11d: busybox loaded from disk (/bin/busybox)\n")
+    uartPuts("exec: loaded from disk /bin/busybox\n")
     return image
 }
 
@@ -127,7 +127,7 @@ func execResolve(_ pathVA: UInt) -> ProgramImage? {
     }
     guard let path = userCString(pathVA),
           let image = readProgram(path, honorSetuid: true) else { return nil }
-    uartPuts("M11d: exec loaded from disk ")
+    uartPuts("exec: loaded from disk ")
     uartPutsCString(path)
     uartPuts("\n")
     return image

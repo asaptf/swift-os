@@ -310,9 +310,9 @@ Healthy serial output includes:
 
 ```text
 net-dhcp OK: lease 10.0.2.15 gateway 10.0.2.2 dns 10.0.2.3
-net-a: virtio-net up, MAC
-net-a: ARP reply, 10.0.2.2 is at
-net-a OK: ICMP echo reply from 10.0.2.2
+net: virtio-net up, MAC
+net: ARP reply, 10.0.2.2 is at
+net: ICMP echo reply from 10.0.2.2
 ```
 
 These markers prove that the driver attached, ARP resolved the slirp gateway,

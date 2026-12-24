@@ -76,7 +76,7 @@ send_line '/bin/node -e "console.log(6*7)"'
 await "42" 120 || drive_fail "node -e did not evaluate 6*7"
 
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-; stop_qemu; QP=""
 clean="$(sed 's/\r//' "$LOG")"

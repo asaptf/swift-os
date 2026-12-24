@@ -68,7 +68,7 @@ send_line '/bin/deviceauthdemo'
 await "C5g OK: non-console principal cannot discover or claim device grants" 60 \
   || drive_fail "device authority capability probe did not finish cleanly"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

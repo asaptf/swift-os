@@ -140,7 +140,7 @@ for boot in $(seq 1 "$MAX_BOOTS"); do
   if [[ "$rc" -eq 0 ]]; then break; fi
   if [[ "$rc" -eq 1 ]]; then
     echo "--- serial (passwd region) ---" >&2
-    sed 's/\r//' "$LOG" | sed -n '/M12c: shell ready/,$p' | tail -40 >&2
+    sed 's/\r//' "$LOG" | sed -n '/console-login: shell ready/,$p' | tail -40 >&2
     cleanup_attempt; exit 1
   fi
   echo "  (shell did not start — pre-existing base+data race; retrying a fresh boot)" >&2

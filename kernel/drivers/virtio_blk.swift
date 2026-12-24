@@ -811,7 +811,7 @@ func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
             }
             k += 1
         }
-        if found > 0 { uartPuts("V4: virtio-blk-pci disks enumerated\n") }
+        if found > 0 { uartPuts("disk: virtio-blk-pci disks enumerated\n") }
     }
 
     // Hetzner's system disk is virtio-scsi, unlike optional virtio-blk volumes.

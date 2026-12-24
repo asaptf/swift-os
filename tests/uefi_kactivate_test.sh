@@ -116,7 +116,7 @@ boot_quiet
 await "UEFI: kernel A/B manifest active slot A" 90 || fail "boot2: signed manifest did not remain active slot A"
 await "UEFI: kernel boot-state active slot B" 30 || fail "boot2: kernel-state did not activate slot B"
 await "UEFI: booted kernel slot B" 30 || fail "boot2: loader did not boot slot B"
-await "Hello from Swift kernel" 60 || fail "boot2: kernel did not start from slot B"
+await "swift-os: kernel started" 60 || fail "boot2: kernel did not start from slot B"
 if grep -qF "UEFI: kernel manifest signature INVALID" "$LOG"; then
   fail "boot2: flipped manifest failed signature verification"
 fi
@@ -127,5 +127,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2
-sed 's/\r//' "$LOG" | grep -iE 'UEFI:|kernel-store|swos-kactivate|Hello from Swift' >&2 | tail -25
+sed 's/\r//' "$LOG" | grep -iE 'UEFI:|kernel-store|swos-kactivate|kernel started' >&2 | tail -25
 exit 1

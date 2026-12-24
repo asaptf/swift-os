@@ -81,7 +81,7 @@ boot_once "UEFI: kernel slot A boot attempt 0x0000000000000003" || fail "boot 3:
 # the kill landed first and this test failed while the rollback it exercises had
 # worked perfectly. The loader-side assertions below are greps, so they are
 # already in the log by the time the kernel speaks.
-boot_once "Hello from Swift kernel" || fail "boot 4: slot B kernel did not start"
+boot_once "swift-os: kernel started" || fail "boot 4: slot B kernel did not start"
 grep -qF "rolling back to slot B" "$LOG" || fail "boot 4: no rollback log"
 grep -qF "UEFI: booted kernel slot B" "$LOG" || fail "boot 4: loader did not roll back to slot B"
 

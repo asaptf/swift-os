@@ -53,6 +53,21 @@ func emptyEndlessLoops(_ file: SourceFile) -> [String] {
 /// integer widths.
 let milestoneCode = #"((?!U(8|16|32|64))[SMCDHKPU]\d{1,2}[a-h]?|(NS|LA|QW)\d)"#
 
+/// Milestone codes in string literals, which end up in the log. `\n` may stand right
+/// before one.
+func codesInStrings(_ file: SourceFile) -> [String] {
+    let literal = regex(#""(\\.|[^"\\])*""#)
+    let code = regex(#"(\b|\\n)(\#(milestoneCode)|[LV]\d[a-h]?|LM\d[a-h]?|USB\d|net-[a-h]\d?)\b"#)
+    return file.lines.enumerated().compactMap { index, line in
+        let source = line.components(separatedBy: " //")[0]
+        let range = NSRange(source.startIndex..., in: source)
+        let found = literal.matches(in: source, range: range).contains {
+            matches(String(source[Range($0.range, in: source)!]), code)
+        }
+        return found ? "\(file.path):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))" : nil
+    }
+}
+
 let functionStart = regex(#"^\s*(@\w+(\([^)]*\))?\s+)*((private|fileprivate|static|mutating)\s+)*func\s+\w+"#)
 let functionLineLimit = 100
 
@@ -78,9 +93,12 @@ let rules = [
          advice: "name what it does, not when it was written",
          find: linesMatching(regex(
             #"\b(func|var|let|struct|enum|class)\s+(\w*[a-z]\#(milestoneCode)(?=[A-Z]|\b)|[smcdhkp]\d{1,2}[a-h]?(?=[A-Z]))"#))),
-    Rule(name: "milestone code in a comment", budget: 478,
+    Rule(name: "milestone code in a comment", budget: 476,
          advice: "explain the code; docs/NOTES.md keeps the history",
          find: linesMatching(regex(#"//.*\b(\#(milestoneCode)|V[0-7][a-h]?|TH\d|OS-\d\w*|SU-[ABC]|PT\d\w?|HC\d+)\b"#))),
+    Rule(name: "milestone code in a string", budget: 0,
+         advice: "write \"subsystem: what happened\"",
+         find: codesInStrings),
     Rule(name: "function over \(functionLineLimit) lines", budget: 20,
          advice: "split it by responsibility",
          find: longFunctions),

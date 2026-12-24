@@ -335,8 +335,8 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
 The serial log should include package-store activation markers:
 
 ```text
-P3: package store active generation
-P3: package store payload mounted
+package store active generation
+package store payload mounted
 ```
 
 Log in as `root` and run:

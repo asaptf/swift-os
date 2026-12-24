@@ -68,7 +68,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (pkg install driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:\|pkg /,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted\|pkg /,$p' >&2 || true
   echo "--- tail ---" >&2
   sed 's/\r//' "$LOG" 2>/dev/null | tail -120 >&2 || true
   exit 1
@@ -105,21 +105,21 @@ await "/usr/bin/pkghello" 60 || drive_fail "pkg files did not list installed pay
 send_line '/usr/bin/pkghello'
 await "pkghello: hello from package overlay" 60 || drive_fail "/usr/bin/pkghello did not execute after install"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
 QP=""
 
 ok=1
-grep -qF "M11c: read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
+grep -qF "read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
 grep -qF "pkg: installed pkghello-1.0.0_1" "$LOG" || { echo "FAIL: pkg install output missing" >&2; ok=0; }
 grep -qF "pkg: package not installed" "$LOG" || { echo "FAIL: pkg files missing-package rejection missing" >&2; ok=0; }
 grep -qF "pkg: package not found" "$LOG" || { echo "FAIL: pkg info missing-package rejection missing" >&2; ok=0; }
 grep -qF "source: installed" "$LOG" || { echo "FAIL: pkg info installed metadata missing" >&2; ok=0; }
 grep -qF "/usr/bin/pkghello" "$LOG" || { echo "FAIL: pkg files output missing" >&2; ok=0; }
-grep -qF "P3b: package installed and activated" "$LOG" || { echo "FAIL: kernel did not activate installed package" >&2; ok=0; }
-grep -qF "P3b: package store payload live-mounted" "$LOG" || { echo "FAIL: live package-store mount missing" >&2; ok=0; }
+grep -qF "package installed and activated" "$LOG" || { echo "FAIL: kernel did not activate installed package" >&2; ok=0; }
+grep -qF "package store payload live-mounted" "$LOG" || { echo "FAIL: live package-store mount missing" >&2; ok=0; }
 grep -qF "pkghello: hello from package overlay" "$LOG" || { echo "FAIL: pkghello output missing" >&2; ok=0; }
 grep -qF "panic:" "$LOG" && { echo "FAIL: kernel panic during pkg install" >&2; ok=0; }
 
@@ -128,5 +128,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (pkg install region) ---" >&2
-sed 's/\r//' "$LOG" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG" | sed -n '/read-only base mounted/,$p' >&2
 exit 1

@@ -93,7 +93,7 @@ exec 3<>"$INFIFO"
 # Login only — stackovf is the login shell and runs immediately after auth.
 console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
-await "M11d: exec loaded from disk /bin/stackovf" 90 || drive_fail "stackovf did not execute"
+await "exec: loaded from disk /bin/stackovf" 90 || drive_fail "stackovf did not execute"
 await "STACKOVF-START deliberate recursion" 30 || drive_fail "stackovf did not start recursion"
 # SIGSEGV = 11 = 0xb. First-line prefix through FAR_EL1 must stay intact.
 await "EL0 fault -> terminate proc by signal 0x000000000000000B" 60 \

@@ -109,7 +109,7 @@ await_regex '^ *PID +PPID +STATE +CMD$' 20 || drive_fail "ps output missing"
 send_line '/bin/id'
 await "principal=1(root) session=1 caps=0x3f" 20 || drive_fail "/bin/id output missing"
 send_line 'exit'
-await "M12c: session ended" 20 || drive_fail "shell did not exit cleanly"
+await "init: session ended" 20 || drive_fail "shell did not exit cleanly"
 
 exec 3>&-
 stop_qemu
@@ -117,7 +117,7 @@ QP=""
 
 ok=1
 clean="$(sed 's/\r//' "$LOG")"
-grep -qF "M12c: shell ready" <<<"$clean" || { echo "FAIL: no busybox ash banner" >&2; ok=0; }
+grep -qF "console-login: shell ready" <<<"$clean" || { echo "FAIL: no busybox ash banner" >&2; ok=0; }
 grep -qF "M8-BUSYBOX-OK" <<<"$clean"        || { echo "FAIL: echo applet" >&2; ok=0; }
 grep -qF "readme.txt" <<<"$clean"           || { echo "FAIL: ls applet (dir listing)" >&2; ok=0; }
 grep -qF "Welcome to swift-os." <<<"$clean" || { echo "FAIL: cat applet" >&2; ok=0; }

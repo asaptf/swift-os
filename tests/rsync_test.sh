@@ -131,7 +131,7 @@ await "rsync 3.4.1 swift-os static no-tls no-xattr no-acl" 60 || drive_fail "rsy
 send_line "pkg list"
 await "rsync-3.4.1_1" 60 || drive_fail "installed rsync package not listed"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_all

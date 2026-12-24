@@ -79,7 +79,7 @@ await "can't open '/'" 60 || drive_fail "listing / was not denied"
 send_line '/bin/id'
 await "principal=3 session=3 caps=0x2" 60 || drive_fail "/bin/id did not report the guest context"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

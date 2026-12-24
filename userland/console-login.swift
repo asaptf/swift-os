@@ -170,7 +170,7 @@ private func tryAuthenticate(_ s: UnsafeMutableRawPointer, _ baseLen: Int,
             shell[n] = 0
             // Emit the "shell ready" marker BEFORE exec so test harnesses can detect
             // a successful login regardless of which shell is launched.
-            swiftos_puts("M12c: shell ready\n")
+            swiftos_puts("console-login: shell ready\n")
             _ = swiftos_ignore_interrupt(0) // the shell and its commands want Ctrl-C
             _ = swiftos_exec_shell(UnsafeRawPointer(shell.baseAddress!).assumingMemoryBound(to: CChar.self))
             _ = swiftos_ignore_interrupt(1)

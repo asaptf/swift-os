@@ -83,7 +83,7 @@ await "S4F-TMPFS-CLEAN" 60 || drive_fail "tmpfs churn left stale directories"
 send_line 'echo S4F-RESOURCE-STRESS-DONE'
 await "S4F-RESOURCE-STRESS-DONE" 60 || drive_fail "resource stress completion marker missing"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

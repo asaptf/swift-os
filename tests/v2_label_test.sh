@@ -6,7 +6,7 @@
 # The second data disk is provisioned offline with the SWDATAFS magic plus a
 # label "media" stamped into the superblock. The kernel formats it on first boot
 # (generating the UUID, preserving the label), mounts it at /mnt/media, and
-# reports `V2 vol: uuid=<lo>:<hi> labellen=5`. After a reboot against the same
+# reports `datafs: volume uuid=<lo>:<hi> labellen=5`. After a reboot against the same
 # disk the volume is re-mounted at /mnt/media with the SAME UUID and the file
 # written under it survives.
 
@@ -67,12 +67,12 @@ await() {  # await MARKER [MAXSEC]
   return 1
 }
 send() { printf '%s\n' "$1" >&3; sleep 0.15; }
-uuid_of() { sed 's/\r//' "$1" | sed -n 's/.*V2 vol: uuid=\([0-9]*:[0-9]*\) labellen=\([0-9]*\).*/\1 \2/p' | head -1; }
+uuid_of() { sed 's/\r//' "$1" | sed -n 's/.*datafs: volume uuid=\([0-9]*:[0-9]*\) labellen=\([0-9]*\).*/\1 \2/p' | head -1; }
 
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -101,7 +101,7 @@ login() {
 
 # ---- Boot 1: label-driven mount + write a file -----------------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "labeled volume not mounted on boot 1"
+await "datafs: volume mounted under /mnt" 60 || fail "labeled volume not mounted on boot 1"
 login
 send 'ls /mnt'
 await "$LABEL" 30 || fail "volume did not mount at /mnt/$LABEL (label-driven naming failed)"
@@ -112,14 +112,14 @@ send 'exit'
 sleep 0.5
 stop_qemu
 UUID1="$(uuid_of "$WORK/boot1.log")"
-[[ -n "$UUID1" ]] || fail "no 'V2 vol: uuid=' marker on boot 1"
+[[ -n "$UUID1" ]] || fail "no 'datafs: volume uuid=' marker on boot 1"
 LO1="${UUID1%%:*}"; REST1="${UUID1#*:}"; HI1="${REST1%% *}"; LLEN1="${UUID1##* }"
 [[ "$LLEN1" == "5" ]] || fail "boot 1 labellen=$LLEN1, expected 5"
 [[ "$LO1:$HI1" != "0:0" ]] || fail "boot 1 UUID is zero (not generated)"
 
 # ---- Boot 2: same disks, label mount + UUID stable + file survives ---------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "labeled volume not mounted on boot 2"
+await "datafs: volume mounted under /mnt" 60 || fail "labeled volume not mounted on boot 2"
 login
 send 'ls /mnt'
 await "$LABEL" 30 || fail "volume did not re-mount at /mnt/$LABEL on boot 2"

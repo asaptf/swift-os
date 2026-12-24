@@ -73,12 +73,12 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 if (( SMP_CPUS > 1 )); then
-  grep -qF "S1 OK: secondary CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
+  grep -qF "CPUs online detail=$SMP_CPUS" "$LOG" || drive_fail "kernel did not bring up $SMP_CPUS CPUs"
 fi
 send_line '/bin/ptysigprobe'
 await "PTYSIGPROBE-OK" 120 || drive_fail "/bin/ptysigprobe did not report success"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

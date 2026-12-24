@@ -80,7 +80,7 @@ await() {
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (pkg repo driver) ---" >&2
-  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M11c:\|pkg /,$p' >&2 || true
+  sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/read-only base mounted\|pkg /,$p' >&2 || true
   echo "--- http server ---" >&2
   sed -n '1,120p' "$HTTPLOG" >&2 || true
   echo "--- tail ---" >&2
@@ -183,7 +183,7 @@ await "pkg: catalog updated http://10.0.2.2:$PORT/badhash/aarch64/current" 120 |
 send_line 'pkg install pkgbad'
 await "pkg: package SHA-256 mismatch" 120 || drive_fail "package hash mismatch was not rejected"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_all
@@ -191,7 +191,7 @@ QP=""; HTTPPID=""
 
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
-grep -qF "M11c: read-only base mounted from disk" <<<"$clean" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
+grep -qF "read-only base mounted from disk" <<<"$clean" || { echo "FAIL: base was not mounted from disk" >&2; ok=0; }
 grep -qF "pkg: catalog updated" <<<"$clean" || { echo "FAIL: pkg update output missing" >&2; ok=0; }
 grep -qF "pkg: catalog expired" <<<"$clean" || { echo "FAIL: expired catalog rejection missing" >&2; ok=0; }
 grep -qF "pkg: catalog incompatible" <<<"$clean" || { echo "FAIL: incompatible catalog rejection missing" >&2; ok=0; }
@@ -202,7 +202,7 @@ grep -qF "pkg: installed pkgdep-1.0.0_1" <<<"$clean" || { echo "FAIL: dependency
 grep -qF "pkg: installed pkghello-1.0.0_1" <<<"$clean" || { echo "FAIL: repo pkg install output missing" >&2; ok=0; }
 grep -qF "/usr/bin/pkgdep" <<<"$clean" || { echo "FAIL: pkg files dependency output missing" >&2; ok=0; }
 grep -qF "/usr/bin/pkghello" <<<"$clean" || { echo "FAIL: pkg files package output missing" >&2; ok=0; }
-grep -qF "P3b: package installed and activated" <<<"$clean" || { echo "FAIL: kernel did not activate installed package" >&2; ok=0; }
+grep -qF "package installed and activated" <<<"$clean" || { echo "FAIL: kernel did not activate installed package" >&2; ok=0; }
 grep -qF "pkghello: hello from package overlay" <<<"$clean" || { echo "FAIL: pkghello output missing" >&2; ok=0; }
 grep -qF "panic:" <<<"$clean" && { echo "FAIL: kernel panic during repo pkg install" >&2; ok=0; }
 grep -qF "GET /expired/aarch64/current/catalog.signed" "$HTTPLOG" || { echo "FAIL: expired catalog request missing" >&2; ok=0; }
@@ -217,7 +217,7 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (pkg repo region) ---" >&2
-sed 's/\r//' "$LOG" | sed -n '/M11c:/,$p' >&2
+sed 's/\r//' "$LOG" | sed -n '/read-only base mounted/,$p' >&2
 echo "--- http server ---" >&2
 sed -n '1,120p' "$HTTPLOG" >&2 || true
 exit 1

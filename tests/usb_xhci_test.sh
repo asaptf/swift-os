@@ -55,20 +55,20 @@ await() {  # await MARKER [MAXSEC]
   -device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0 \
   -kernel "$KERNEL" >"$LOG" 2>&1 &
 QP=$!
-await "USB1 OK: xHCI up" 30 || true
+await "usb: xHCI up" 30 || true
 sleep 1
 stop_qemu
 QP=""
 
 ok=1
-grep -qE "USB1: xHCI [0-9a-fx]+ at" "$LOG" || { echo "FAIL: xHCI controller not found on PCI" >&2; ok=0; }
-grep -qF "USB1 OK: xHCI up" "$LOG"        || { echo "FAIL: xHCI controller did not reach running state" >&2; ok=0; }
-grep -qF "USB1: device connected on xHCI port" "$LOG" || { echo "FAIL: USB keyboard not detected on any port" >&2; ok=0; }
+grep -qE "usb: xHCI [0-9a-fx]+ at" "$LOG" || { echo "FAIL: xHCI controller not found on PCI" >&2; ok=0; }
+grep -qF "usb: xHCI up" "$LOG"        || { echo "FAIL: xHCI controller did not reach running state" >&2; ok=0; }
+grep -qF "usb: device connected on xHCI port" "$LOG" || { echo "FAIL: USB keyboard not detected on any port" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
   echo "PASS: xHCI brought up over PCIe, USB keyboard detected (USB M1 acceptance)"
 else
   echo "----- guest log -----" >&2
-  grep -E "USB1|M9 platform|panic" "$LOG" >&2 || true
+  grep -E "usb:|platform:|panic" "$LOG" >&2 || true
   exit 1
 fi

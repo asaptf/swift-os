@@ -67,7 +67,7 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/simdprobe'
 await "SIMDPROBE: ALL OK" 60 || await "SIMDPROBE: MISMATCH FOUND" 5 || drive_fail "simdprobe printed no verdict"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-; stop_qemu; QP=""
 clean="$(sed 's/\r//' "$LOG")"

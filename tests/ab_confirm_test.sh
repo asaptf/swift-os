@@ -99,7 +99,7 @@ exec 3>&-; stop_qemu; QP=""
 # --- Boot 2: confirmed slot is trusted, records no new attempt ---------------
 boot_quiet
 await "active slot A gen 1 confirmed" 60 || fail "boot2: slot A not CONFIRMED (confirm did not persist)"
-await "M11c: read-only base mounted from disk" 30 || fail "boot2: base did not mount"
+await "read-only base mounted from disk" 30 || fail "boot2: base did not mount"
 if grep -qF "recorded boot attempt" "$LOG"; then
   fail "boot2: a CONFIRMED slot still recorded a boot attempt"
 fi

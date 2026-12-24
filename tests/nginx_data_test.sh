@@ -102,7 +102,7 @@ curl_marker() {  # returns 0 if the page with MARK is fetched within the window
 
 # ---- Boot 1: create the web root on /data and serve it ---------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 1)"
 login
 send 'mkdir -p /data/www /data/logs'
 send "echo $MARK > /data/www/index.html"
@@ -115,7 +115,7 @@ stop_qemu
 
 # ---- Boot 2: same data disk, content must persist --------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 2)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 2)"
 login
 send "/sbin/nginx -c $CONF &"
 sleep 1

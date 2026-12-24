@@ -11,16 +11,16 @@
 /// not draw from the PMM). DTB parsing runs before this, so the parser avoids
 /// large value-copy layouts that would make Swift emit unaligned wide loads.
 private func enableMMU() {
-    uartPuts("swift-os M3: enabling MMU\n")
+    uartPuts("mmu: enabling\n")
     mmu_init_identity_map()
     // LM4: map RAM above the 1 GiB linear boundary into the high-RAM window so it
     // is usable for bulk user data pages (a real model). No-op when RAM ≤ 1 GiB.
     setupHighRamWindow()
-    uartPuts("M3 probe: page tables initialized\n")
+    uartPuts("mmu: page tables ready\n")
     mmu_configure_translation()
-    uartPuts("M3 probe: translation registers configured\n")
+    uartPuts("mmu: translation registers set\n")
     mmu_enable_sctlr()
-    uartPuts("M3 probe: MMU enable returned\n")
+    uartPuts("mmu: enabled\n")
 
     if mmu_is_enabled() == 0 {
         kpanic("MMU did not enable")
@@ -35,12 +35,12 @@ private func runFsyncProbeD2() {
     if !virtioBlkDataAvailable() { return }
     let rc = virtioBlkDataFlush()
     if rc != 0 {
-        uartPuts("D2: data flush failed, rc ")
+        uartPuts("datafs: data disk flush failed, rc ")
         uartPutUInt(UInt64(bitPattern: Int64(rc)))
         uartPuts("\n")
         return
     }
-    uartPuts("D2 OK: data sync path ready, flush count ")
+    uartPuts("datafs: data disk flush works, flush count ")
     uartPutUInt(virtioBlkDataFlushCount())
     uartPuts("\n")
 }
@@ -63,16 +63,16 @@ private func runVirtioRngQueueProbeH2() {
     pmm_free_page(page)
 
     if n == want {
-        uartPuts("H2 OK: virtio-")
+        uartPuts("virtio-rng: virtio-")
         uartPuts(virtioRngTransportName())
-        uartPuts(" rng exchanged a queue, bytes ")
+        uartPuts(" queue works, bytes ")
         uartPutUInt(UInt64(n))
         uartPuts(" nonzero ")
         uartPutUInt(UInt64(nonzero))
         uartPuts("\n")
-        klog(.info, "pci", "H2 OK: virtio transport exchanged a queue", UInt64(n))
+        klog(.info, "pci", "virtio-rng queue works, bytes", UInt64(n))
     } else {
-        uartPuts("H2 WARN: virtio rng queue exchange incomplete\n")
+        uartPuts("virtio-rng: queue read came back short\n")
     }
 }
 
@@ -85,10 +85,10 @@ private func runVirtioBlkProbe() {
                             platform.virtioMmioStride,
                             platform.virtioMmioCount)
     if cap == 0 {
-        uartPuts("M11b: no virtio-blk disk attached\n")
+        uartPuts("disk: no virtio-blk disk attached\n")
         return
     }
-    uartPuts("M11b: virtio-blk disk, capacity ")
+    uartPuts("disk: virtio-blk, capacity ")
     uartPutUInt(cap)
     uartPuts(" sectors\n")
 
@@ -97,7 +97,7 @@ private func runVirtioBlkProbe() {
         virtioBlkRead(0, raw.baseAddress)
     }
     if rc != 0 {
-        uartPuts("M11b: sector 0 read failed, rc ")
+        uartPuts("disk: sector 0 read failed, rc ")
         uartPutUInt(UInt64(bitPattern: Int64(rc)))
         uartPuts("\n")
         return
@@ -109,9 +109,9 @@ private func runVirtioBlkProbe() {
         for i in 0..<m.count where sector[i] != m[i] { isBase = false }
     }
     if isBase {
-        klog(.info, "disk", "M11b OK: sector 0 read from disk, SWOSBASE magic verified")
+        klog(.info, "disk", "sector 0 holds a base image")
     } else {
-        uartPuts("M11b: sector 0 read from disk, first bytes ")
+        uartPuts("disk: sector 0 is not a base image, first bytes ")
         for i in 0..<8 {
             uartPutHex(UInt(sector[i]))
             uartPutc(0x20)
@@ -152,7 +152,7 @@ private func runVirtioNetProbe() {
     if !netIsReady() {
         return  // netInit already logged "net: no virtio-net device attached"
     }
-    uartPuts("net-a: virtio-net up, MAC ")
+    uartPuts("net: virtio-net up, MAC ")
     printMac(netCurrentMac())
     uartPuts("\n")
 
@@ -170,18 +170,18 @@ private func runVirtioNetProbe() {
     }
     if !resolved {
         if gwIP == netFallbackGatewayIP {
-            uartPuts("net-a: ARP for 10.0.2.2 timed out\n")
+            uartPuts("net: ARP for 10.0.2.2 timed out\n")
         } else {
-            uartPuts("net-a: ARP for gateway ")
+            uartPuts("net: ARP for gateway ")
             printIPv4(gwIP)
             uartPuts(" timed out\n")
         }
         return
     }
     if gwIP == netFallbackGatewayIP {
-        uartPuts("net-a: ARP reply, 10.0.2.2 is at ")
+        uartPuts("net: ARP reply, 10.0.2.2 is at ")
     } else {
-        uartPuts("net-a: ARP reply, gateway ")
+        uartPuts("net: ARP reply, gateway ")
         printIPv4(gwIP)
         uartPuts(" is at ")
     }
@@ -198,27 +198,27 @@ private func runVirtioNetProbe() {
     }
     if got {
         if gwIP == netFallbackGatewayIP {
-            uartPuts("net-a OK: ICMP echo reply from 10.0.2.2\n")
+            uartPuts("net: ICMP echo reply from 10.0.2.2\n")
         } else {
-            uartPuts("net-a OK: ICMP echo reply from gateway ")
+            uartPuts("net: ICMP echo reply from gateway ")
             printIPv4(gwIP)
             uartPuts("\n")
         }
     } else {
-        uartPuts("net-a: ICMP echo reply timed out\n")
+        uartPuts("net: ICMP echo reply timed out\n")
     }
 }
 
 /// `code` is whatever the program passed to exit(), so it can be negative.
 private func logSessionEnd(_ code: Int, _ next: StaticString) {
-    uartPuts("M12c: session ended, code ")
+    uartPuts("init: session ended, code ")
     if code < 0 { uartPutc(0x2D) }
     uartPutUInt(UInt64(code.magnitude))
     uartPuts(next)
 }
 
 private func runInit() {
-    uartPuts("swift-os M12c: starting swos-init\n")
+    uartPuts("init: starting /bin/swos-init\n")
     // Keep the system usable: when a session ends, start a fresh login rather
     // than leaving the VM idle.
     //
@@ -233,7 +233,7 @@ private func runInit() {
             continue
         }
         if let login = loadProgramImage("/bin/console-login") {
-            uartPuts("M12c: /bin/swos-init missing; starting console-login\n")
+            uartPuts("init: /bin/swos-init missing; starting console-login\n")
             let (p, n, argc) = packArgs(["console-login"])
             let code = processRunElf(login, packed: p, packedLen: n, argc: argc,
                                      onStart: panicLoopMarkHealthyBoot)
@@ -242,7 +242,7 @@ private func runInit() {
         }
         // No init/login program on disk: fall back to a raw shell so the system
         // is still usable (e.g. a minimal base image built without login).
-        uartPuts("M12c: init/login missing; starting raw shell\n")
+        uartPuts("init: no init or login program; starting raw shell\n")
         guard let image = resolveBusyboxImage() else {
             uartPuts("init: no shell or login program on the base image; halting\n")
             while true { wfi() }
@@ -447,9 +447,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         fb_init(UInt64(fbBase), w, h, stride)
     }
     ramdiskInit(base: ramdiskBase, size: ramdiskSize)  // H3: RAM-backed base image
-    uartPuts("Hello from Swift kernel\n")
-    uartPuts("swift-os M0: boot skeleton up on QEMU virt (aarch64, EL1)\n")
-    uartPuts("swift-os M1: runtime and memory init\n")
+    uartPuts("swift-os: kernel started (aarch64, EL1)\n")
 
     // M9/H5: discover the hardware map before any subsystem (PMM, GIC, timer)
     // relies on it. Prefer ACPI when the UEFI loader passed an RSDP (the real
@@ -488,10 +486,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         uartPuts("virtio-gpu: scanout console active\n")
     }
 
-    uartPuts("M1 OK: heap, exception vectors\n")
-    uartPuts("heap used: ")
-    uartPutHex(swiftos_kernel_heap_used_bytes())
-    uartPuts("\n")
+    uartPuts("heap: ready\n")
 
 #if BOARD_VIRTUALBOX
     // M10.5: this proves swift-os runs on VirtualBox ARM — the UEFI loader staged
@@ -499,33 +494,32 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     // 0xFFDD_F000 carries output, and the MMU is on with a VBox-correct map.
     // Interrupt-driven subsystems are deferred: VBox exposes a GICv3, which the
     // current GICv2 driver cannot drive. Park here rather than fault on GIC init.
-    uartPuts("swift-os M10.5: VirtualBox bring-up OK — kernel, UART, RAM, MMU\n")
-    uartPuts("swift-os M10.5: GIC/timer/scheduler deferred (VBox is GICv3; see docs/VIRTUALBOX.md)\n")
+    uartPuts("virtualbox: kernel, UART, RAM and MMU work\n")
+    uartPuts("virtualbox: stopping before the GIC, timer and scheduler (see docs/VIRTUALBOX.md)\n")
     while true { wfi() }
 #endif
 
-    uartPuts("swift-os M2: enabling GIC and generic timer\n")
+    uartPuts("gic: enabling interrupts and the generic timer\n")
     gicInit()
     timerInit(ticksPerSecond: 100) // high tick rate → frequent EL0 preemption
     klog(.info, "timer", "tick rate (Hz)", 100)
     if platformDiscoveredFromAcpi {
-        klog(.info, "platform", "M9 OK: hardware discovered from ACPI")
+        klog(.info, "platform", "hardware discovered from ACPI")
     } else {
-        klog(.info, "platform", "M9 OK: hardware discovered from device tree")
+        klog(.info, "platform", "hardware discovered from device tree")
     }
-    klog(.info, "smp", "S0 OK: foundations ready", UInt64(currentCpuId()))
     bootCheck(smpEarlyInitCurrentCpu(), orPanic: "the boot CPU has no per-CPU slot")
-    klog(.info, "smp", "S0d OK: per-CPU state ready", UInt64(smpMaxCpuCount()))
-    bootCheck(smpTopologyIsUsable(), orPanic: "S0f: unusable CPU topology")
-    klog(.info, "smp", "S0f OK: CPU topology ready", UInt64(platform.cpuCount))
-    bootCheck(smpPsciIsUsable(), orPanic: "S0g: no usable PSCI")
-    klog(.info, "smp", "S0g OK: PSCI discovery ready", UInt64(platform.cpuPsciEnableMask))
-    bootCheck(smpBringupSecondaries(), orPanic: "S1 secondary CPU bring-up failed")
-    klog(.info, "log", "L0 kernel logger active")
+    klog(.info, "smp", "per-CPU state ready", UInt64(smpMaxCpuCount()))
+    bootCheck(smpTopologyIsUsable(), orPanic: "unusable CPU topology")
+    klog(.info, "smp", "CPU topology ready", UInt64(platform.cpuCount))
+    bootCheck(smpPsciIsUsable(), orPanic: "no usable PSCI")
+    klog(.info, "smp", "PSCI ready", UInt64(platform.cpuPsciEnableMask))
+    bootCheck(smpBringupSecondaries(), orPanic: "a secondary CPU did not start")
+    klog(.info, "log", "kernel log active")
     schedulerInit()
     processInit()
-    bootCheck(smpIpiReachesEveryCpu(), orPanic: "S3b: a CPU does not answer interrupts")
-    klog(.info, "smp", "S3b OK: GIC SGI IPI substrate ready", UInt64(platform.cpuCount))
+    bootCheck(smpIpiReachesEveryCpu(), orPanic: "a CPU does not answer interrupts")
+    klog(.info, "smp", "every CPU answers interrupts", UInt64(platform.cpuCount))
     securityInit()
     runVirtioBlkProbe() // M11b: bring up the disk before the VFS may mount from it
     if virtioRngInit() {
@@ -570,7 +564,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     enable_irq()
 
     let schedulingCpus = processEnableDefaultMultiCpuEl0()
-    klog(.info, "smp", "S5g OK: default multi-CPU EL0 placement enabled", UInt64(schedulingCpus))
+    klog(.info, "smp", "CPUs that run processes", UInt64(schedulingCpus))
 #if KERNEL_SELFTEST
     runBootSelfTests()
 #endif

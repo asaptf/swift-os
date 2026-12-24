@@ -80,8 +80,7 @@ func schedulerInit() {
     threadCount = 1
     schedulerReady = true
     smpMarkKernelSchedulerReadyForCurrentCpu()
-    // L3 adoption: keep the old boot marker text, with maxThreads as detail.
-    klog(.info, "sched", "M4.5 sched: scheduler online", UInt64(maxThreads))
+    klog(.info, "sched", "scheduler online, thread slots", UInt64(maxThreads))
 }
 
 /// Create a ready kernel thread that runs `entry(arg)`. Returns its id, or -1.

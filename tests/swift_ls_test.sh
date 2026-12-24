@@ -82,7 +82,7 @@ await_regex "^-rw-r--r-- +1 +root +root +21 +$D +motd\$" 20 || drive_fail "ls -l
 printf '/bin/ls -l /bin/busybox\n' >&3
 await_regex "^-rwxr-xr-x +1 +root +root +[0-9]+ +$D +/bin/busybox\$" 20 || drive_fail "single-file /bin/ls -l did not show busybox"
 printf 'exit\n' >&3
-await "M12c: session ended" 20 || drive_fail "shell did not exit cleanly"
+await "init: session ended" 20 || drive_fail "shell did not exit cleanly"
 
 exec 3>&-
 stop_qemu

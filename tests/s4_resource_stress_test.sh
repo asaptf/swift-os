@@ -100,7 +100,7 @@ exec 3<>"$INFIFO"
 
 # Login only — s4stress is the login shell and runs immediately after auth.
 console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
-await "M11d: exec loaded from disk /bin/s4stress" 90 || drive_fail "s4stress did not execute"
+await "exec: loaded from disk /bin/s4stress" 90 || drive_fail "s4stress did not execute"
 # Fail fast on S4F-FAIL instead of waiting the full completion timeout.
 ok_deadline=$(( $(date +%s) + 180 ))
 while true; do
@@ -126,7 +126,7 @@ QP=""
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
 for marker in \
-  "[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$SMP_CPU_COUNT" \
+  "[I] smp: timer ticks on CPU detail=$((SMP_CPU_COUNT - 1))" \
   "S4F-ALLOC-OK" \
   "S4F-PIPE-OK" \
   "S4F-TMPFS-OK" \

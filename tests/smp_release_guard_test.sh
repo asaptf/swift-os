@@ -391,7 +391,7 @@ if ! grep -q 'kernel threads ran on CPU 0 only' "$SELFTEST_SCHEDULING_SWIFT"; th
   exit 1
 fi
 
-if ! grep -q 'S3b OK: GIC SGI IPI substrate ready' "$MAIN_SWIFT"; then
+if ! grep -q 'every CPU answers interrupts' "$MAIN_SWIFT"; then
   echo "FAIL: S3b must log GIC SGI/IPI readiness." >&2
   exit 1
 fi
@@ -594,7 +594,7 @@ for needle in \
   'SMP_CPUS="${SMP_CPUS:-4}"' \
   '-smp "$SMP_CPU_COUNT"' \
   'grep -qF "S4F-OK resource stress completed" "$LOG"' \
-  '[I] smp: S2a OK: per-CPU timer heartbeat ready detail=$SMP_CPU_COUNT'; do
+  '[I] smp: timer ticks on CPU detail=$((SMP_CPU_COUNT - 1))'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_TEST"; then
     echo "FAIL: S4f resource stress harness missing runtime guard: $needle." >&2
     exit 1

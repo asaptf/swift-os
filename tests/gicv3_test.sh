@@ -6,9 +6,9 @@
 # per-CPU redistributors + a system-register CPU interface), instead of the
 # QEMU `virt` default GICv2 (MMIO CPU interface). It proves the dual-path GIC
 # driver detects v3 and that interrupts are live MULTI-CORE before any userland:
-#   * the kernel reports "M2 GIC: GICv3 …" (detected via ID_AA64PFR0_EL1.GIC),
-#   * CPU0 and a secondary both take their timer IRQ (S2a per-CPU heartbeat),
-#   * the secondary comes online (S1), and
+#   * the kernel reports "gic: GICv3 …" (detected via ID_AA64PFR0_EL1.GIC),
+#   * CPU0 and a secondary both take their timer IRQ ("timer ticks on CPU"),
+#   * the secondary comes online, and
 #   * SGI/IPI delivery works between CPUs (S3b, via ICC_SGI1R_EL1).
 # These markers are emitted during SMP bring-up, before the base FS / userland,
 # so the test needs no base image. (The boot then reaches the same point as the
@@ -64,12 +64,12 @@ await() {
 
 fail() { echo "FAIL: $1"; echo "--- log ---"; sed 's/\r//' "$LOG" | tail -40; exit 1; }
 
-await "M2 GIC: GICv3"                                  || fail "GICv3 not detected (no 'M2 GIC: GICv3')"
-await "S2a OK: per-CPU timer heartbeat ready detail=1" || fail "CPU0 took no timer IRQ on GICv3"
-await "S2a OK: per-CPU timer heartbeat ready detail=2" || fail "secondary CPU took no timer IRQ on GICv3"
-await "S1 OK: secondary CPUs online"                   || fail "secondary CPU did not come online on GICv3"
-await "S3b OK: GIC SGI IPI substrate ready"            || fail "SGI/IPI delivery failed on GICv3"
+await "gic: GICv3"                  || fail "GICv3 not detected (no 'gic: GICv3')"
+await $'timer ticks on CPU\r'       || fail "CPU0 took no timer IRQ on GICv3"
+await "timer ticks on CPU detail=1" || fail "secondary CPU took no timer IRQ on GICv3"
+await "CPUs online detail=$SMP_CPUS" || fail "secondary CPU did not come online on GICv3"
+await "every CPU answers interrupts" || fail "SGI/IPI delivery failed on GICv3"
 
 echo "PASS: GICv3 interrupts live — detection + CPU0/secondary timer IRQ + SGI/IPI"
-grep -aF "M2 GIC: GICv3" "$LOG" | sed 's/\r//' | head -1
+grep -aF "gic: GICv3" "$LOG" | sed 's/\r//' | head -1
 exit 0

@@ -89,7 +89,7 @@ login() {
 
 # ---- Boot 1: create the database under /data -------------------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 1)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 1)"
 login
 # Probe /data writability before involving SQLite. "attempt to write a readonly
 # database" is ambiguous on its own — it looks the same whether the datafs mount
@@ -156,7 +156,7 @@ stop_qemu
 
 # ---- Boot 2: same data disk, SELECT the row back ---------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "datafs not mounted (boot 2)"
+await "datafs: mounted at /data" 60 || fail "datafs not mounted (boot 2)"
 login
 send 'sqlite3 /data/app.db "select * from t;"'
 await "$MARK" 60 || fail "row did NOT survive reboot — SELECT returned no '$MARK'"

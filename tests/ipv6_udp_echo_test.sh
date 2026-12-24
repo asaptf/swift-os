@@ -149,7 +149,7 @@ QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
-grep -qF "net-a: virtio-net up, MAC" <<<"$clean" \
+grep -qF "net: virtio-net up, MAC" <<<"$clean" \
   || { echo "FAIL: virtio-net probe did not run (no dual-stack opportunity)" >&2; ok=0; }
 grep -qF "net: IPv6 link-local configured" <<<"$clean" \
   || { echo "FAIL: kernel did not configure IPv6 link-local (EUI-64/NDP path)" >&2; ok=0; }

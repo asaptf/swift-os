@@ -164,7 +164,7 @@ elif [[ "$rc" -ne 0 ]]; then
   drive_fail "/bin/malloclockprobe did not report success"
 fi
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

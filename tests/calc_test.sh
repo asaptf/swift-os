@@ -148,7 +148,7 @@ printf 'echo BACK-IN-SHELL\n' >&3
 printf 'exit\n' >&3
 
 await "BACK-IN-SHELL" 180 || drive_fail "did not return to a working shell"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-
 stop_qemu
 QP=""

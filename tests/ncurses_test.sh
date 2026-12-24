@@ -75,7 +75,7 @@ await "NCDEMO-START" 60 || drive_fail "/bin/ncdemo did not start (link/load fail
 printf 'q' >&3
 await "NCDEMO-OK rows=24 cols=80" 60 || drive_fail "ncdemo did not complete cleanly"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

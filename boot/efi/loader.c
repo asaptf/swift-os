@@ -1,4 +1,4 @@
-// loader.c - swift-os UEFI loader (M10).
+// loader.c - swift-os UEFI loader.
 //
 // Built as an AArch64 PE32+ EFI application (\EFI\BOOT\BOOTAA64.EFI) and launched
 // by UEFI firmware (QEMU + AAVMF/edk2). It replaces QEMU's `-kernel` shortcut: a
@@ -611,7 +611,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
 #ifdef BOARD_VIRTUALBOX
     pl011_init(); // VBox does not use the PL011 as its EFI console; enable TX.
 #endif
-    puts16(st, "\r\nswift-os UEFI loader (M10)\r\n");
+    puts16(st, "\r\nswift-os UEFI loader\r\n");
 
     void *dtb = find_device_tree(st);
     if (dtb) {

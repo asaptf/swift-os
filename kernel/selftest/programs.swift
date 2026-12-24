@@ -10,24 +10,24 @@ private func report(_ text: StaticString, _ code: Int) {
 
 /// tests/boot_test.sh reads what the programs print and the exit codes reported here.
 func runTestPrograms() {
-    report("M6 OK: ELF process exited, code ", selfTestRun("/bin/hello", ["hello"]))
-    report("M8a OK: argv delivered, argc=", selfTestRun("/bin/argvdemo", ["argvdemo", "alpha", "beta"]))
+    report("hello OK: exited, code ", selfTestRun("/bin/hello", ["hello"]))
+    report("argvdemo OK: argv delivered, argc=", selfTestRun("/bin/argvdemo", ["argvdemo", "alpha", "beta"]))
     let spawnCode = selfTestRun("/bin/spawndemo", ["spawndemo"])
-    report("M8a OK: spawn parent exited, code ", spawnCode)
+    report("spawndemo OK: parent exited, code ", spawnCode)
     selfTestRun("/bin/brkdemo", ["brkdemo"])
     selfTestRun("/bin/brkdemo", ["brkdemo", "refused"])
-    report("M8c OK: newlib program exited, code ", selfTestRun("/bin/newlibtest", ["newlibtest"]))
+    report("newlibtest OK: exited, code ", selfTestRun("/bin/newlibtest", ["newlibtest"]))
     let forkCode = selfTestRun("/bin/forkdemo", ["forkdemo"])
-    report("M8d OK: fork demo exited, code ", forkCode)
+    report("forkdemo OK: exited, code ", forkCode)
     if spawnCode == 0 && forkCode == 0 {
-        uartPuts("C2 OK: explicit handle inheritance preserved\n")
-        uartPuts("C4a OK: endpoint IPC moved handles safely\n")
+        uartPuts("handles OK: a child gets only the handles it was given\n")
+        uartPuts("handles OK: endpoint IPC moved handles safely\n")
     }
-    report("M8d exec OK: exec demo exited, code ", selfTestRun("/bin/execdemo", ["execdemo"]))
+    report("execdemo OK: exited, code ", selfTestRun("/bin/execdemo", ["execdemo"]))
     let fdCode = selfTestRun("/bin/fdopsdemo", ["fdopsdemo"])
-    report("M8e OK: fdops demo exited, code ", fdCode)
-    if fdCode == 0 { uartPuts("C1 OK: fds-as-handles preserved\n") }
-    report("M12a OK: identity demo exited, code ", selfTestRun("/bin/identitydemo", ["identitydemo"]))
+    report("fdopsdemo OK: exited, code ", fdCode)
+    if fdCode == 0 { uartPuts("handles OK: file descriptors behave as handles\n") }
+    report("identitydemo OK: exited, code ", selfTestRun("/bin/identitydemo", ["identitydemo"]))
 }
 
 func runProcessListings() {

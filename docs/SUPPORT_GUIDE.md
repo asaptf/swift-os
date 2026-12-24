@@ -243,9 +243,9 @@ These markers help locate the failing subsystem.
 
 | Marker | Meaning |
 | --- | --- |
-| `M9 OK: hardware discovered from device tree` | Platform discovery succeeded |
-| `M11c: read-only base mounted from disk` | Base filesystem mounted |
-| `M11d: exec loaded from disk` | User program loaded through VFS |
+| `platform: hardware discovered from device tree` | Platform discovery succeeded |
+| `read-only base mounted from disk` | Base filesystem mounted |
+| `exec: loaded from disk` | User program loaded through VFS |
 | `swift-os login:` | Console login reached |
 | `Welcome to swift-os` | Authentication succeeded |
 | `httpd: listening on 8080` | Static HTTP server is ready |

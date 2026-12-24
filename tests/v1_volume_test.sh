@@ -76,7 +76,7 @@ send() { printf '%s\n' "$1" >&3; sleep 0.15; }
 fail() {
   echo "FAIL: $1" >&2
   echo "--- serial tail ---" >&2
-  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/D1/,$p' | tail -40 >&2 || true
+  sed 's/\r//' "$CURLOG" 2>/dev/null | sed -n '/datafs:/,$p' | tail -40 >&2 || true
   exit 1
 }
 
@@ -105,8 +105,8 @@ login() {  # walk the boot tty + login prompts to a root busybox shell
 
 # ---- Boot 1: write distinct content to both volumes ------------------------
 start_boot "$WORK/boot1.log" "$WORK/in1"
-await "D1 OK: datafs mounted at /data" 60 || fail "/data (volume 0) not mounted on boot 1"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "second volume not mounted on boot 1"
+await "datafs: mounted at /data" 60 || fail "/data (volume 0) not mounted on boot 1"
+await "datafs: volume mounted under /mnt" 60 || fail "second volume not mounted on boot 1"
 login
 send "echo $DATAMARK > /data/iso.txt"
 send "echo $VOLMARK > /mnt/data1/iso.txt"
@@ -127,8 +127,8 @@ stop_qemu
 
 # ---- Boot 2: same two disks, read both volumes back ------------------------
 start_boot "$WORK/boot2.log" "$WORK/in2"
-await "D1 OK: datafs mounted at /data" 60 || fail "/data not mounted on boot 2"
-await "V1 OK: datafs volume mounted under /mnt" 60 || fail "second volume not mounted on boot 2"
+await "datafs: mounted at /data" 60 || fail "/data not mounted on boot 2"
+await "datafs: volume mounted under /mnt" 60 || fail "second volume not mounted on boot 2"
 login
 send 'cat /data/iso.txt'
 await "$DATAMARK" 30 || fail "/data/iso.txt did NOT survive reboot"

@@ -65,7 +65,7 @@ console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/epollprobe'
 await "EPOLLPROBE-OK" 120 || drive_fail "/bin/epollprobe did not report success"
 send_line 'exit'
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu

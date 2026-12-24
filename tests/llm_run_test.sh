@@ -81,7 +81,7 @@ await "llm: done" 300 || drive_fail "llm did not finish generating"
 send_line 'echo BACK-IN-SHELL'
 send_line 'exit'
 await "BACK-IN-SHELL" 60 || drive_fail "did not return to a working shell after llm"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 exec 3>&-
 stop_qemu
 QP=""

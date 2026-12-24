@@ -78,7 +78,7 @@ send_line '/bin/wc /tmp/empty'
 send_line 'echo HEADWC-DONE'
 send_line 'exit'
 await "HEADWC-DONE" 180 || drive_fail "shell did not survive head/wc/touch"
-await "M12c: session ended" 60 || true
+await "init: session ended" 60 || true
 
 exec 3>&-
 stop_qemu
