@@ -43,7 +43,7 @@ guest_stop() {
 
 _guest_cleanup() {
   guest_stop
-  exec 3>&- 2>/dev/null
+  exec 3>&-
   [[ -n "$GUEST_DIR" ]] && rm -f "$GUEST_DIR/serial.log" "$GUEST_DIR/input" && rmdir "$GUEST_DIR"
 }
 
