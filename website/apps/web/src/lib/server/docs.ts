@@ -64,7 +64,11 @@ const MAP: Record<string, DocMeta> = {
 	LOGGING: { section: 'Internals & notes', title: 'Logging', order: 3 },
 	RISK_REMEDIATION_ROADMAP: { section: 'Internals & notes', title: 'Risk & roadmap', order: 4 },
 	RELEASE_NOTES: { section: 'Internals & notes', title: 'Release notes', order: 5 },
-	NOTES: { section: 'Internals & notes', title: 'Engineering notes', order: 6 }
+	NOTES: { section: 'Internals & notes', title: 'Engineering notes', order: 6 },
+
+	AUTOMATIC_TLS: { section: 'More', title: 'Automatic TLS', order: 100 },
+	SWIFTCUBE_DESIGN: { section: 'More', title: 'SwiftCube design', order: 100 },
+	VIRTUALBOX: { section: 'More', title: 'VirtualBox', order: 100 }
 };
 
 const SECTION_ORDER = ['Get started', 'Concepts', 'Guides', 'Reference', 'Packages', 'Internals & notes', 'More'];

@@ -1,50 +1,43 @@
 <script lang="ts">
-	import { terminalHTML } from '$lib/terminal';
+	import { logHTML, terminalHTML } from '$lib/terminal';
 	import Icon from './Icon.svelte';
 
+	/* `lines` shows a numbered excerpt of a longer file; otherwise pass `code`. */
 	let {
 		title = 'Terminal',
 		code = '',
+		lines,
 		copyable = true,
-		titleIcon = false
-	}: { title?: string; code?: string; copyable?: boolean; titleIcon?: boolean } = $props();
+		nowrap = false
+	}: {
+		title?: string;
+		code?: string;
+		lines?: { text: string; number: number }[];
+		copyable?: boolean;
+		nowrap?: boolean;
+	} = $props();
 
-	const rendered = $derived(terminalHTML(code));
-	let copied = $state(false);
+	let pre: HTMLPreElement;
+	let label = $state('Copy');
 
 	async function copy() {
-		const text = code.replace(/ /g, ' ').trim();
 		try {
-			await navigator.clipboard.writeText(text);
+			await navigator.clipboard.writeText(lines ? lines.map((l) => l.text).join('\n') : code.trim());
+			label = 'Copied';
 		} catch {
-			const ta = document.createElement('textarea');
-			ta.value = text;
-			document.body.appendChild(ta);
-			ta.select();
-			try {
-				document.execCommand('copy');
-			} catch {
-				/* no-op */
-			}
-			document.body.removeChild(ta);
+			window.getSelection()?.selectAllChildren(pre);
+			label = 'Selected';
 		}
-		copied = true;
-		setTimeout(() => (copied = false), 1400);
+		setTimeout(() => (label = 'Copy'), 2000);
 	}
 </script>
 
-<div class="win code-host">
-	<div class="win-bar">
-		<span class="win-dots"><i></i><i></i><i></i></span>
-		<span class="win-title">
-			{#if titleIcon}<Icon name="terminal" size={13} />{/if}
-			{title}
-		</span>
-	</div>
-	{#if copyable}
-		<button class="copy-btn" class:copied onclick={copy}>
-			<span>{copied ? 'Copied' : 'Copy'}</span>
-		</button>
-	{/if}
-	<div class="win-body"><pre class="code-block">{@html rendered}</pre></div>
-</div>
+<figure class="code">
+	<figcaption>
+		{title}
+		{#if copyable}
+			<button class="copy" onclick={copy}><Icon name="copy" /><span aria-live="polite">{label}</span></button>
+		{/if}
+	</figcaption>
+	<pre class:nowrap bind:this={pre}>{#if lines}{#each lines as l (l.number)}<span class="log-line" data-n={l.number}>{@html logHTML(l.text)}</span>{/each}{:else}{@html terminalHTML(code)}{/if}</pre>
+</figure>

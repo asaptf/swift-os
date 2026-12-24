@@ -13,41 +13,29 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* ---- Type scale (fluid where it matters) ---- */
-  --fs-display: clamp(2.6rem, 1.6rem + 4.4vw, 5rem);   /* hero headline */
-  --fs-h1:      clamp(2.1rem, 1.5rem + 2.4vw, 3.25rem);
-  --fs-h2:      clamp(1.7rem, 1.35rem + 1.4vw, 2.4rem);
-  --fs-h3:      1.5rem;
-  --fs-h4:      1.2rem;
+  --fs-display: clamp(3rem, 5.1vw, 4.45rem);   /* home headline */
+  --fs-h1:      clamp(2.3rem, 1.6rem + 2.2vw, 3.5rem);
+  --fs-h2:      clamp(1.75rem, 1.4rem + 1.2vw, 2.4rem);
+  --fs-h3:      1.4rem;
+  --fs-h4:      1.15rem;
   --fs-lead:    clamp(1.1rem, 1.02rem + 0.4vw, 1.3rem);
   --fs-body:    1.0625rem;   /* 17px base reading */
-  --fs-sm:      0.9375rem;   /* 15 */
-  --fs-xs:      0.8125rem;   /* 13 */
-  --fs-micro:   0.6875rem;   /* 11 — mono micro-labels */
 
   --lh-tight: 1.04;
-  --lh-snug:  1.18;
-  --lh-body:  1.65;
-  --tracking-tight: -0.02em;
-  --tracking-label: 0.08em;   /* mono uppercase micro-labels */
+  --lh-snug:  1.1;
+  --lh-body:  1.6;
+  --tracking-tight: -0.025em;
 
-  /* ---- Spacing scale (4px grid) ---- */
-  --sp-1: 0.25rem;  --sp-2: 0.5rem;  --sp-3: 0.75rem; --sp-4: 1rem;
-  --sp-5: 1.5rem;   --sp-6: 2rem;    --sp-8: 3rem;    --sp-10: 4rem;
-  --sp-12: 6rem;    --sp-16: 8rem;   --sp-20: 10rem;
-
-  /* ---- Radius ---- */
-  --r-xs: 5px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px; --r-full: 999px;
+  /* ---- Radius (buttons only) ---- */
+  --r-sm: 6px;
 
   /* ---- Layout ---- */
-  --nav-h: 60px;
-  --w-prose: 46rem;       /* docs/article reading measure */
-  --w-content: 76rem;     /* default page max */
-  --w-wide: 92rem;
+  --nav-h: 76px;
+  --w-page: 76.25rem;
 
   /* ---- Motion ---- */
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-1: 140ms; --dur-2: 240ms; --dur-3: 360ms;
+  --dur-1: 140ms;
 
   /* ---- Swift-orange accent (stable across themes) ---- */
   --orange-300: #ff8e75;
@@ -57,7 +45,7 @@
   --orange-700: #b32d18;
   --accent: var(--orange-500);
   --accent-hover: var(--orange-400);
-  --on-accent: #ffffff;
+  --on-accent: #0a0b0d;     /* dark on orange: 5.6:1 */
 
   /* ---- Status hues (tuned per theme below) ---- */
 }
@@ -93,16 +81,18 @@
   --info: #6ea8fe;  --info-tint: rgba(110, 168, 254, 0.14);
   --muted-chip: rgba(255,255,255,0.07);
 
-  --code-bg: #0d0f12;
+  --accent-text: var(--orange-400);  /* accent dark/light enough for text */
+
+  --code-bg: var(--surface);
+  --syn-keyword: #d99bd0;
+  --syn-string:  #8ed99b;
+  --syn-number:  #e3c07b;
+  --syn-name:    #9bb4d8;
+  --syn-comment: #8b929c;
   --selection: rgba(240, 81, 56, 0.32);
 
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
-  --shadow-md: 0 8px 30px rgba(0,0,0,0.45);
-  --shadow-lg: 0 24px 60px rgba(0,0,0,0.55);
+  --shadow: 0 12px 32px rgba(0,0,0,0.5);      /* floating tooltip only */
 
-  --nav-blur-bg: rgba(10, 11, 13, 0.72);
-  --hero-glow: radial-gradient(60% 60% at 50% 0%, rgba(240,81,56,0.10), transparent 70%);
-  --grid-line: rgba(255,255,255,0.035);
 }
 
 /* =========================================================================
@@ -135,18 +125,16 @@
   --info: #2f6bd6;  --info-tint: rgba(47, 107, 214, 0.11);
   --muted-chip: rgba(20,18,14,0.06);
 
-  --code-bg: #1a1b1e;       /* code stays dark even in light theme (Apple-docs style) */
+  --accent-text: var(--orange-700);
+
+  --code-bg: var(--surface);
+  --syn-keyword: #8a3b7e;
+  --syn-string:  #1c6b3c;
+  --syn-number:  #855a10;
+  --syn-name:    #2a559f;
+  --syn-comment: #62666e;
   --selection: rgba(240, 81, 56, 0.22);
 
-  --shadow-sm: 0 1px 2px rgba(20,18,14,0.06);
-  --shadow-md: 0 10px 30px rgba(20,18,14,0.08);
-  --shadow-lg: 0 24px 60px rgba(20,18,14,0.12);
+  --shadow: 0 12px 32px rgba(20,18,14,0.14);
 
-  --nav-blur-bg: rgba(250, 248, 245, 0.78);
-  --hero-glow: radial-gradient(60% 60% at 50% 0%, rgba(240,81,56,0.07), transparent 70%);
-  --grid-line: rgba(20,18,14,0.04);
 }
-
-/* Code blocks keep a dark palette in both themes; light theme overrides text */
-[data-theme="light"] .code-block,
-[data-theme="light"] .terminal { color: #e8eaed; }

@@ -1,47 +1,54 @@
 <script lang="ts">
-	import DocsSidebar from '$lib/components/DocsSidebar.svelte';
-	import Footer from '$lib/components/Footer.svelte';
 	import Callout from '$lib/components/Callout.svelte';
+	import Footer from '$lib/components/Footer.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 
 	let { data } = $props();
-	const nav = $derived(data.nav);
 </script>
 
 <Seo
 	title="Documentation — swift-os"
-	description="swift-os documentation, ingested straight from the repo: concepts, the kernel, userland, networking, the security model, packages, and AI hosting."
+	description="The swift-os documentation, rendered from the repository: concepts, guides, reference, packages and internals."
 />
 
-<div class="wrap wrap-wide" style="padding-block:var(--sp-6)">
-	<div class="docs-shell" style="grid-template-columns:260px minmax(0,1fr)">
-		<DocsSidebar {nav} />
+<main id="main" class="wrap page">
+	<header>
+		<h1>Documentation</h1>
+		<p class="lead">
+			These pages come straight from the repository. New here? Begin with
+			<a class="link" href="/docs/getting-started">Getting started</a> or
+			<a class="link" href="/docs/concepts">Core concepts</a>.
+		</p>
+	</header>
 
-		<main id="main" class="prose" style="max-width:none">
-			<div class="dim mono" style="font-size:var(--fs-xs)">Docs / Overview</div>
-			<h1 style="margin-top:var(--sp-3)">Documentation</h1>
-			<p class="lead">
-				A reader over the project's docs, ingested straight from the repository — single source of truth. Pick a
-				path on the left, or jump straight into a section below. No prior OS-internals knowledge assumed; jargon
-				is explained inline.
-			</p>
-
-			{#if nav.length === 0}
-				<Callout type="warn" html="<strong>No docs found</strong>The reader ingests Markdown from the repo's <code>docs/</code> directory. Set <code>DOCS_DIR</code> in the web app's environment if it lives elsewhere." />
-			{:else}
-				{#each nav as group (group.title)}
-					<h2>{group.title}</h2>
-					<div class="doc-card-grid">
-						{#each group.items as item (item.slug)}
-							<a class="feature card-hover" href="/docs/{item.slug}" style="display:block">
-								<h3 style="font-size:var(--fs-body);margin:0">{item.title}</h3>
-							</a>
-						{/each}
-					</div>
+	{#each data.nav as group (group.title)}
+		<section class="split">
+			<h2>{group.title}</h2>
+			<ul>
+				{#each group.items as item (item.slug)}
+					<li><a href="/docs/{item.slug}">{item.title}</a></li>
 				{/each}
-			{/if}
-		</main>
-	</div>
-</div>
+			</ul>
+		</section>
+	{:else}
+		<section>
+			<Callout
+				type="warn"
+				html="<strong>No docs found</strong>This page reads Markdown from the repository's <code>docs/</code> folder. Set <code>DOCS_DIR</code> if it is somewhere else."
+			/>
+		</section>
+	{/each}
+</main>
 
-<Footer variant="mini" />
+<Footer />
+
+<style>
+	h2 { font-size: var(--fs-h3); letter-spacing: -0.015em; padding-top: 0.6rem; }
+	ul { list-style: none; padding: 0; columns: 2; column-gap: 2.5rem; }
+	li { break-inside: avoid; border-bottom: 1px solid var(--border); }
+	li a { display: block; padding: 0.7rem 0; }
+	@media (max-width: 740px) {
+		section.split ul { margin-top: 0.6rem; }
+	}
+	@media (max-width: 480px) { ul { columns: 1; } }
+</style>

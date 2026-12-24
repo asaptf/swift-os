@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { toggleTheme } from '$lib/theme';
 	import Brand from './Brand.svelte';
@@ -14,49 +15,46 @@
 	];
 
 	let open = $state(false);
+	let toggle: HTMLButtonElement;
 	const current = (href: string) =>
-		page.url.pathname === href || (href !== '/' && page.url.pathname.startsWith(href + '/'));
+		page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+
+	afterNavigate(() => (open = false));
+
+	function onKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && open) {
+			open = false;
+			toggle.focus();
+		}
+	}
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') open = false; }} />
+<svelte:window onkeydown={onKey} />
 
 <header class="nav">
-	<div class="nav-inner">
+	<div class="wrap nav-inner">
 		<Brand />
-		<nav class="nav-links" aria-label="Primary">
+		<nav class="nav-links" class:open id="menu" aria-label="Primary">
 			{#each links as l (l.href)}
-				<a class="nav-link" href={l.href} aria-current={current(l.href) ? 'page' : undefined}>{l.label}</a>
+				<a href={l.href} aria-current={current(l.href) ? 'page' : undefined}>{l.label}</a>
 			{/each}
 		</nav>
-		<div class="nav-right">
-			<button class="icon-btn" data-theme-toggle aria-label="Switch theme" onclick={toggleTheme}>
-				<Icon name="sun" size={19} />
+		<div class="nav-tools">
+			<button data-theme-toggle aria-label="Switch theme" onclick={toggleTheme}>
+				<Icon name="sun" /><Icon name="moon" />
 			</button>
-			<a class="icon-btn" href="https://github.com/asaptf/swift-os" aria-label="GitHub repository" target="_blank" rel="noopener">
-				<Icon name="github" size={19} />
-			</a>
-			<a class="btn btn-primary nav-cta" href="/quickstart">
-				<span class="nav-cta-text">Run locally</span>
-				<Icon name="arrow" size={16} />
-			</a>
+			<a href="https://github.com/asaptf/swift-os" aria-label="GitHub repository"><Icon name="github" size={21} /></a>
+			<a class="more" href="/quickstart">Run locally <Icon name="arrow" /></a>
 			<button
-				class="icon-btn nav-burger"
-				aria-label="Open menu"
+				class="nav-toggle"
+				bind:this={toggle}
+				aria-label="Menu"
 				aria-expanded={open}
-				aria-controls="drawer"
+				aria-controls="menu"
 				onclick={() => (open = !open)}
 			>
-				<Icon name="burger" size={19} />
+				<Icon name={open ? 'close' : 'menu'} />
 			</button>
 		</div>
 	</div>
 </header>
-
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="drawer" id="drawer" data-open={open} onclick={(e) => { if ((e.target as HTMLElement).closest('a')) open = false; }}>
-	{#each links as l (l.href)}
-		<a href={l.href}>{l.label}</a>
-	{/each}
-	<a class="btn btn-primary" href="/quickstart">Run locally</a>
-</div>

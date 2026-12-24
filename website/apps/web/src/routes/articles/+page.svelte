@@ -1,42 +1,40 @@
 <script lang="ts">
-	import { reveal } from '$lib/actions/reveal';
 	import Footer from '$lib/components/Footer.svelte';
-	import Icon from '$lib/components/Icon.svelte';
 	import Seo from '$lib/components/Seo.svelte';
+	import { formatDate } from '$lib/date';
 
 	let { data } = $props();
-	const articles = $derived(data.articles);
-
-	const fmtDate = (d?: string) =>
-		d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 </script>
 
-<Seo
-	title="Articles — swift-os"
-	description="Deep dives on swift-os: why Swift for an OS, how it boots, and how it serves HTTP and AI."
-/>
+<Seo title="Articles — swift-os" description="Why swift-os is written in Swift, how it boots, and how it serves web pages and a small language model." />
 
-<main id="main" class="wrap" style="padding-block:var(--sp-8)">
-	<header style="max-width:48rem;margin-bottom:var(--sp-8)" use:reveal>
-		<span class="eyebrow">Articles</span>
-		<h1 style="margin-top:1rem">Deep dives.</h1>
-		<p class="lead" style="margin-top:1rem">Narrative long-form on the design and the experiment — the shareable hooks. Each is a standalone story.</p>
+<main id="main" class="wrap page">
+	<header>
+		<h1>Articles</h1>
+		<p class="lead">Longer reads on why swift-os exists and how its parts work.</p>
 	</header>
 
-	<div class="feature-grid">
-		{#each articles as a, i (a.slug)}
-			<a class="feature card-hover" href="/articles/{a.slug}" use:reveal={(i % 3) * 60} style="display:flex;flex-direction:column;gap:var(--sp-3)">
-				<span class="eyebrow">{a.eyebrow}</span>
-				<h3 style="margin:0">{a.title}</h3>
-				<p style="flex:1">{a.excerpt}</p>
-				<div class="article-meta">
-					{#if a.publishedAt}<span>{fmtDate(a.publishedAt)}</span>{/if}
-					{#if a.readingMinutes}<span>· {a.readingMinutes} min read</span>{/if}
-					<span style="margin-left:auto;color:var(--accent)"><Icon name="arrow" size={15} /></span>
+	<ul>
+		{#each data.articles as a (a.slug)}
+			<li>
+				<p class="crumb">
+					{formatDate(a.publishedAt)}{#if a.readingMinutes}<br />{a.readingMinutes} min read{/if}
+				</p>
+				<div>
+					<h2><a href="/articles/{a.slug}">{a.title}</a></h2>
+					<p class="muted">{a.excerpt}</p>
 				</div>
-			</a>
+			</li>
 		{/each}
-	</div>
+	</ul>
 </main>
 
-<Footer variant="mini" />
+<Footer />
+
+<style>
+	ul { list-style: none; padding: 0; margin-top: 3rem; border-top: 1px solid var(--border-strong); }
+	li { display: grid; grid-template-columns: 26% minmax(0, 1fr); gap: 1.1rem; padding: 1.9rem 0; border-bottom: 1px solid var(--border); }
+	h2 { font-size: var(--fs-h3); }
+	.muted { margin-top: 0.6rem; max-width: 62ch; }
+	@media (max-width: 740px) { li { display: block; } .crumb { margin-bottom: 0.6rem; } }
+</style>

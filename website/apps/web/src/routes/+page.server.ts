@@ -1,7 +1,8 @@
 import type { PageServerLoad } from './$types';
-import { getHome, getLiveProof } from '$lib/server/content';
+import transcript from '../../../../../docs/assets/boot.log?raw';
+import { homeLog, pick } from '$lib/content/boot-evidence';
+import { getHome } from '$lib/server/content';
 
 export const load: PageServerLoad = async ({ fetch }) => {
-	const [home, liveProof] = await Promise.all([getHome(fetch), getLiveProof(fetch)]);
-	return { home, liveProof };
+	return { home: await getHome(fetch), log: pick(transcript, homeLog) };
 };

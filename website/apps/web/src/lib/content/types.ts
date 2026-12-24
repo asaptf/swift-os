@@ -1,71 +1,34 @@
 /* Content shapes shared by the SvelteKit pages. These map onto the Strapi
  * content types (apps/cms) and onto the bundled defaults used as fallback. */
 
-export type StatusVariant = 'ok' | 'accent' | 'warn' | 'info' | 'muted' | 'err';
-
-export interface CtaLink {
-	label: string;
-	href: string;
-}
-
-export interface Feature {
-	icon: string; // key into the icon set rendered by the component
+/** A titled paragraph: rows of a list, limitations, SwiftCube features. */
+export interface Fact {
 	title: string;
 	bodyHtml: string;
 }
 
-export interface WorksBadge {
+export interface StatusItem {
 	label: string;
-	variant: StatusVariant;
-}
-
-export interface StartCard {
-	title: string;
-	bodyHtml: string;
-	href: string;
+	state: 'works' | 'active' | 'out';
 }
 
 export interface Home {
-	eyebrow: string;
-	titleHtml: string;
+	title: string;
 	leadHtml: string;
-	featuresEyebrow: string;
+	hostedHeading: string;
+	hostedLead: string;
 	featuresHeading: string;
 	featuresLead: string;
-	features: Feature[];
-	worksEyebrow: string;
-	worksHeading: string;
-	worksLead: string;
-	worksBadges: WorksBadge[];
-	startEyebrow: string;
-	startHeading: string;
-	startCards: StartCard[];
-}
-
-export interface ProofStat {
-	label: string;
-	value: string;
-	sub: string;
-	accent?: boolean;
-	uptimeSeconds?: number;
-	countTo?: number;
-	suffix?: string;
-}
-
-export interface LiveProof {
-	heading: string;
-	body: string;
-	bootLog: string;
-	hostedNote: string;
-	stats: ProofStat[];
+	features: Fact[];
+	statusHeading: string;
+	statusLead: string;
+	statusItems: StatusItem[];
 }
 
 export interface Capability {
 	name: string;
-	note: string;
-	status: string; // display label e.g. "Works"
-	variant: StatusVariant;
-	detail: string;
+	detail: string; // html
+	command: string; // make target that checks it
 }
 
 export interface RoadmapItem {
@@ -73,30 +36,13 @@ export interface RoadmapItem {
 	label: string; // may contain inline <code>
 }
 
-export interface NonGoal {
-	title: string;
-	body: string;
-}
-
-export interface CoverageStat {
-	to: number;
-	decimals?: number;
-	suffix?: string;
-	label: string;
-	accent?: boolean;
-}
-
 export interface StatusPage {
-	eyebrow: string;
 	heading: string;
 	lead: string; // html
-	build: string;
-	updated: string;
 	capabilities: Capability[];
 	roadmap: RoadmapItem[];
-	nonGoals: NonGoal[];
-	coverage: CoverageStat[];
-	testLog: string;
+	limitations: Fact[];
+	nonGoals: Fact[];
 }
 
 export interface QuickstartStep {
@@ -112,7 +58,6 @@ export interface QuickstartStep {
 export interface QuickstartTrack {
 	key: string;
 	label: string;
-	icon?: 'apple' | null;
 	steps?: QuickstartStep[];
 	noteHtml?: string; // simple tracks: a callout + a single command
 	command?: string;
@@ -122,7 +67,6 @@ export interface QuickstartTrack {
 }
 
 export interface QuickstartPage {
-	eyebrow: string;
 	heading: string;
 	leadHtml: string;
 	needHtml: string;
@@ -137,7 +81,6 @@ export interface GlossaryTerm {
 export interface Article {
 	slug: string;
 	title: string;
-	eyebrow: string;
 	excerpt: string;
 	bodyHtml?: string;
 	bodyMarkdown?: string;
@@ -151,66 +94,32 @@ export interface Faq {
 	category?: string;
 }
 
-/* ---- SwiftCube page ----
- * The companion cluster-orchestrator page. Editable prose + structured lists
- * live in the CMS; the topology and Cell-anatomy diagrams stay in the Svelte
- * component (like /architecture), since they are layout, not copy. */
-
-export interface SwiftcubeBadge {
-	label: string;
-	variant: StatusVariant;
-}
-
-export interface SwiftcubeCellPart {
-	name: string; // e.g. "base image"
-	desc: string; // e.g. "read-only · content-addressed · deduplicated"
-}
-
-export interface SwiftcubeDiff {
-	tag: string; // e.g. "01 · substrate"
-	title: string;
-	bodyHtml: string;
-	bullets?: string[]; // optional "→" list
-	chips?: { label: string; off?: boolean }[]; // optional capability chips
-}
+/* ---- SwiftCube page ---- */
 
 export interface SwiftcubeComponent {
 	name: string; // sctl, sctld, cubestore, slet
 	what: string; // html
-	note: string; // sub-note under the name cell
 	k8s: string; // Kubernetes analogue
 }
 
 export interface SwiftcubeMilestone {
 	id: string; // SC0 … SC9
 	text: string;
-	done: boolean;
 }
 
 export interface SwiftcubePage {
-	eyebrow: string;
-	titleHtml: string;
+	title: string;
 	leadHtml: string;
-	badges: SwiftcubeBadge[];
-	// 01 · instance = Cell
+	stateHtml: string; // what is and is not built, shown under the lead
 	coreHeading: string;
-	coreSubHtml: string;
 	coreProseHtml: string;
-	cellTagline: string;
-	cellParts: SwiftcubeCellPart[];
-	removed: string[];
-	kept: string;
-	// 02 · architecture / lifecycle
+	cellParts: Fact[];
 	archHeading: string;
 	archSubHtml: string;
-	lifecycle: string[]; // html steps
+	lifecycle: Fact[];
 	lifecycleFootHtml: string;
-	archCalloutHtml: string;
-	// 03 · differentiators
-	diffHeading: string;
-	diffLead: string;
-	differentiators: SwiftcubeDiff[];
-	// 04 · manifest
+	componentsHeading: string;
+	components: SwiftcubeComponent[];
 	manifestHeading: string;
 	manifestLead: string;
 	manifestYaml: string;
@@ -218,22 +127,9 @@ export interface SwiftcubePage {
 	applyOut: string;
 	readCmd: string;
 	readOut: string;
-	manifestCalloutHtml: string;
-	// 05 · components
-	componentsHeading: string;
-	componentsLead: string;
-	components: SwiftcubeComponent[];
-	componentsCapHtml: string;
-	// 06 · features
 	featuresHeading: string;
-	featuresLead: string;
-	features: Feature[];
-	// 07 · honest framing
-	framingHeading: string;
-	framingLead: string;
-	framingWarnHtml: string;
-	framingTipHtml: string;
-	scopeHtml: string;
-	ladderTitle: string;
+	features: Fact[];
+	milestonesHeading: string;
+	milestonesLead: string;
 	milestones: SwiftcubeMilestone[];
 }

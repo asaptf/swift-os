@@ -21,13 +21,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<a
-	href="#main"
-	class="btn btn-secondary"
-	style="position:absolute;left:-999px;top:8px;z-index:1500;"
-	onfocus={(e) => (e.currentTarget.style.left = '8px')}
-	onblur={(e) => (e.currentTarget.style.left = '-999px')}>Skip to content</a
->
+<a href="#main" class="skip">Skip to content</a>
 
 <Nav />
 

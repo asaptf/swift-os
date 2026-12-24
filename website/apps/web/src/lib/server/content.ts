@@ -1,7 +1,6 @@
 import { getSingle, getCollection } from './strapi';
 import {
 	defaultHome,
-	defaultLiveProof,
 	defaultStatus,
 	defaultQuickstart,
 	defaultGlossary,
@@ -11,7 +10,6 @@ import {
 } from '$lib/content/defaults';
 import type {
 	Home,
-	LiveProof,
 	StatusPage,
 	QuickstartPage,
 	GlossaryTerm,
@@ -21,35 +19,17 @@ import type {
 	Faq,
 	SwiftcubePage
 } from '$lib/content/types';
+import { withDefaults } from '$lib/content/merge';
 
 type Fetch = typeof fetch;
 
 const has = (a: unknown[] | null | undefined): a is unknown[] => Array.isArray(a) && a.length > 0;
 
-/* Each loader tries Strapi, then falls back to the bundled defaults — both for
- * the whole object and (where it matters) per-section, so partial CMS coverage
- * still renders a complete page. */
+/* Each loader tries Strapi, then falls back to the bundled defaults field by
+ * field, so partial CMS content still renders a complete page. */
 
 export async function getHome(fetchFn: Fetch): Promise<Home> {
-	const data = await getSingle<Partial<Home>>('home', fetchFn);
-	if (!data) return defaultHome;
-	return {
-		...defaultHome,
-		...data,
-		features: has(data.features) ? (data.features as Home['features']) : defaultHome.features,
-		worksBadges: has(data.worksBadges) ? (data.worksBadges as Home['worksBadges']) : defaultHome.worksBadges,
-		startCards: has(data.startCards) ? (data.startCards as Home['startCards']) : defaultHome.startCards
-	};
-}
-
-export async function getLiveProof(fetchFn: Fetch): Promise<LiveProof> {
-	const data = await getSingle<Partial<LiveProof>>('live-proof', fetchFn);
-	if (!data) return defaultLiveProof;
-	return {
-		...defaultLiveProof,
-		...data,
-		stats: has(data.stats) ? (data.stats as LiveProof['stats']) : defaultLiveProof.stats
-	};
+	return withDefaults(defaultHome, await getSingle<Partial<Home>>('home', fetchFn));
 }
 
 export async function getStatus(fetchFn: Fetch): Promise<StatusPage> {
@@ -58,20 +38,15 @@ export async function getStatus(fetchFn: Fetch): Promise<StatusPage> {
 		getCollection<Capability>('capabilities', fetchFn, { sort: 'order:asc' }),
 		getCollection<RoadmapItem>('roadmap-items', fetchFn, { sort: 'order:asc' })
 	]);
-	return {
-		...defaultStatus,
-		...(page ?? {}),
-		capabilities: has(caps) ? (caps as Capability[]) : defaultStatus.capabilities,
-		roadmap: has(road) ? (road as RoadmapItem[]) : defaultStatus.roadmap,
-		nonGoals: has(page?.nonGoals) ? (page!.nonGoals as StatusPage['nonGoals']) : defaultStatus.nonGoals,
-		coverage: has(page?.coverage) ? (page!.coverage as StatusPage['coverage']) : defaultStatus.coverage
-	};
+	return withDefaults(defaultStatus, {
+		...page,
+		capabilities: caps ?? undefined,
+		roadmap: road ?? undefined
+	});
 }
 
 export async function getQuickstart(fetchFn: Fetch): Promise<QuickstartPage> {
-	const data = await getSingle<Partial<QuickstartPage>>('quickstart-page', fetchFn);
-	if (!data || !has(data.tracks)) return defaultQuickstart;
-	return { ...defaultQuickstart, ...data, tracks: data.tracks as QuickstartPage['tracks'] };
+	return withDefaults(defaultQuickstart, await getSingle<Partial<QuickstartPage>>('quickstart-page', fetchFn));
 }
 
 export async function getGlossary(fetchFn: Fetch): Promise<Record<string, string>> {
@@ -89,10 +64,9 @@ function mapArticle(a: RawArticle): Article {
 	return {
 		slug: a.slug ?? '',
 		title: a.title ?? '',
-		eyebrow: a.eyebrow ?? '',
 		excerpt: a.excerpt ?? '',
 		readingMinutes: a.readingMinutes,
-		publishedAt: a.publishedAt ?? a.date,
+		publishedAt: a.date ?? a.publishedAt, // Strapi sets its own publishedAt on every entry
 		bodyMarkdown: a.bodyMarkdown ?? a.body,
 		bodyHtml: a.bodyHtml
 	};
@@ -100,7 +74,8 @@ function mapArticle(a: RawArticle): Article {
 
 export async function getArticles(fetchFn: Fetch): Promise<Article[]> {
 	const arts = await getCollection<RawArticle>('articles', fetchFn, { sort: 'date:desc' });
-	return has(arts) ? (arts as RawArticle[]).map(mapArticle) : defaultArticles;
+	const list = has(arts) ? (arts as RawArticle[]).map(mapArticle) : defaultArticles;
+	return [...list].sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
 }
 
 export async function getArticle(slug: string, fetchFn: Fetch): Promise<Article | null> {
@@ -115,18 +90,5 @@ export async function getFaqs(fetchFn: Fetch): Promise<Faq[]> {
 }
 
 export async function getSwiftcube(fetchFn: Fetch): Promise<SwiftcubePage> {
-	const data = await getSingle<Partial<SwiftcubePage>>('swiftcube-page', fetchFn);
-	if (!data) return defaultSwiftcube;
-	return {
-		...defaultSwiftcube,
-		...data,
-		badges: has(data.badges) ? (data.badges as SwiftcubePage['badges']) : defaultSwiftcube.badges,
-		cellParts: has(data.cellParts) ? (data.cellParts as SwiftcubePage['cellParts']) : defaultSwiftcube.cellParts,
-		removed: has(data.removed) ? (data.removed as string[]) : defaultSwiftcube.removed,
-		lifecycle: has(data.lifecycle) ? (data.lifecycle as string[]) : defaultSwiftcube.lifecycle,
-		differentiators: has(data.differentiators) ? (data.differentiators as SwiftcubePage['differentiators']) : defaultSwiftcube.differentiators,
-		components: has(data.components) ? (data.components as SwiftcubePage['components']) : defaultSwiftcube.components,
-		features: has(data.features) ? (data.features as SwiftcubePage['features']) : defaultSwiftcube.features,
-		milestones: has(data.milestones) ? (data.milestones as SwiftcubePage['milestones']) : defaultSwiftcube.milestones
-	};
+	return withDefaults(defaultSwiftcube, await getSingle<Partial<SwiftcubePage>>('swiftcube-page', fetchFn));
 }

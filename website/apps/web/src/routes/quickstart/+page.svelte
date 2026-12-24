@@ -1,83 +1,72 @@
 <script lang="ts">
-	import { reveal } from '$lib/actions/reveal';
-	import Tabs from '$lib/components/Tabs.svelte';
 	import Callout from '$lib/components/Callout.svelte';
 	import CodeBlock from '$lib/components/CodeBlock.svelte';
 	import Footer from '$lib/components/Footer.svelte';
+	import PrevNext from '$lib/components/PrevNext.svelte';
 	import Seo from '$lib/components/Seo.svelte';
+	import Tabs from '$lib/components/Tabs.svelte';
 
 	let { data } = $props();
 	const qs = $derived(data.quickstart);
-	const tabs = $derived(qs.tracks.map((t) => ({ key: t.key, label: t.label, icon: t.icon })));
-	const track = (key: string) => qs.tracks.find((t) => t.key === key);
 </script>
 
 <Seo
 	title="Quickstart — run swift-os locally"
-	description="Clone, cross-build the toolchain once, and make run. Boot swift-os in QEMU on Apple Silicon — first login root / swordfish. Or try it in your browser."
+	description="Build swift-os from source and boot it in QEMU on macOS or Linux, step by step."
 />
 
-<main id="main" class="wrap wrap-prose" style="padding-block:var(--sp-8);max-width:54rem">
-	<header style="margin-bottom:var(--sp-6)" use:reveal>
-		<span class="eyebrow">{qs.eyebrow}</span>
-		<h1 style="margin-top:1rem">{qs.heading}</h1>
-		<p class="lead" style="margin-top:1rem">{@html qs.leadHtml}</p>
+<main id="main" class="wrap page page-narrow">
+	<header>
+		<h1>{qs.heading}</h1>
+		<p class="lead">{@html qs.leadHtml}</p>
 	</header>
 
-	<div use:reveal style="margin-bottom:var(--sp-6)">
-		<Callout type="note" html={qs.needHtml} />
-	</div>
+	<div class="need"><Callout html={qs.needHtml} /></div>
 
-	<div use:reveal>
-		<Tabs tabs={tabs} ariaLabel="Choose your host">
-			{#snippet panel(key)}
-				{@const t = track(key)}
-				{#if t}
-					{#if t.steps}
-						<div class="steps" style="margin-top:var(--sp-5)">
-							{#each t.steps as step (step.title)}
-								<div class="step">
-									<div class="step-body">
-										<h3>{step.title}</h3>
-										{#if step.bodyHtml}<p class="muted">{@html step.bodyHtml}</p>{/if}
-										{#if step.command}
-											<CodeBlock title={step.commandTitle ?? 'Terminal'} code={step.command} />
-										{/if}
-										{#if step.expected}
-											<p class="dim" style="font-size:var(--fs-sm)">Expected output:</p>
-											<CodeBlock title={step.expectedTitle ?? 'qemu · swift-os'} code={step.expected} copyable={false} />
-										{/if}
-										{#if step.callout}
-											<div style="margin-top:var(--sp-3)"><Callout type={step.callout.type} html={step.callout.html} /></div>
-										{/if}
-									</div>
-								</div>
-							{/each}
-						</div>
-						{#if t.footWarnHtml}
-							<div style="margin-top:var(--sp-6)"><Callout type="warn" html={t.footWarnHtml} /></div>
-						{/if}
-					{:else}
-						{#if t.calloutType}
-							<div style="margin-top:var(--sp-5)"><Callout type={t.calloutType} html={t.noteHtml ?? ''} /></div>
-						{:else if t.noteHtml}
-							<p class="muted" style="margin-top:var(--sp-5)">{@html t.noteHtml}</p>
-						{/if}
-						{#if t.command}
-							<div style="margin-top:var(--sp-4)">
-								<CodeBlock title={t.commandTitle ?? 'Terminal'} code={t.command} />
-							</div>
-						{/if}
+	<Tabs tabs={qs.tracks.map(({ key, label }) => ({ key, label }))} ariaLabel="Choose a setup">
+		{#snippet panel(key)}
+			{@const track = qs.tracks.find((t) => t.key === key)}
+			{#if track?.steps}
+				<ol>
+					{#each track.steps as step (step.title)}
+						<li>
+							<h2>{step.title}</h2>
+							{#if step.bodyHtml}<p class="muted">{@html step.bodyHtml}</p>{/if}
+							{#if step.command}<CodeBlock title={step.commandTitle} code={step.command} />{/if}
+							{#if step.expected}
+								<p class="muted">You should see something like this:</p>
+								<CodeBlock title={step.expectedTitle} code={step.expected} copyable={false} />
+							{/if}
+							{#if step.callout}<Callout type={step.callout.type} html={step.callout.html} />{/if}
+						</li>
+					{/each}
+				</ol>
+				{#if track.footWarnHtml}<Callout type="warn" html={track.footWarnHtml} />{/if}
+			{:else if track}
+				<div class="simple">
+					{#if track.calloutType}
+						<Callout type={track.calloutType} html={track.noteHtml ?? ''} />
+					{:else if track.noteHtml}
+						<p class="muted">{@html track.noteHtml}</p>
 					{/if}
-				{/if}
-			{/snippet}
-		</Tabs>
-	</div>
+					{#if track.command}<CodeBlock title={track.commandTitle} code={track.command} />{/if}
+				</div>
+			{/if}
+		{/snippet}
+	</Tabs>
 
-	<div class="prevnext" use:reveal>
-		<a href="/docs"><div class="dir">← Next</div><div class="ttl">Read the documentation</div></a>
-		<a href="/architecture" class="next"><div class="dir">Then →</div><div class="ttl">Understand the architecture</div></a>
-	</div>
+	<PrevNext prev={{ href: '/try', label: 'Try it in your browser' }} next={{ href: '/docs', label: 'Read the documentation' }} />
 </main>
 
-<Footer variant="mini" />
+<Footer />
+
+<style>
+	.need { margin: 2rem 0 2.5rem; }
+	ol { padding-left: 2.1rem; }
+	li { padding: 2.2rem 0 0.4rem; }
+	li::marker { font: 600 1.25rem var(--font-mono); color: var(--accent-text); }
+	h2 { font-size: 1.25rem; letter-spacing: -0.01em; }
+	li > :global(* + *), .simple > :global(* + *) { margin-top: 1rem; }
+	ol + :global(.note) { margin-top: 2.2rem; }
+	.simple { padding-top: 1.75rem; }
+</style>
