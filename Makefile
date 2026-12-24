@@ -2868,6 +2868,7 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	$(RUNTEST) ./tests/gicv3_test.sh
 	$(RUNTEST) ./tests/virtio_pci_test.sh
 	$(RUNTEST) ./tests/h3_ramdisk_test.sh
+	MEM=1G $(RUNTEST) ./tests/h3_ramdisk_test.sh
 	$(RUNTEST) ./tests/h4_ssh_pci_test.sh
 	$(RUNTEST) ./tests/h5_acpi_test.sh
 	SMP_CPUS=1 $(RUNTEST) ./tests/h5_acpi_test.sh
@@ -3062,6 +3063,7 @@ virtio-pci-test: build $(QEMU_DTB_GICV3)
 # image, so it depends on `disk` (which builds base-image + the GPT).
 h3-ramdisk-test: disk
 	$(RUNTEST) ./tests/h3_ramdisk_test.sh
+	MEM=1G $(RUNTEST) ./tests/h3_ramdisk_test.sh
 
 # H4: a bounded SSH command succeeds end-to-end over virtio-net on the PCI
 # transport. Boots GICv3 with the NIC + RNG on PCIe (the Hetzner network/IRQ

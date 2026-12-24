@@ -12,6 +12,9 @@
 # only disk and carries no base image, the base mounted (signature-verified) from
 # RAM, and the system reached login — then logs in and runs a command served from
 # the RAM base.
+#
+# MEM picks the RAM size (default 4G, as on the Hetzner VM). It moves the RAM that
+# the loader can take for the image, which must stay clear of the kernel.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,6 +26,7 @@ source "$ROOT/tests/lib/timeouts.sh"
 source "$ROOT/scripts/host-tools.sh"
 DISK_IMG="$ROOT/build/swift-os.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
+MEM="${MEM:-4G}"
 AAVMF_CODE="$(host_aavmf_code)" || true
 
 [[ -f "$AAVMF_CODE" ]] || { echo "FAIL: AAVMF firmware missing at $AAVMF_CODE" >&2; exit 2; }
@@ -56,7 +60,7 @@ send_text() {
 # Hetzner-faithful: GICv3, boot disk on virtio-scsi-pci (no virtio-blk), virtio
 # over PCIe. The firmware reads the ESP (kernel + base.img); the kernel serves the
 # base from the RAM image the loader staged.
-"$QEMU" -M virt,gic-version=3 -cpu max -smp 2 -m 4G -nographic -no-reboot \
+"$QEMU" -M virt,gic-version=3 -cpu max -smp 2 -m "$MEM" -nographic -no-reboot \
         -bios "$AAVMF_CODE" \
         -drive "file=$DISK_IMG,format=raw,if=none,id=hdd" \
         -device virtio-scsi-pci -device scsi-hd,drive=hdd \
