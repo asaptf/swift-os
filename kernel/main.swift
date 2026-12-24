@@ -372,36 +372,6 @@ private func runFdOpsDemo() {
     }
 }
 
-// LA1: the persistent native-Swift supervisor + UserlandService successor to the
-// C5 demo. Runs here, before init, because it claims the input device that
-// /bin/inputd holds from then on. Bounded generations so it doubles as a boot
-// self-test; the supervisor exits with the LA1 OK marker.
-private func runUserlandServiceDemo() {
-    uartPuts("swift-os LA1: persistent Swift supervisor + userland service\n")
-    guard let img = demoImage("/bin/svc-supervisor") else { return }
-    let (p, n, argc) = packArgs(["svc-supervisor"])
-    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
-    uartPuts("LA1 supervisor demo exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
-// LA2: device-MMIO-map authority probe. Runs as a capConsole boot principal, and
-// before init for the same reason as the LA1 supervisor:
-// claims the mappable virtio-input window, maps it via sys_device_mmap, and reads
-// the virtio identification registers through the Device-nGnRE mapping to prove
-// the path is live. Also exercises the EACCES refusal on the metadata-only
-// sibling grant. No-ops cleanly on boards without a virtio-input window.
-private func runDeviceMmioMapProbe() {
-    uartPuts("swift-os LA2: device MMIO map authority probe\n")
-    guard let img = demoImage("/bin/devicemmapprobe") else { return }
-    let (p, n, argc) = packArgs(["devicemmapprobe"])
-    let code = processRunElf(img, packed: p, packedLen: n, argc: argc)
-    uartPuts("LA2 device mmap probe exited, code ")
-    uartPutUInt(UInt64(code))
-    uartPuts("\n")
-}
-
 private func runIdentityDemo() {
     uartPuts("swift-os M12a: principal/session/capability context\n")
     guard let img = demoImage("/bin/identitydemo") else { return }
@@ -1372,8 +1342,6 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         runForkDemo()
         runExecDemo()
         runFdOpsDemo()
-        runUserlandServiceDemo()
-        runDeviceMmioMapProbe()
         runIdentityDemo()
         runReclaimDemo()
         runOrphanReapDemo()

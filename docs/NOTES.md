@@ -10721,7 +10721,7 @@ the test fails if the exit status is not 0.
 boot. `make fs-syscalls-test` is new. It covers `/bin/fsdemo` and `/bin/securitydemo`, which only
 `boot_test.sh` ran before.
 
-**Two programs still start in the kernel**: `/bin/svc-supervisor` and `/bin/devicemmapprobe`.
-They claim the keyboard, and `/bin/inputd` holds it once init has run. Nothing can stop
-`inputd` from a shell, because the system has no `kill` command. They move out once it has one,
-which first needs rules on who may signal whom.
+`/bin/svc-supervisor` and `/bin/devicemmapprobe` followed on 2026-12-24, once the system had
+`/bin/kill`. They claim the keyboard, so their tests stop `/bin/inputd` first. The helper then
+waits until `ps` no longer lists it: the pid says nothing, because the next program that the
+shell starts gets the same one.

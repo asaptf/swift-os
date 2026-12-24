@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // devicemmapprobe.c - LA2 device-MMIO-map authority probe.
 //
-// Exercises sys_device_mmap end to end. Run at boot it executes as a capConsole
-// principal and proves the positive path: a mappable device grant carries the
+// Exercises sys_device_mmap end to end. Run as root, a capConsole
+// principal, it proves the positive path: a mappable device grant carries the
 // .map right, device_mmap returns a live Device-nGnRE mapping, and reading the
 // virtio identification registers through it returns the expected magic/version/
 // device-id words. It also proves two negative paths: a grant on a

@@ -139,6 +139,22 @@ guest_run() {
   [[ "$GUEST_STATUS" == 0 ]] || guest_fail "'$1' exited with status $GUEST_STATUS"
 }
 
+# guest_release_input_device — stop /bin/inputd, which init starts and which owns
+# virtio-input.0, so that the program under test can claim the device.
+guest_release_input_device() {
+  local pid n=0
+  guest_await "inputd: virtio-input driver ready" 60 || guest_fail "inputd did not start"
+  pid="$(sed -nE 's/.*swos-init: started inputd pid ([0-9]+).*/\1/p' "$GUEST_LOG" | head -1)"
+  [[ -n "$pid" ]] || guest_fail "no pid for inputd"
+  guest_run "kill $pid"
+  # kill returns before the target is gone. Look for its name: the next program that
+  # the shell starts may already have its pid.
+  while guest_status "ps | grep inputd"; [[ "$GUEST_STATUS" == 0 ]]; do
+    (( n < 20 )) || guest_fail "inputd is still running after kill"
+    n=$((n + 1)); sleep 0.2
+  done
+}
+
 guest_expect() {
   local marker
   for marker in "$@"; do

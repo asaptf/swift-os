@@ -5,8 +5,8 @@
 // only authority bootstrap.
 //
 // Capability discipline (the milestone's point):
-//   * The supervisor is seeded with exactly one authority (it inherits the boot
-//     capConsole context, like swos-init). Children get NO ambient device
+//   * The supervisor is seeded with exactly one authority (it inherits the
+//     capConsole context of whoever starts it). Children get NO ambient device
 //     authority.
 //   * For each service generation it creates endpoint pairs, PUBLISHES the
 //     service's command-recv endpoint in the kernel name registry, and resolves
