@@ -86,7 +86,7 @@ exec 3<>"$INFIFO"
 # run netInit and printed the IPv6 line.
 # Now wait specifically for the IPv6 link-local configuration log.
 # This is the key assertion that the dual-stack + NDP/EUI-64 path ran.
-if ! await "net: IPv6 link-local configured" "$DEMO_BOOT_TIMEOUT"; then
+if ! await "net: IPv6 link-local configured" "$BOOT_TIMEOUT"; then
   echo "FAIL: kernel did not log IPv6 link-local (EUI-64 + NDP path)" >&2
   echo "--- relevant log ---" >&2
   grep -iE 'net:|ipv6|panic|abort' "$LOG" | tail -30 >&2 || true

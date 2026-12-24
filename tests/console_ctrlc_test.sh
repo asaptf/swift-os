@@ -124,7 +124,7 @@ interrupt() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "login prompt did not appear"
+await "swift-os login:" "$BOOT_TIMEOUT" || fail "login prompt did not appear"
 send_text 'nobody'
 ctrl_c                       # drops the typed name; the login program stays
 console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"

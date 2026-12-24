@@ -17,7 +17,7 @@
 # Every step ends the test with the serial tail when it does not succeed.
 #
 # Environment: SMP_CPUS (default 1), SMP_DTB, QEMU, GUEST_RUN_TIMEOUT (seconds a
-# single command may take, default 120), DEMO_BOOT_TIMEOUT (see timeouts.sh).
+# single command may take, default 120), BOOT_TIMEOUT (see timeouts.sh).
 
 # shellcheck source=tests/lib/console_login.sh
 source "$ROOT/tests/lib/console_login.sh"

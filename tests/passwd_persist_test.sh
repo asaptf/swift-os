@@ -69,7 +69,7 @@ launch() {  # start a fresh QEMU sharing DATA_IMG
 }
 
 reach_login() {  # wait for the first login prompt; 2 = boot failed
-  await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || return 2
+  await "swift-os login:" "$BOOT_TIMEOUT" || return 2
   return 0
 }
 

@@ -140,7 +140,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "swos-init: starting configured services" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start"
+await "swos-init: starting configured services" "$BOOT_TIMEOUT" || drive_fail "swos-init did not start"
 await "swos-init: started sshd6 pid" 90 || drive_fail "swos-init did not start sshd6"
 await "sshd: listening on 22 (IPv6 session exec preflight)" 120 || drive_fail "autostarted /bin/sshd -6 did not listen"
 await "swift-os login:" 90 || drive_fail "console-login prompt did not appear after IPv6 SSHD autostart"

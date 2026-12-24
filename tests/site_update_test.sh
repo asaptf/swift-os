@@ -123,7 +123,7 @@ start_boot() {  # start_boot LOGFILE INFIFO
 }
 
 login() {
-  await "sshd: listening on 22 (session exec preflight)" "$DEMO_BOOT_TIMEOUT" || fail "sshd did not listen"
+  await "sshd: listening on 22 (session exec preflight)" "$BOOT_TIMEOUT" || fail "sshd did not listen"
   console_login root "$CURLOG" "$QP" || fail "$LOGIN_ERROR"
 }
 

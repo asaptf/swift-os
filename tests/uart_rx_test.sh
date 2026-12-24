@@ -82,7 +82,7 @@ printf 'u' >&3   # part 1: in the UART before the kernel enables receive
   -kernel "$KERNEL" <"$FIFO" >"$LOG" 2>&1 &
 QEMU_PID=$!
 
-await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "no login prompt"
+await "swift-os login:" "$BOOT_TIMEOUT" || fail "no login prompt"
 printf 'ser\n' >&3               # with the early byte: "user"
 await "Password:" 30 || fail "a byte sent before the kernel enabled receive stopped serial input"
 send_line 'swordfish'

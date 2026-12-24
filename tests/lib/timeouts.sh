@@ -2,7 +2,7 @@
 #
 # Shared QEMU harness timeout ceilings.
 #
-# DEMO_BOOT_TIMEOUT — poll ceiling (seconds) for the *first* await after QEMU is
+# BOOT_TIMEOUT — poll ceiling (seconds) for the *first* await after QEMU is
 # launched, when it waits for the end of the boot: the login prompt, a service
 # that init starts, or the shell of a minimal disk without console-login.
 #
@@ -12,30 +12,30 @@
 # a healthy boot returns as soon as the marker appears, so `make test` wall clock
 # does not grow when everything passes.
 #
-# Do NOT use DEMO_BOOT_TIMEOUT for later awaits (password, shell, assertion markers,
+# Do NOT use BOOT_TIMEOUT for later awaits (password, shell, assertion markers,
 # negative checks). Those stay short so real hangs fail fast. Also leave harnesses
 # whose first await is an early kernel line on their own short ceilings.
 #
-# Override (either works; DEMO_BOOT_TIMEOUT wins if both are set):
-#   DEMO_BOOT_TIMEOUT=<seconds>
+# Override (either works; BOOT_TIMEOUT wins if both are set):
+#   BOOT_TIMEOUT=<seconds>
 #   TIMEOUT=<seconds>          # legacy name used by several harnesses
 #
 # Important: source this file *before* any script-local
 #   TIMEOUT="${TIMEOUT:-N}"
 # default that is meant only as an assertion ceiling. Otherwise a low local
 # default would shrink the boot budget. Scripts that previously used TIMEOUT
-# solely for the first boot await should use "$DEMO_BOOT_TIMEOUT" instead.
+# solely for the first boot await should use "$BOOT_TIMEOUT" instead.
 #
 # Usage:
 #   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 #   # shellcheck source=tests/lib/timeouts.sh
 #   source "$ROOT/tests/lib/timeouts.sh"
-#   await "<first readiness marker>" "$DEMO_BOOT_TIMEOUT" || ...
+#   await "<first readiness marker>" "$BOOT_TIMEOUT" || ...
 
-if [[ -z "${DEMO_BOOT_TIMEOUT:-}" ]]; then
+if [[ -z "${BOOT_TIMEOUT:-}" ]]; then
   if [[ -n "${TIMEOUT:-}" ]]; then
-    DEMO_BOOT_TIMEOUT="$TIMEOUT"
+    BOOT_TIMEOUT="$TIMEOUT"
   else
-    DEMO_BOOT_TIMEOUT=480
+    BOOT_TIMEOUT=480
   fi
 fi

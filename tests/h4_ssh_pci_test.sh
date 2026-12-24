@@ -100,7 +100,7 @@ exec 3<>"$INFIFO"
 
 # Confirm the NIC came up over PCI and got a lease before sshd is reachable.
 await "net-dhcp OK: lease" 120 || drive_fail "no DHCP lease over virtio-net-pci"
-await "swos-init: started sshd pid" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start sshd"
+await "swos-init: started sshd pid" "$BOOT_TIMEOUT" || drive_fail "swos-init did not start sshd"
 await "sshd: listening on 22" 120 || drive_fail "autostarted /bin/sshd did not listen"
 
 "$SSH" "${ssh_common[@]}" -i "$KEY_ALLOW" root@127.0.0.1 /bin/id >"$SSHOUT" 2>"$SSHERR" </dev/null

@@ -16,8 +16,8 @@ source "$ROOT/tests/lib/timeouts.sh"
 KERNEL="$ROOT/build/kernel-selftest.elf"
 DTB="$ROOT/build/virt.dtb"
 QEMU="${QEMU:-qemu-system-aarch64}"
-# Poll ceiling for the full pre-login demo sequence (role = DEMO_BOOT_TIMEOUT).
-# Override via DEMO_BOOT_TIMEOUT or legacy TIMEOUT.
+# Poll ceiling for the full pre-login demo sequence (role = BOOT_TIMEOUT).
+# Override via BOOT_TIMEOUT or legacy TIMEOUT.
 
 EXPECTS="${EXPECTS:-[I] platform: M9 OK: hardware discovered from device tree
 [I] vfs: base image signature verified (ed25519)
@@ -199,7 +199,7 @@ forbidden_found() {
 }
 
 found=0
-for _ in $(seq 1 "$((DEMO_BOOT_TIMEOUT * 10))"); do
+for _ in $(seq 1 "$((BOOT_TIMEOUT * 10))"); do
     if forbidden_found; then found=2; break; fi
     # init is started after the last self-test.
     finished=0; grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" 2>/dev/null && finished=1
@@ -225,7 +225,7 @@ if [[ "$found" -eq 2 ]]; then
     exit 1
 fi
 
-echo "FAIL: not all expected lines seen within ${DEMO_BOOT_TIMEOUT}s. Serial log was:" >&2
+echo "FAIL: not all expected lines seen within ${BOOT_TIMEOUT}s. Serial log was:" >&2
 echo "---------------------------------------------" >&2
 cat -v "$LOG" >&2
 echo "---------------------------------------------" >&2

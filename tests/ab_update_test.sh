@@ -115,14 +115,14 @@ fail() { echo "FAIL: $1" >&2; ok=0; }
 boot_with "$STORE_A"
 await "update-store: SWOSBOOT manifest valid, active slot A" 60 || fail "A: slot A not selected"
 await "update-store: mounted active slot" 60 || fail "A: active slot not mounted"
-await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "A: did not exec from slot A"
+await "swift-os login:" "$BOOT_TIMEOUT" || fail "A: did not exec from slot A"
 exec 3>&-; stop_qemu; QP=""
 
 # --- Case B: active slot B selected (a different LBA), verified, mounted ------
 boot_with "$STORE_B"
 await "update-store: SWOSBOOT manifest valid, active slot B" 60 || fail "B: slot B not selected"
 await "update-store: mounted active slot" 60 || fail "B: active slot not mounted"
-await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || fail "B: did not exec from slot B"
+await "swift-os login:" "$BOOT_TIMEOUT" || fail "B: did not exec from slot B"
 if grep -qF "active slot A" "$LOG"; then fail "B: selected slot A instead of B"; fi
 exec 3>&-; stop_qemu; QP=""
 

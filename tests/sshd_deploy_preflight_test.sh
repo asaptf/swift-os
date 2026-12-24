@@ -250,7 +250,7 @@ EOF
 QP=$!
 exec 3<>"$INFIFO"
 
-await "net-hc23 OK: static IPv6 2001:0db8:0000:3df1:0000:0000:0000:0001/64 gateway fe80:0000:0000:0000:0000:0000:0000:0001 applied" "$DEMO_BOOT_TIMEOUT" \
+await "net-hc23 OK: static IPv6 2001:0db8:0000:3df1:0000:0000:0000:0001/64 gateway fe80:0000:0000:0000:0000:0000:0000:0001 applied" "$BOOT_TIMEOUT" \
   || drive_fail "static deploy IPv6 config was not applied"
 await "virtio-rng: runtime entropy ready" 90 || drive_fail "virtio-rng did not become ready"
 await "swos-init: starting configured services" 90 || drive_fail "swos-init did not start"

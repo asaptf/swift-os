@@ -82,7 +82,7 @@ launch() {  # launch DTB
 }
 
 reach_login() {
-  await "swift-os login:" "$DEMO_BOOT_TIMEOUT" || return 2
+  await "swift-os login:" "$BOOT_TIMEOUT" || return 2
   return 0
 }
 

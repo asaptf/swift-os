@@ -102,7 +102,7 @@ await "virtio-kbd: kernel skipped virtioKbdInit (userland driver owns virtio-inp
   || fail "kernel did not skip its in-kernel virtio-input driver"
 
 # 2. swos-init launches inputd, which claims the device and brings the queue up.
-await "inputd: virtio-input driver ready; injecting to tty" "$DEMO_BOOT_TIMEOUT" \
+await "inputd: virtio-input driver ready; injecting to tty" "$BOOT_TIMEOUT" \
   || fail "persistent userland input driver did not come up"
 await "swift-os login:" 60 || fail "login prompt did not appear"
 

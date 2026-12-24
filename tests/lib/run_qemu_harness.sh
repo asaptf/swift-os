@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Central wrapper for in-QEMU boot harnesses: one automatic retry only when the
-# guest never reached a verdict (boot-phase DEMO_BOOT_TIMEOUT await, or no
+# guest never reached a verdict (boot-phase BOOT_TIMEOUT await, or no
 # PASS:/FAIL: line at all). Substantive FAIL: verdicts are never retried.
 #
 # Usage:
@@ -47,7 +47,7 @@ is_static_gate() {
   return 1
 }
 
-# True if this FAIL: line is a DEMO_BOOT_TIMEOUT / first-readiness await failure.
+# True if this FAIL: line is a BOOT_TIMEOUT / first-readiness await failure.
 # Later-phase timeouts (password, shell, assertion markers) must return false.
 is_boot_phase_timeout_line() {
   local line="$1"

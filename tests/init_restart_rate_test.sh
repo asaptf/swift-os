@@ -86,7 +86,7 @@ exec 3<>"$INFIFO"
 
 # Require the supervised crash-loop to
 # halt under the rate policy. Supervised mode is headless — no console-login.
-await "swos-init: supervision active" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not enter supervision mode"
+await "swos-init: supervision active" "$BOOT_TIMEOUT" || drive_fail "swos-init did not enter supervision mode"
 await "swos-init: service false crash-looped; giving up after 5 restarts" 60 \
   || drive_fail "false service was not rate-limited / given up on"
 

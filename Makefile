@@ -2672,7 +2672,7 @@ virtio-transport-test: | $(BUILD)/.dir
 	$(BUILD)/virtio_transport_test
 
 # Narrow-retry wrapper for in-QEMU boot harnesses. Retries only when the
-# guest never produced a verdict (DEMO_BOOT_TIMEOUT boot-phase await, or
+# guest never produced a verdict (BOOT_TIMEOUT boot-phase await, or
 # no PASS:/FAIL: line). Substantive FAIL: is never retried. Host/static
 # gates invoke scripts directly (not via RUNTEST). See
 # tests/lib/run_qemu_harness.sh and tests/run_qemu_harness_retry_test.sh.

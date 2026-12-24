@@ -93,7 +93,7 @@ if console_login root "$LOG" "$QP"; then
   await "power: rebooting now" 60 || fail "A: kernel did not issue PSCI SYSTEM_RESET"
   second_boot="$(wc -c <"$LOG" | tr -d '[:space:]')"
   # The machine must actually reset: the login prompt appears a 2nd time.
-  if await_count "swift-os login:" 2 "$DEMO_BOOT_TIMEOUT"; then
+  if await_count "swift-os login:" 2 "$BOOT_TIMEOUT"; then
     : # rebooted
   else
     fail "A: machine did not reboot (no second boot)"

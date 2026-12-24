@@ -182,7 +182,7 @@ DISKS=()
 add_disk blank "$WORK/blank.img" "$(rule write $BITMAP)"
 start_boot format
 # The D2 probe runs after the mount attempt, whichever way that went.
-await "D2" "$DEMO_BOOT_TIMEOUT" || fail "boot with an unformattable disk got stuck"
+await "D2" "$BOOT_TIMEOUT" || fail "boot with an unformattable disk got stuck"
 stop_qemu
 if ! grep -qF "D1: datafs mount failed" "$CURLOG"; then
   echo "a disk that could not be formatted was mounted" >&2

@@ -48,7 +48,7 @@ console_enter_password() {
     password=swordfish
     [[ "$user" == guest ]] && password=guest
   fi
-  _login_await "swift-os login:" "$DEMO_BOOT_TIMEOUT" "$log" "$pid" "$from" "login prompt" || return 1
+  _login_await "swift-os login:" "$BOOT_TIMEOUT" "$log" "$pid" "$from" "login prompt" || return 1
   send_line "$user"
   _login_await "Password:" 90 "$log" "$pid" "$from" "password prompt" || return 1
   send_line "$password"

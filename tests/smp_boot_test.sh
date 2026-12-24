@@ -95,7 +95,7 @@ fi
 QEMU_PID=$!
 
 # init is started after the last self-test.
-for (( i = 0; i < DEMO_BOOT_TIMEOUT * 10; i++ )); do
+for (( i = 0; i < BOOT_TIMEOUT * 10; i++ )); do
   grep -qaE "panic:|swift-os M12c: starting swos-init" "$LOG" && break
   kill -0 "$QEMU_PID" 2>/dev/null || break
   sleep 0.1
@@ -106,7 +106,7 @@ if grep -qa "panic:" "$LOG"; then
   echo "FAIL: the kernel panicked" >&2
   ok=0
 elif ! grep -qaF "swift-os M12c: starting swos-init" "$LOG"; then
-  echo "FAIL: the self-tests did not finish in ${DEMO_BOOT_TIMEOUT}s" >&2
+  echo "FAIL: the self-tests did not finish in ${BOOT_TIMEOUT}s" >&2
   ok=0
 fi
 # The exit status of an orphan is lost, so its complaint is the only sign.

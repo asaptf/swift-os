@@ -166,7 +166,7 @@ ssh_common=(
 QP=$!
 exec 3<>"$INFIFO"
 
-await "swos-init: starting configured services" "$DEMO_BOOT_TIMEOUT" || drive_fail "swos-init did not start"
+await "swos-init: starting configured services" "$BOOT_TIMEOUT" || drive_fail "swos-init did not start"
 await "swos-init: started sshd pid" 90 || drive_fail "swos-init did not start sshd"
 await "sshd: listening on 22 (session exec preflight)" 120 || drive_fail "autostarted /bin/sshd did not listen"
 await "swift-os login:" 90 || drive_fail "console-login prompt did not appear after autostart"
