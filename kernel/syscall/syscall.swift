@@ -474,18 +474,18 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         // and handle cap frame[2], return a .cell control handle fd (capConsole).
         result = vfsCellCreate(root: frame[0], pageCap: frame[1], handleCap: frame[2], outId: frame[3])
     } else if number == sysCellSpawn {
-        // C6b: launch a child into the cell named by the control handle at frame[0].
+        // Launch a child into the cell named by the control handle at frame[0].
         // Authority is by handle — resolve it first; a caller without the handle
         // cannot name the cell. Then the same explicit-handle async spawn ABI as
-        // spawn_handles_async, but the child is re-tagged into the cell.
-        let cellRaw = vfsCellResolveControl(fd: Int(bitPattern: frame[0]))
-        if cellRaw < 0 {
-            result = cellRaw
+        // spawn_handles_async, but the child is a member of the cell.
+        let (error, cell) = vfsCellTarget(controlFD: Int(bitPattern: frame[0]))
+        if error < 0 {
+            result = error
         } else {
             if let image = execResolve(frame[1]) {
                 let (packed, packedLen, argc) = packUserArgv(frame[2])
                 defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-                result = processSpawnIntoCellAsync(UInt32(cellRaw), image,
+                result = processSpawnIntoCellAsync(cell, image,
                                                    packed: packed, packedLen: packedLen,
                                                    argc: argc, specsVA: frame[3],
                                                    specCount: frame[4])
@@ -503,17 +503,10 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = processCellPids(UInt32(cellRaw), buffer: frame[1], capacity: frame[2])
         }
     } else if number == sysCellDestroy {
-        // C6d: free a cell's CellId. Refuse (EBUSY) while any member is still live —
-        // the supervisor must reap the job tree first; the per-process CellId tag is
-        // the backstop that keeps a missed member contained + accounted (§5.3).
-        let cellRaw = vfsCellResolveControl(fd: Int(bitPattern: frame[0]))
-        if cellRaw < 0 {
-            result = cellRaw
-        } else if processCellLiveCount(UInt32(cellRaw)) > 0 {
-            result = Errno.busy.code
-        } else {
-            result = vfsCellFree(fd: Int(bitPattern: frame[0]))
-        }
+        // Free a cell's CellId. Refuse (EBUSY) while any member is still live — the
+        // supervisor must reap the job tree first; the per-process CellId tag is the
+        // backstop that keeps a missed member contained + accounted (§5.3).
+        result = vfsCellFree(fd: Int(bitPattern: frame[0]))
     } else if number == sysMount {
         // V3: runtime capability-gated datafs mount (capConsole gate inside).
         result = vfsMount(selector: frame[0], mountpoint: frame[1], flags: frame[2])

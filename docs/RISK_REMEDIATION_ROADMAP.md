@@ -630,7 +630,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
 
 - `CellSlot.root`: a cell carries a VFS root node (0 = unconfined). `SYS_cell_create`
   grows a `root_path` arg (NULL/"/" = unconfined); other paths resolve to a directory
-  the cell's processes are confined to. `vfsApplyCellNamespace` sets a spawned
+  the cell's processes are confined to. `vfsProcessInit` sets a spawned
   member's C3 confinement root + cwd in `VFSProcessState` to the cell root, so it
   resolves `/` within the subtree and any path outside (including the global root)
   is refused by the existing `isDescendant` check. No separate per-cell mount table

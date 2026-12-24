@@ -30,6 +30,12 @@
 //              reap every one of them.
 //   load       four threads start two different programs at the same time, with spawn
 //              and with fork and exec. Each must get the program it asked for.
+//   member     programs are started in a cell. A program must be confined to the
+//              cell from its first instruction on.
+//   destroy    a cell is destroyed while a program starts in it. The program must not
+//              run outside of the cell instead, and the cell must stay while it runs.
+//   setuid     a setuid program is started. It must have the rights of its owner
+//              from its first instruction on.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -847,12 +853,207 @@ private func loadAtOnce() -> Bool {
     return true
 }
 
+// ---- member, destroy and setuid -----------------------------------------------
+
+private enum Start: UInt { case member, destroy, setuid }
+
+private let startRounds = 100
+private var cellFd: Int32 = -1
+private var doomed: UInt32 = 0 // the control handle of a cell to destroy, or 0
+private var delay: UInt32 = 50_000 // loops that the destroyer waits
+private var refused = 0
+private let again = -11, invalid = -22 // EAGAIN and EINVAL
+private let busy: Int32 = -16
+
+private func chars(_ s: StaticString) -> UnsafeMutablePointer<CChar> {
+    UnsafeMutableRawPointer(mutating: s.utf8Start).assumingMemoryBound(to: CChar.self)
+}
+
+private func exitStatus(_ pid: Int) -> Int {
+    var status: Int32 = 0
+    if pid <= 0 || swiftos_waitpid(Int32(pid), &status) != Int32(pid) { return -1 }
+    return Int(status)
+}
+
+/// A program in the cell, which is rooted at /www. The first thing it does is to reach
+/// for a file outside.
+private func newborn() -> Int32 {
+    if swiftos_open("/etc/motd", 0) >= 0 { return 1 }
+    return swiftos_open("index.html", 0) >= 0 ? 0 : 2
+}
+
+private func spawnMember() -> Int {
+    var argv: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?) = (chars("newborn"), nil)
+    return withUnsafeMutableBytes(of: &argv) {
+        swiftos_cell_spawn(cellFd, "/bin/vmraceprobe", $0.baseAddress!, nil, 0)
+    }
+}
+
+private func createCell() -> Bool {
+    cellFd = swiftos_cell_create("/www", 0, 0, nil)
+    if cellFd < 0 { say("vmraceprobe: cannot create a cell\n") }
+    return cellFd >= 0
+}
+
+private func fail(_ s: StaticString) {
+    say(s)
+    _ = swiftos_atomic_add(&bad, 1)
+}
+
+/// Start a program in a cell that another thread destroys meanwhile. The kernel may
+/// refuse, but it must not start the program outside of the cell. Once it has started,
+/// the cell must stay until the program is reaped.
+private func startInDoomedCell() -> Int {
+    if !createCell() { return -1 }
+    swiftos_atomic_store(&doomed, UInt32(cellFd))
+    let pid = spawnMember()
+    var status = pid
+    if pid == again || pid == invalid {
+        refused += 1
+        status = 0
+        swiftos_atomic_store(&delay, delay + delay / 8)
+    } else if pid > 0 {
+        swiftos_atomic_store(&delay, delay - delay / 8)
+        for _ in 0..<2000 where swiftos_atomic_load(&doomed) == 0 {
+            fail("vmraceprobe: a cell with a member was destroyed\n")
+            break
+        }
+        status = exitStatus(pid)
+    }
+    while swiftos_atomic_load(&doomed) != 0 {}
+    _ = swiftos_close(cellFd)
+    return status
+}
+
+/// sudo asks for no password if the caller is root, but it refuses to work if it did not
+/// get the rights of its owner.
+private func startSudo(wait: Bool) -> Int {
+    var argv: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?)
+        = (chars("sudo"), chars("id"), nil)
+    let result = withUnsafeMutableBytes(of: &argv) {
+        wait ? swiftos_spawn_handles_raw("/bin/sudo", $0.baseAddress!, nil, 0)
+             : swiftos_spawn_handles_async("/bin/sudo", $0.baseAddress!, nil, 0)
+    }
+    return wait ? result : exitStatus(result)
+}
+
+private func startPrograms(_ kind: Start) {
+    for r in 0..<startRounds {
+        let code: Int
+        switch kind {
+        case .member: code = exitStatus(spawnMember())
+        case .destroy: code = startInDoomedCell()
+        case .setuid: code = startSudo(wait: r % 2 == 0)
+        }
+        if code < 0 { say("vmraceprobe: a program did not start\n") }
+        if code != 0 { _ = swiftos_atomic_add(&bad, 1) }
+    }
+    swiftos_atomic_store(&stop, 1)
+}
+
+/// Keep the lock of the file system for longer than a program needs to get to its first
+/// system call: it is held for a whole read.
+private func holdFileLock() {
+    let fd = swiftos_open("/dev/zero", 0)
+    let size: UInt = 2 * 1024 * 1024
+    let buffer = swiftos_mmap(size, PROT_R | PROT_W)
+    while swiftos_atomic_load(&stop) == 0 {
+        if swiftos_read(fd, UnsafeMutableRawPointer(bitPattern: buffer), size) != Int(size) {
+            return fail("vmraceprobe: cannot keep the file system busy\n")
+        }
+    }
+}
+
+private func destroyCells() {
+    while swiftos_atomic_load(&stop) == 0 {
+        let fd = swiftos_atomic_load(&doomed)
+        if fd == 0 { continue }
+        // Too early and the start is refused, too late and nothing happens. The delay
+        // follows the results, so that it stays near the moment in between.
+        for _ in 0..<swiftos_atomic_load(&delay) { _ = swiftos_atomic_load(&stop) }
+        var rc = busy
+        while rc == busy { rc = swiftos_cell_destroy(Int32(fd)) } // until the program is reaped
+        if rc != 0 { fail("vmraceprobe: cannot destroy a cell\n") }
+        swiftos_atomic_store(&doomed, 0)
+    }
+}
+
+/// Two threads on one CPU: `me` is 0 or 1, and `round` says whose turn it is.
+private func takeTurns(_ me: UInt32) {
+    while swiftos_atomic_load(&stop) == 0 {
+        let now = swiftos_atomic_load(&round)
+        if now % 2 == me {
+            _ = swiftos_atomic_add(&round, 1)
+            _ = swiftos_futex(&round, SWIFTOS_FUTEX_WAKE, 1)
+        } else {
+            _ = swiftos_futex(&round, SWIFTOS_FUTEX_WAIT, now)
+        }
+    }
+    _ = swiftos_atomic_add(&round, 1) // the other one may still be waiting
+    _ = swiftos_futex(&round, SWIFTOS_FUTEX_WAKE, 1)
+}
+
+/// A new process always runs on CPU 0, so only a caller on another CPU can be too late.
+/// The four threads get a CPU each, and the main thread keeps CPU 0 busy until three of
+/// them have come here. So the fourth is the one on CPU 0. It takes turns with the main
+/// thread, which keeps the scheduler there awake, and a new program is picked up at once.
+@_cdecl("vmraceprobe_start_worker")
+func startWorker(_ arg: UInt) {
+    let kind = Start(rawValue: arg)!
+    switch swiftos_atomic_add(&arrived, 1) {
+    case 0: startPrograms(kind)
+    case 1: if kind != .setuid { holdFileLock() }
+    case 2: if kind == .destroy { destroyCells() } else if kind == .member { holdFileLock() }
+    default: takeTurns(1)
+    }
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func startEarly(_ kind: Start) -> Bool {
+    for _ in 0..<workers where !startThread(startWorker, kind.rawValue) {
+        say("vmraceprobe: cannot start threads\n"); return false
+    }
+    while swiftos_atomic_load(&arrived) < UInt32(workers - 1) {}
+    takeTurns(0)
+    waitDone(workers)
+    let failures = swiftos_atomic_load(&bad)
+    if failures != 0 {
+        say("vmraceprobe: failures: "); printUInt(UInt(failures))
+        say(" in "); printUInt(UInt(startRounds)); say(" starts\n")
+    }
+    return failures == 0
+}
+
+private func member() -> Bool {
+    if !createCell() { return false }
+    let ok = startEarly(.member)
+    if swiftos_cell_destroy(cellFd) != 0 { say("vmraceprobe: the cell is not empty\n"); return false }
+    return ok
+}
+
+private func destroy() -> Bool {
+    let ok = startEarly(.destroy)
+    if refused == startRounds { say("vmraceprobe: no program started\n"); return false }
+    say("vmraceprobe: refused starts: "); printUInt(UInt(refused))
+    say(", delay: "); printUInt(UInt(delay)); say("\n")
+    return ok
+}
+
+private func setuid() -> Bool {
+    // Root without the right that sudo needs, so that it depends on its owner.
+    let capConsole: UInt = 1, allCaps: UInt = 0x3F
+    if swiftos_login(1, 1, allCaps & ~capConsole) != 0 { say("vmraceprobe: login failed\n"); return false }
+    return startEarly(.setuid)
+}
+
 @_cdecl("main")
 func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
     if argc == 1, argv?[0]?[0] == 0x6C { return Int32(residentPages() & 0xFF) } // see loadAtOnce
+    if argc == 1, argv?[0]?[0] == 0x6E { return newborn() }
     if argc == 3, let fd = argv?[2] { return image(Int32(fd[0]) - 0x30) ? 0 : 1 }
     let parent = swiftos_getpid()
     var ok = false
@@ -860,19 +1061,22 @@ func main(_ argc: Int32,
     switch argc == 2 ? argv?[1]?[0] ?? 0 : 0 {
     case 0x61: name = "ARENA"; ok = arena()
     case 0x63: name = "COW"; ok = cow()
+    case 0x64: name = "DESTROY"; ok = destroy()
     case 0x65: name = "EXEC"; ok = execOverThreads()
     case 0x66: name = "FORK"; ok = forkSnapshot()
     case 0x6B: name = "KILL"; ok = killThreads()
     case 0x6C: name = "LOAD"; ok = loadAtOnce()
+    case 0x6D: name = "MEMBER"; ok = member()
     case 0x6F: name = "ORPHANS"; ok = orphans()
     case 0x72: name = "REMOTE"; ok = killBeforeFirstRun() && killFromOtherCpu()
     default:
         switch argc == 2 && argv![1]![0] == 0x73 ? argv![1]![1] : 0 { // the modes with an s
+        case 0x65: name = "SETUID"; ok = setuid()
         case 0x68: name = "SHOOTDOWN"; ok = shootdown()
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans|load\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans|load|member|destroy|setuid\n")
             return 2
         }
     }

@@ -15,7 +15,11 @@
 #   exec      — an exec ends the other threads first, and only the main thread may;
 #   remote    — a process dies of a kill sent from another CPU;
 #   orphans   — a child that ends while its parent is being reaped gets reaped too;
-#   load      — programs loaded at the same time are not mixed up.
+#   load      — programs loaded at the same time are not mixed up;
+#   member    — a program started in a cell is confined from its first instruction on;
+#   destroy   — a program never runs outside of a cell that is destroyed while it starts;
+#   setuid    — a setuid program has the rights of its owner when it starts to run. The
+#               old kernel rarely fails this one, its gap was a few instructions long.
 # SMP_CPUS selects the CPU count (default 1); only 4 is a real test.
 # VM_RACE_MODES limits the modes. KERNEL tests another kernel.
 
@@ -28,7 +32,7 @@ SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
-MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans load}"
+MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans load member destroy setuid}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
   DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"

@@ -14,6 +14,13 @@
 struct CellId: Equatable { var raw: UInt32 }
 let globalCell = CellId(raw: 1)   // the single default/global cell; M0–M13 all run here
 
+/// The cell that a new process is to join. Ids are used again after a cell is destroyed,
+/// so the generation is needed to tell that it is still the same cell.
+struct CellTarget {
+    let id: CellId
+    let generation: UInt32
+}
+
 // Each process carries an *effective* identity (principal/session/caps — what it
 // can do right now) and a *real* identity (who invoked it). They are equal for
 // an ordinary process; they diverge only after a setuid-on-exec (see

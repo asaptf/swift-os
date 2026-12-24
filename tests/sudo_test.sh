@@ -10,6 +10,8 @@
 #   3. confirms a wrong sudo password is rejected (authentication failure);
 #   4. confirms `id` after sudo still reports the unprivileged user (the elevated
 #      identity did not leak back into the login shell).
+#
+# SMP_CPUS selects the CPU count (default 1).
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +22,12 @@ SEND_SEND_DELAY="${SUDO_SEND_DELAY:-0.08}"
 # shellcheck source=tests/lib/send_line.sh
 source "$ROOT/tests/lib/send_line.sh"
 KERNEL="$ROOT/build/kernel.elf"
-DTB="$ROOT/build/virt.dtb"
+SMP_CPU_COUNT="${SMP_CPUS:-1}"
+if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
+  DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
+else
+  DTB="${SMP_DTB:-$ROOT/build/virt.dtb}"
+fi
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
@@ -72,7 +79,7 @@ drive_fail() {
 }
 
 
-"$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+"$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPU_COUNT" -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" \
   -global virtio-mmio.force-legacy=false \
   "${dtb_args[@]}" \

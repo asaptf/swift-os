@@ -2896,6 +2896,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/console_login_test.sh
 	$(RUNTEST) ./tests/cap_enforce_test.sh
 	$(RUNTEST) ./tests/sudo_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/sudo_test.sh
 	$(RUNTEST) ./tests/ls_l_test.sh
 	$(RUNTEST) ./tests/redirect_test.sh
 	$(RUNTEST) ./tests/swift_ls_test.sh

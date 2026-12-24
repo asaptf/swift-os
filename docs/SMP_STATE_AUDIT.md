@@ -611,6 +611,13 @@ manifest entries left behind after globals move or disappear.
   is ended only by its own leader. `kill` leaves the signal in `pThreadFatalSignal` and a
   pending SIGKILL under the same lock, and never changes the state of another process.
   It checks the caller's permission in the same critical section.
+- A new process is complete before it is ready. `createProcess` sets its identity, cell
+  and namespace in the claimed slot, where no other CPU looks at them. The lock of the
+  run queue then hands the slot over, and the creator does not write to it any more.
+  `processFork` and `processThreadCreate` work the same way.
+- A cell is freed under the `vfs` lock, and only if it has no live members and none that
+  are being started (`CellSlot.starting`). `vfsCellFree` takes the process-slot lock inside
+  the `vfs` lock to count them.
 - Program loading shares nothing between CPUs. Each load reads the file into memory of
   its own (`ProgramImage`), and `elfLoad` returns the entry point and the page count.
 - Page-table changes flush the TLBs with broadcast invalidates. The

@@ -3,6 +3,46 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## Programs that ran before they were complete (2026-12-23)
+
+`createProcess` made a new process ready, and only then did its callers set the owner of
+a setuid program, or the cell and the namespace of a program started in a cell. A new
+process always starts on CPU0. So if the caller ran on another CPU, the program could
+start without them: a setuid program without its rights, and a program in a cell with the
+whole file system in reach. One CPU was never affected.
+
+- **`createProcess` sets everything before the process is ready.** It takes the setuid
+  owner from the image, and the cell as a parameter. Its callers no longer write to the
+  slot of the child. `fork` and thread creation already worked like that.
+- **A cell that is destroyed during the start.** `cell_spawn` looks the cell up, loads the
+  program, and then used only the number of the cell. If another thread destroyed the cell
+  in between, the program ran without any confinement, or in a new cell that had got the
+  same number. Now `vfsProcessInit` compares the generation of the cell, under the same
+  lock that it sets the namespace with. If it is another one, nothing is started and the
+  caller gets EAGAIN.
+- **A cell stays while a member starts.** `cell_destroy` counted the live members and then
+  freed the cell, in two steps, and a new process is not live until it is ready. The cell
+  now also counts the members that are being started, and `vfsCellFree` checks both
+  numbers under the `vfs` lock. The caller gets EBUSY, as for any other member.
+
+**Gates.** Three modes of `/bin/vmraceprobe`, part of `make vm-race-test`. At `-smp 4`, on
+the old kernel:
+
+| Mode | What it does | Result |
+|---|---|---|
+| `member` | starts programs in a cell while other threads hold the `vfs` lock | 20 to 40 of 100 programs ran unconfined |
+| `destroy` | destroys the cell during the start | failed in every run, nearly every start |
+| `setuid` | starts `/bin/sudo` with both spawn calls | see below |
+
+`destroy` moves the moment of the destruction with every result, so that it stays close to
+the one where a refused start becomes a successful one. A kernel that had everything but
+the last point above still failed 6 to 9 times in 100 starts.
+
+The setuid gap was only a few instructions long. `setuid` hit it once in about 37,000
+starts, so it does not prove the fix. With a delay of 0.5 ms put into the old kernel at
+that place, 100 of 100 starts failed. The mode stays because no other test starts a setuid
+program with `spawn`.
+
 ## `kill` asks who is calling (2026-12-23)
 
 `kill` had no permission check. Any process could end any other: a guest could end root's
@@ -29,12 +69,6 @@ New: `/bin/kill`. ash has no `kill` of its own, so there was no way to send a si
 the shell.
 
 **Gates.** `make kill-permission-test`, on one CPU and on four. It fails on the old kernel.
-
-**Still open.** A spawned child is ready to run before it has its final identity.
-`processSpawnIntoCellAsync` assigns the cell and the root directory afterwards, and the
-other spawn calls do the same with the identity of a setuid program. If the child gets a
-CPU in between, it runs outside of the cell, or as the caller, for a moment. Found by
-reading.
 
 ## Programs loaded at the same time (2026-12-23)
 
@@ -161,13 +195,6 @@ Because `exec` and `kill` work this way, a leader now always outlives its thread
 the code that handled a missing one is gone.
 
 **Gates.** These four modes are part of `make vm-race-test`.
-
-**Still open.**
-
-- A spawned child can run before it is complete. `createProcess` makes it ready, and only
-  then do its callers set the owner of a setuid program or the cell and the namespace of
-  a cell. If the thread that spawns it runs on another CPU than the child, the child may
-  start without them. Found by reading.
 
 ## Wake-ups that waited for the timer tick (2026-12-23)
 

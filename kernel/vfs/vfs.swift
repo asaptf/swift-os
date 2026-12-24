@@ -262,6 +262,9 @@ private struct CellSlot {
     // handle constructors (allocUserFD): a member of a capped cell that mints a new
     // handle past the cell's aggregate handle count is refused with EMFILE.
     var handleCap = 0
+    // New members that are set up but not ready yet, so that counting the live ones does
+    // not find them.
+    var starting = 0
 }
 private let maxCells = 8
 private var cells = [CellSlot](repeating: CellSlot(), count: maxCells)
@@ -1291,12 +1294,21 @@ private func seedExplicitHandles(slot: Int, parent: Int, specsVA: UInt, specCoun
     }
 }
 
+/// Set up the handles, cwd and namespace of a new process. With `cell` it is confined to
+/// the root of that cell, and this fails if the cell has been destroyed since the caller
+/// looked it up. Afterwards the cell cannot be destroyed until vfsCellMemberStarted.
 @discardableResult
 func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
-                    specsVA: UInt = 0, specCount: UInt = 0) -> Bool {
+                    specsVA: UInt = 0, specCount: UInt = 0, cell: CellTarget? = nil) -> Bool {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
     if !vfsProcessValid(slot) { return false }
+    var cellRoot = 0 // unconfined
+    if let cell {
+        let index = Int(cell.id.raw) - 1
+        guard cells[index].inUse && cells[index].generation == cell.generation else { return false }
+        cellRoot = cells[index].root
+    }
     // A process (init / fork child / spawned image) owns its own fd table: it is
     // its own group leader. fork/spawn still COPY the parent's table below — that
     // is correct POSIX (a forked child gets a private copy). Only threads share,
@@ -1307,11 +1319,13 @@ func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
 
     if vfsProcessValid(parent) {
         let parentProc = vfsLeader(parent)
-        // cwd is always inherited; the handle set depends on the mode. `.all` is
-        // the fork/thread case, `.stdioOnly` is legacy spawn compatibility, and
-        // `.explicit` starts empty and installs only named handle specs (C2).
-        setCwdNode(slot, cwdNode(parentProc))
-        setConfineNode(slot, confineNode(parentProc)) // a confined parent's child stays confined
+        // cwd is inherited unless the process joins a cell with a root; the handle set
+        // depends on the mode. `.all` is the fork/thread case, `.stdioOnly` is legacy
+        // spawn compatibility, and `.explicit` starts empty and installs only named
+        // handle specs (C2).
+        setCwdNode(slot, cellRoot != 0 ? cellRoot : cwdNode(parentProc))
+        // A confined parent's child stays confined, to the root of its cell if that has one.
+        setConfineNode(slot, cellRoot != 0 ? cellRoot : confineNode(parentProc))
         for fd in 0..<maxFDs {
             let e = handleInheritanceCopiesFD(inherit, fd: fd)
                 ? fdEntry(parentProc, fd)
@@ -1322,6 +1336,7 @@ func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
         if inherit == .explicit {
             seedExplicitHandles(slot: slot, parent: parent, specsVA: specsVA, specCount: specCount)
         }
+        if let cell { cells[Int(cell.id.raw) - 1].starting += 1 }
         return true
     }
 
@@ -2016,25 +2031,6 @@ func vfsCellCreate(root rootVA: UInt, pageCap: UInt, handleCap: UInt, outId outV
     return fd
 }
 
-// C6c: apply a cell's namespace root to a freshly spawned member. Called from the
-// spawn-into-cell path after the child inherits the parent's VFS state; if the cell
-// is confined (root != 0) it overrides the child's C3 confine root + cwd so the
-// child resolves `/` within the subtree and cannot escape it. An unconfined cell
-// (root 0) leaves the inherited (unconfined) namespace untouched.
-func vfsApplyCellNamespace(slot childSlot: Int, cellRaw: UInt32) {
-    let idx = Int(cellRaw) - 1
-    let daif = vfsLock()
-    defer { vfsUnlock(daif) }
-    guard idx >= 1 && idx < maxCells && cells[idx].inUse else { return }
-    guard childSlot >= 0 && childSlot < maxVFSProcesses else { return }
-    let root = cells[idx].root
-    if root != 0 {
-        let childProc = vfsLeader(childSlot)
-        setConfineNode(childProc, root)
-        setCwdNode(childProc, root)
-    }
-}
-
 // C6b/C6d: resolve a fd the caller claims is a cell control handle into the CellId
 // raw it names, enforcing authority-by-handle for cell_spawn / cell_pids /
 // cell_destroy. Returns the raw (>= 2, since globalCell is never created) on success,
@@ -2065,6 +2061,24 @@ func vfsCellResolveControl(fd: Int) -> Int {
     return cellRawForControlHandleLocked(proc, fd)
 }
 
+/// The cell that a control handle of the caller names, for a new process that is to join
+/// it. `error` is 0, or the negative errno of cellRawForControlHandleLocked.
+func vfsCellTarget(controlFD: Int) -> (error: Int, target: CellTarget) {
+    let proc = currentVFSProcess()
+    let daif = vfsLock()
+    defer { vfsUnlock(daif) }
+    let raw = cellRawForControlHandleLocked(proc, controlFD)
+    if raw < 0 { return (raw, CellTarget(id: globalCell, generation: 0)) }
+    return (0, CellTarget(id: CellId(raw: UInt32(raw)), generation: cells[raw - 1].generation))
+}
+
+/// A new member that vfsProcessInit has set up is ready, so it counts as a live process.
+func vfsCellMemberStarted(_ cell: CellTarget) {
+    let daif = vfsLock()
+    defer { vfsUnlock(daif) }
+    cells[Int(cell.id.raw) - 1].starting -= 1
+}
+
 // C6d: the hard resident-page cap of a cell (0 = unlimited / unknown cell). Used by
 // the spawn-into-cell path to refuse a new member past the ceiling.
 func vfsCellPageCap(cellRaw: UInt32) -> Int {
@@ -2075,11 +2089,11 @@ func vfsCellPageCap(cellRaw: UInt32) -> Int {
     return cells[idx].pageCap
 }
 
-// C6d: free a cell's CellId, the final step of teardown. The caller (cell_destroy)
-// must have already confirmed via the control handle that it owns the cell AND that
-// the cell has no live member processes. Bumps the generation so the now-dangling
-// control handle(s) resolve stale, then clears the slot for reuse. Returns 0, or a
-// negative errno if `fd` is not a valid control handle for a live cell.
+// Free a cell's CellId, the final step of teardown. Bumps the generation so the
+// now-dangling control handle(s) resolve stale, then clears the slot for reuse. Returns
+// 0, EBUSY while the cell has members, or another negative errno if `fd` is not a valid
+// control handle for a live cell. Counting and freeing happen under one lock, or a new
+// member could come in between.
 func vfsCellFree(fd: Int) -> Int {
     let proc = currentVFSProcess()
     let daif = vfsLock()
@@ -2087,6 +2101,7 @@ func vfsCellFree(fd: Int) -> Int {
     let raw = cellRawForControlHandleLocked(proc, fd)
     if raw < 0 { return raw }
     let slot = raw - 1
+    if cells[slot].starting > 0 || processCellLiveCount(UInt32(raw)) > 0 { return Errno.busy.code }
     // Advance the generation PAST this handle's stamp before clearing the slot, so
     // the now-dangling handle (and any dup) resolves stale even after the slot is
     // re-allocated. Generation is monotonic across free/reuse — never reset.

@@ -2977,13 +2977,18 @@ private func copyProcessName(from parent: Int, to child: Int) {
     pNameLen[child] = pNameLen[parent]
 }
 
-private func setProcessSecurity(slot: Int, parent: Int) {
+/// The identity of a new process: that of its parent, moved into `cell`, or elevated to
+/// the owner of a setuid program. A cell launch never elevates.
+private func setProcessSecurity(slot: Int, parent: Int, setuidOwner: UInt32?, cell: CellTarget?) {
     if !processSlotValid(slot) { return }
-    if processSlotValid(parent) {
-        pSecurity[slot] = pSecurity[parent]
-        return
+    var security = processSlotValid(parent) ? pSecurity[parent] : securityBootContext()
+    if let cell {
+        security.cell = cell.id
+    } else if let setuidOwner {
+        // The invoker stays the real identity, as in processExec.
+        security = securityApplySetuid(security, owner: setuidOwner)
     }
-    pSecurity[slot] = securityBootContext()
+    pSecurity[slot] = security
 }
 
 private func copyProcessSecurity(from parent: Int, to child: Int) {
@@ -3017,10 +3022,15 @@ private func freeKernelStackPages(_ base: UInt) {
 // Build a process from an ELF image. Returns its slot, or -1. `inherit` selects
 // how the child's handle table is seeded from the parent (C2): `.all` preserves
 // fork-inherits-everything behavior; `.stdioOnly` keeps legacy spawn tight; and
-// `.explicit` installs only the provided HandleSpec vector.
+// `.explicit` installs only the provided HandleSpec vector. With `cell` the child is
+// a member of that cell.
+//
+// The child may run on another CPU, and even end, before this returns. So everything
+// that it must not run without is set here, and callers do not change its slot.
 private func createProcess(_ image: borrowing ProgramImage, packed: UInt, packedLen: UInt,
                            argc: Int, parent: Int, inherit: HandleInheritance = .all,
                            inheritSpecsVA: UInt = 0, inheritSpecCount: UInt = 0,
+                           cell: CellTarget? = nil,
                            homeCpu: UInt32 = unassignedCpu) -> Int {
     let slot = allocSlot()
     if slot < 0 { return -1 }
@@ -3092,9 +3102,9 @@ private func createProcess(_ image: borrowing ProgramImage, packed: UInt, packed
     pReparentedOrphan[slot] = false
     clearProcessSchedulerSlot(slot)
     setProcessName(slot: slot, packed: packed, argc: argc)
-    setProcessSecurity(slot: slot, parent: parent)
+    setProcessSecurity(slot: slot, parent: parent, setuidOwner: image.setuidOwner, cell: cell)
     if !vfsProcessInit(slot: slot, parent: parent, inherit: inherit,
-                       specsVA: inheritSpecsVA, specCount: inheritSpecCount) {
+                       specsVA: inheritSpecsVA, specCount: inheritSpecCount, cell: cell) {
         address_space_destroy(ttbr0)
         freeKernelStackPages(kstack)
         pTtbr0[slot] = 0
@@ -3111,6 +3121,7 @@ private func createProcess(_ image: borrowing ProgramImage, packed: UInt, packed
     let targetCpu = homeCpu == unassignedCpu ? processHomeCpuForNewReadySlot(slot) : homeCpu
     created = true
     markProcessReady(slot, cpu: targetCpu)
+    if let cell { vfsCellMemberStarted(cell) }
     return slot
 }
 
@@ -4057,12 +4068,6 @@ private func processSpawnChildWithInheritance(_ image: consuming ProgramImage, p
                               parent: parent, inherit: inherit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount)
     if child < 0 { return Errno.again.code } // EAGAIN
-    // setuid-on-exec for the spawn path: the child inherited the parent's context
-    // in createProcess; elevate it to the file owner with the invoker preserved
-    // as the real identity (mirrors the execve path in processExec).
-    if let owner = image.setuidOwner {
-        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: owner)
-    }
     _ = consume image // the child has its own copy and may run for days
     // A signal for the parent wakes it early. It has to keep waiting: only the
     // parent can reap this child, and the signal is delivered on the way out. The
@@ -4119,21 +4124,18 @@ func processSpawnChildWithHandlesAsync(_ image: borrowing ProgramImage, packed: 
                               parent: parent, inherit: .explicit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount)
     if child < 0 { return Errno.again.code } // EAGAIN
-    if let owner = image.setuidOwner {
-        pSecurity[child] = securityApplySetuid(pSecurity[child], owner: owner)
-    }
     return child + 1 // pid (mirrors processCurrentPid / processWaitpid's slot+1 convention)
 }
 
-/// C6b: spawn a child INTO a target cell. Like processSpawnChildWithHandlesAsync
-/// (explicit handle inheritance, non-blocking, returns the child pid), but after the
-/// child inherits the parent's security context it is RE-TAGGED into `cellRaw` so
-/// every page/handle/CPU-tick it accrues charges to that CellId's accounting domain
-/// instead of the parent's (globalCell). The caller already proved authority by
-/// holding the cell control handle (vfsCellResolveForSpawn in the syscall layer);
-/// this function trusts the validated raw. setuid-on-cell-spawn is intentionally not
-/// offered — a cell launch is an explicit, non-elevating supervisor action.
-func processSpawnIntoCellAsync(_ cellRaw: UInt32, _ image: borrowing ProgramImage,
+/// Spawn a child INTO a target cell. Like processSpawnChildWithHandlesAsync (explicit
+/// handle inheritance, non-blocking, returns the child pid), but the child is a member
+/// of the cell from the start: every page/handle/CPU-tick it accrues charges to that
+/// CellId's accounting domain instead of the parent's, and it is confined to the cell's
+/// namespace root. The caller proved authority by holding the cell control handle
+/// (vfsCellTarget in the syscall layer). Returns EAGAIN if the cell is destroyed before
+/// the child is set up. A setuid program is not elevated: a cell launch is an explicit,
+/// non-elevating supervisor action.
+func processSpawnIntoCellAsync(_ cell: CellTarget, _ image: borrowing ProgramImage,
                                packed: UInt, packedLen: UInt, argc: Int,
                                specsVA: UInt, specCount: UInt) -> Int {
     let parent = currentProcessSlot()
@@ -4145,19 +4147,13 @@ func processSpawnIntoCellAsync(_ cellRaw: UInt32, _ image: borrowing ProgramImag
     // resident pages have reached the ceiling. This is a pre-allocation guard (the
     // child is never created), so it has no teardown path and no SMP teardown race;
     // the ceiling is soft to within one member's footprint.
-    let cap = vfsCellPageCap(cellRaw: cellRaw)
-    if cap > 0 && processCellResidentPages(cellRaw) >= cap { return Errno.noMem.code } // ENOMEM
+    let cap = vfsCellPageCap(cellRaw: cell.id.raw)
+    if cap > 0 && processCellResidentPages(cell.id.raw) >= cap { return Errno.noMem.code } // ENOMEM
     let child = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
                               parent: parent, inherit: .explicit,
-                              inheritSpecsVA: specsVA, inheritSpecCount: specCount)
+                              inheritSpecsVA: specsVA, inheritSpecCount: specCount,
+                              cell: cell)
     if child < 0 { return Errno.again.code } // EAGAIN
-    var childSec = pSecurity[child]
-    childSec.cell = CellId(raw: cellRaw)
-    pSecurity[child] = childSec
-    // C6c: confine the child to the cell's VFS namespace root (no-op for an
-    // unconfined cell). Done after createProcess seeded the child's inherited VFS
-    // state, so this overrides the inherited (unconfined) root.
-    vfsApplyCellNamespace(slot: child, cellRaw: cellRaw)
     return child + 1 // pid (slot+1 convention)
 }
 
@@ -4898,8 +4894,8 @@ func processCellHandleCount(_ cellRaw: UInt32) -> Int {
     return n
 }
 
-/// C6d: count the live processes tagged with a cell. cell_destroy uses this to
-/// refuse teardown while any member is still running (EBUSY).
+/// Count the live processes tagged with a cell. cell_destroy uses this to refuse
+/// teardown while any member is still running (EBUSY). It holds the vfs lock.
 func processCellLiveCount(_ cellRaw: UInt32) -> Int {
     var n = 0
     let daif = processSlotStorageLock()
