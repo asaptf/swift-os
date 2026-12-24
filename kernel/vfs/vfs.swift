@@ -3191,10 +3191,6 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
 }
 #endif
 
-func vfsS4bLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &vfsSpinLock) { spinLockAcquireCount($0) }
-}
-
 #if KERNEL_SELFTEST
 func vfsS4bReadinessSelfTest() -> Bool {
     let daif = vfsLock()

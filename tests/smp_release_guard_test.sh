@@ -418,7 +418,6 @@ done
 
 for needle in \
   'static uint64_t heap_lock_word' \
-  'static uint64_t heap_lock_acquire_count' \
   'static uint64_t heap_lock(void)' \
   'uint64_t daif = irq_save();' \
   'smp_atomic_compare_exchange_u64(&heap_lock_word, &expected, 1)' \
@@ -426,7 +425,6 @@ for needle in \
   'irq_restore(daif);' \
   'static void heap_init_unlocked(void)' \
   'swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment)' \
-  'uint64_t swiftos_heap_lock_acquire_count(void)' \
   'bool swiftos_heap_s4c_self_test(void)'; do
   if ! grep -q "$needle" "$RUNTIME_HEAP"; then
     echo "FAIL: S4c kernel heap lock boundary missing $needle." >&2
@@ -434,9 +432,8 @@ for needle in \
   fi
 done
 
-if ! grep -q 'swiftos_heap_lock_acquire_count' "$IO_HDR" ||
-   ! grep -q 'swiftos_heap_s4c_self_test' "$IO_HDR"; then
-  echo "FAIL: S4c heap lock self-test/counter prototypes must be exported through io.h." >&2
+if ! grep -q 'swiftos_heap_s4c_self_test' "$IO_HDR"; then
+  echo "FAIL: S4c heap lock self-test prototype must be exported through io.h." >&2
   exit 1
 fi
 
@@ -450,7 +447,6 @@ for needle in \
   'private func pkgReserveRecord' \
   'private func pkgCommitRecordNext' \
   'private func pkgPublishInstalledPayload' \
-  'func pkgStoreS4dLockAcquireCount() -> UInt64' \
   'func pkgStoreS4dReadinessSelfTest() -> Bool'; do
   if ! grep -q "$needle" "$PKG_SWIFT"; then
     echo "FAIL: S4d package-store lock boundary missing $needle." >&2
@@ -482,7 +478,6 @@ for needle in \
   'func netProbePollEcho() -> Bool' \
   'private func socketAllocLocked' \
   'private func allocEphemeralPortLocked' \
-  'func netS4eLockAcquireCount() -> UInt64' \
   'func netS4eReadinessSelfTest() -> Bool'; do
   if ! grep -q "$needle" "$NET_SWIFT"; then
     echo "FAIL: S4e network lock boundary missing $needle." >&2

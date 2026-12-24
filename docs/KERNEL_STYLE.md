@@ -11,7 +11,7 @@ messages. A reader of the code does not know them and should not have to.
 
 | Instead of | Write |
 | --- | --- |
-| `pmmS4aLockAcquireCount()` | `pmmLockAcquireCount()` |
+| `vfsS4bReadinessSelfTest()` | `fileTablesAreSound()` |
 | `// U1d: attempt-based rollback.` | `// Roll back after too many failed boot attempts.` |
 
 ## Comments say why

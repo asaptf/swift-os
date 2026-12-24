@@ -313,7 +313,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/runtime/heap.c:heap_initialized`
 - `kernel/runtime/heap.c:heap_limit`
 - `kernel/runtime/heap.c:heap_live_bytes`
-- `kernel/runtime/heap.c:heap_lock_acquire_count`
 - `kernel/runtime/heap.c:heap_lock_word`
 - `kernel/sched/futex.swift:futexAddr`
 - `kernel/sched/futex.swift:futexSlot`

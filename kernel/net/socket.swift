@@ -1443,10 +1443,6 @@ private func netS4eInvariantsLocked() -> Bool {
 }
 #endif
 
-func netS4eLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &netSpinLock) { spinLockAcquireCount($0) }
-}
-
 #if KERNEL_SELFTEST
 func netS4eReadinessSelfTest() -> Bool {
     let daif = netLock()

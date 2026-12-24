@@ -284,10 +284,6 @@ func pmmAllocZeroedPage() -> UInt {
     return addr
 }
 
-func pmmS4aLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockAcquireCount($0) }
-}
-
 #if KERNEL_SELFTEST
 private func pmmS4aExerciseOnePage() -> Bool {
     let page = pmmAllocPage()

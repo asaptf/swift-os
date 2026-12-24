@@ -22,7 +22,6 @@
 
 struct SpinLock {
     var word: UInt64 = 0
-    var acquireCount: UInt64 = 0
     let name: StaticString
 
     init(_ name: StaticString) {
@@ -63,9 +62,6 @@ func spinLockAcquire(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
             }
             smpLoadBarrier()
         }
-    }
-    withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { count in
-        _ = smpAtomicFetchAdd(count, 1)
     }
     smpMemoryBarrier()
     return daif
@@ -123,16 +119,10 @@ func spinLockSeenFree(_ lock: UnsafeMutablePointer<SpinLock>) -> Bool {
 }
 #endif
 
-@inline(__always)
-func spinLockAcquireCount(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
-    withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { smpAtomicLoad($0) }
-}
-
-/// Free `lock` and zero its counters. Only for subsystem init, before any CPU
+/// Free `lock`. Only for subsystem init, before any CPU
 /// can be using it.
 func spinLockReset(_ lock: UnsafeMutablePointer<SpinLock>) {
     withUnsafeMutablePointer(to: &lock.pointee.word) { smpAtomicStore($0, 0) }
-    withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { smpAtomicStore($0, 0) }
 }
 
 private func spinLockPutHolder(_ holder: UInt64) {

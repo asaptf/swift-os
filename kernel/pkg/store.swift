@@ -1325,10 +1325,6 @@ func pkgStoreStreamAbort() -> Int {
     return 0
 }
 
-func pkgStoreS4dLockAcquireCount() -> UInt64 {
-    withUnsafeMutablePointer(to: &pkgStoreSpinLock) { spinLockAcquireCount($0) }
-}
-
 #if KERNEL_SELFTEST
 func pkgStoreS4dReadinessSelfTest() -> Bool {
     let daif = pkgStoreLock()

@@ -18,7 +18,6 @@ static uintptr_t heap_cursor;
 static uintptr_t heap_limit;
 static bool heap_initialized;
 static uint64_t heap_lock_word;
-static uint64_t heap_lock_acquire_count;
 
 uintptr_t __stack_chk_guard = 0x21534654534f5357ULL;
 
@@ -55,7 +54,6 @@ static uint64_t heap_lock(void) {
     for (;;) {
         uint64_t expected = 0;
         if (smp_atomic_compare_exchange_u64(&heap_lock_word, &expected, 1)) {
-            smp_atomic_fetch_add_u64(&heap_lock_acquire_count, 1);
             smp_dmb_ish();
             return daif;
         }
@@ -194,13 +192,8 @@ void swiftos_kernel_free(void *ptr) {
     heap_unlock(daif);
 }
 
-uint64_t swiftos_heap_lock_acquire_count(void) {
-    return smp_atomic_load_u64(&heap_lock_acquire_count);
-}
-
 static bool heap_lock_boundary_self_test(void) {
-    if (smp_atomic_load_u64(&heap_lock_word) != 0 ||
-        swiftos_heap_lock_acquire_count() == 0) {
+    if (smp_atomic_load_u64(&heap_lock_word) != 0) {
         return false;
     }
 
