@@ -48,7 +48,12 @@ console_enter_password() {
     password=swordfish
     [[ "$user" == guest ]] && password=guest
   fi
-  _login_await "swift-os login:" "$BOOT_TIMEOUT" "$log" "$pid" "$from" "login prompt" || return 1
+  if (( from == 0 )); then
+    _login_await "swift-os login:" "$BOOT_TIMEOUT" "$log" "$pid" 0 "login prompt" || return 1
+  else
+    # The system is up, so this is no slow boot: run_qemu_harness.sh must not retry it.
+    _login_await "swift-os login:" 180 "$log" "$pid" "$from" "next login prompt" || return 1
+  fi
   send_line "$user"
   _login_await "Password:" 90 "$log" "$pid" "$from" "password prompt" || return 1
   send_line "$password"
@@ -58,5 +63,5 @@ console_login() {
   console_enter_password "$@" || return 1
   # Printed when the password was right, just before the shell is started.
   _login_await "M12c: shell ready" 180 "$2" "$3" "${4:-0}" "shell of $1" || return 1
-  await_shell_ready "$2" 60
+  await_shell_ready "$2" 60 "${4:-0}"
 }

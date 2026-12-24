@@ -71,17 +71,7 @@ _send_line_maybe_settle() {
   sleep "$settle"
 }
 
-# _shell_ready_log LOG — full serial log, CRs stripped (banner may predate call).
-_shell_ready_log() {
-  local log="$1"
-  if [[ ! -f "$log" ]]; then
-    return 0
-  fi
-  tr -d '\r' <"$log" 2>/dev/null || true
-}
-
-# _shell_ready_tail LOG START_BYTES — serial bytes written after START_BYTES.
-# Used only for the handshake token (must be fresh; banner may predate call).
+# _shell_ready_tail LOG START_BYTES — serial bytes after START_BYTES, CRs stripped.
 _shell_ready_tail() {
   local log="$1" start="$2"
   if [[ ! -f "$log" ]]; then
@@ -91,7 +81,7 @@ _shell_ready_tail() {
   tail -c "+$((start + 1))" "$log" 2>/dev/null | tr -d '\r' || true
 }
 
-# await_shell_ready LOGFILE [MAXSEC]
+# await_shell_ready LOGFILE [MAXSEC [FROM_BYTE]]
 #
 # Wait until the interactive login shell is up and can drain UART input.
 # Call this after login markers (Welcome / M12c: shell ready) and before the
@@ -101,7 +91,8 @@ _shell_ready_tail() {
 # been exec'd and entered interactive mode — not before. Scan the *whole* log:
 # harnesses that already awaited "M12c: shell ready" or Welcome often race ash
 # past the banner before this helper starts, so a post-entry-only scan can miss
-# the only banner of the boot and never match.
+# the only banner of the boot and never match. For a second login in the same
+# log, FROM_BYTE leaves the banner of the earlier shell out.
 #
 # Fallback: if that banner never appears (non-ash login shell, or a build that
 # suppresses it), send `echo <unique-token>` and wait for the token in *new* log
@@ -116,13 +107,14 @@ _shell_ready_tail() {
 await_shell_ready() {
   local log="$1"
   local max="${2:-${SHELL_READY_TIMEOUT:-60}}"
+  local from="${3:-0}"
   local fd="${SEND_LINE_FD:-3}"
   local banner="built-in shell (ash)"
   local token="__swos_shell_ready_${RANDOM}_${RANDOM}__"
   local start=0
   local n=0
   local max_ticks=$((max * 10))
-  local whole chunk
+  local chunk
   local probe_period=20   # re-send handshake every 2.0 s (0.1 s ticks)
   local probe_after=10    # first probe only after 1.0 s without banner
   local harness
@@ -137,9 +129,9 @@ await_shell_ready() {
   fi
 
   while (( n < max_ticks )); do
-    # Banner: whole log (may have been emitted before this call started).
-    whole="$(_shell_ready_log "$log")"
-    if [[ "$whole" == *"$banner"* ]]; then
+    # Banner: from FROM_BYTE (may have been emitted before this call started).
+    chunk="$(_shell_ready_tail "$log" "$from")"
+    if [[ "$chunk" == *"$banner"* ]]; then
       return 0
     fi
     # Handshake token: only content written after entry (must be our probe).

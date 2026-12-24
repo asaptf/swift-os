@@ -219,4 +219,19 @@ set -e
 grep -q 'outcome=fail' "$out" || fail "retry-fail missing outcome=fail; out=$(cat "$out")"
 grep -q 'reporting original failure' "$out" || fail "retry-fail missing original note; out=$(cat "$out")"
 
+# Case 10: a second login that never comes is a verdict, not a slow boot
+cat >"$FAKE_DIR/relogin_timeout.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "FAIL: timed out waiting for next login prompt" >&2
+exit 1
+EOF
+chmod +x "$FAKE_DIR/relogin_timeout.sh"
+: >"$RETRY_LOG"
+set +e
+"$WRAP" --name relogin_timeout.sh "$FAKE_DIR/relogin_timeout.sh" >"$out" 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "relogin timeout expected rc=1, got $rc"
+[[ ! -s "$RETRY_LOG" ]] || fail "relogin timeout was retried; out=$(cat "$out")"
+
 echo "PASS: run_qemu_harness narrow retry boundary (retry no-verdict/boot-timeout; never substantive FAIL)"
