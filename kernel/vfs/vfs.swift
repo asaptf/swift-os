@@ -1305,8 +1305,7 @@ func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
     if !vfsProcessValid(slot) { return false }
     var cellRoot = 0 // unconfined
     if let cell {
-        let index = Int(cell.id.raw) - 1
-        guard cells[index].inUse && cells[index].generation == cell.generation else { return false }
+        guard let index = cellIndexLocked(cell) else { return false }
         cellRoot = cells[index].root
     }
     // A process (init / fork child / spawned image) owns its own fd table: it is
@@ -2072,6 +2071,24 @@ func vfsCellTarget(controlFD: Int) -> (error: Int, target: CellTarget) {
     return (0, CellTarget(id: CellId(raw: UInt32(raw)), generation: cells[raw - 1].generation))
 }
 
+/// The index of a cell in `cells`, or nil if the cell is gone. Its id may already belong
+/// to another cell.
+private func cellIndexLocked(_ cell: CellTarget) -> Int? {
+    vfsAssertLocked()
+    let index = Int(cell.id.raw) - 1
+    return cells[index].inUse && cells[index].generation == cell.generation ? index : nil
+}
+
+/// Whether a cell can take one more member: 0, EAGAIN if the cell is gone, or ENOMEM if
+/// the resident pages of its members have reached its cap.
+func vfsCellAdmission(_ cell: CellTarget) -> Int {
+    let daif = vfsLock()
+    defer { vfsUnlock(daif) }
+    guard let index = cellIndexLocked(cell) else { return Errno.again.code }
+    let cap = cells[index].pageCap
+    return cap > 0 && processCellResidentPages(cell.id.raw) >= cap ? Errno.noMem.code : 0
+}
+
 /// A new member that vfsProcessInit has set up is ready, so it counts as a live process.
 func vfsCellMemberStarted(_ cell: CellTarget) {
     let daif = vfsLock()
@@ -2079,8 +2096,8 @@ func vfsCellMemberStarted(_ cell: CellTarget) {
     cells[Int(cell.id.raw) - 1].starting -= 1
 }
 
-// C6d: the hard resident-page cap of a cell (0 = unlimited / unknown cell). Used by
-// the spawn-into-cell path to refuse a new member past the ceiling.
+// C6d: the hard resident-page cap of a cell (0 = unlimited / unknown cell). Used when a
+// member grows, so the cell cannot go away meanwhile.
 func vfsCellPageCap(cellRaw: UInt32) -> Int {
     let idx = Int(cellRaw) - 1
     let daif = vfsLock()

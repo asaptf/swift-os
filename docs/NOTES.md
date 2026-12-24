@@ -19,7 +19,9 @@ whole file system in reach. One CPU was never affected.
   in between, the program ran without any confinement, or in a new cell that had got the
   same number. Now `vfsProcessInit` compares the generation of the cell, under the same
   lock that it sets the namespace with. If it is another one, nothing is started and the
-  caller gets EAGAIN.
+  caller gets EAGAIN. The check of the page cap before that compares it too
+  (`vfsCellAdmission`). With only the number, it could return ENOMEM because the new cell
+  was full.
 - **A cell stays while a member starts.** `cell_destroy` counted the live members and then
   freed the cell, in two steps, and a new process is not live until it is ready. The cell
   now also counts the members that are being started, and `vfsCellFree` checks both
@@ -42,6 +44,10 @@ The setuid gap was only a few instructions long. `setuid` hit it once in about 3
 starts, so it does not prove the fix. With a delay of 0.5 ms put into the old kernel at
 that place, 100 of 100 starts failed. The mode stays because no other test starts a setuid
 program with `spawn`.
+
+No mode covers the page cap: the new cell would have to get a member while the first
+program is still loading. With a delay in the kernel before that check, the start returned
+ENOMEM in 3 of 3 runs without the comparison and EAGAIN in 3 of 3 with it.
 
 ## `kill` asks who is calling (2026-12-23)
 

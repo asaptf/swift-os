@@ -4147,8 +4147,8 @@ func processSpawnIntoCellAsync(_ cell: CellTarget, _ image: borrowing ProgramIma
     // resident pages have reached the ceiling. This is a pre-allocation guard (the
     // child is never created), so it has no teardown path and no SMP teardown race;
     // the ceiling is soft to within one member's footprint.
-    let cap = vfsCellPageCap(cellRaw: cell.id.raw)
-    if cap > 0 && processCellResidentPages(cell.id.raw) >= cap { return Errno.noMem.code } // ENOMEM
+    let admission = vfsCellAdmission(cell)
+    if admission != 0 { return admission }
     let child = createProcess(image, packed: packed, packedLen: packedLen, argc: argc,
                               parent: parent, inherit: .explicit,
                               inheritSpecsVA: specsVA, inheritSpecCount: specCount,
