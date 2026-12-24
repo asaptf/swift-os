@@ -7,12 +7,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${COREUTILS_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${COREUTILS_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -75,16 +73,7 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 90 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/echo hello swift echo'
 await_line "hello swift echo" 60 || drive_fail "/bin/echo did not print its arguments"
 send_line '/bin/cat /etc/motd'

@@ -5,10 +5,8 @@
 # stuck (busy-loop in EL0 node code vs blocked in EL1 kernel). Not a CI gate.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -45,17 +43,7 @@ await() { local m="$1" max="${2:-30}" n=0; while (( n < max*10 )); do grep -qF "
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || { echo "no tty prompt"; sed 's/\r//' "$LOG"|tail -20; exit 2; }
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || { echo "no ctrlc prompt"; exit 2; }
-printf '\003' >&3
-await "swift-os login:" 90 || { echo "no login"; exit 2; }
-send_line 'root'
-await "Password:" 90 || { echo "no pw"; exit 2; }
-send_line 'swordfish'
-await "M12c: shell ready" 120 || { echo "no shell"; exit 2; }
-
-await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 send_line '/bin/node -e "console.log(6*7)"'
 if await "42" 25; then
   echo "RESULT: PASS (node printed 42)"

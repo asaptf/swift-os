@@ -7,12 +7,10 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${S4F_CHAR_DELAY:-0.02}"
 SEND_SEND_DELAY="${S4F_SEND_DELAY:-0.12}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
@@ -101,14 +99,7 @@ QP=$!
 exec 3<>"$INFIFO"
 
 # Login only — s4stress is the login shell and runs immediately after auth.
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 90 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
+console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 await "M11d: exec loaded from disk /bin/s4stress" 90 || drive_fail "s4stress did not execute"
 # Fail fast on S4F-FAIL instead of waiting the full completion timeout.
 ok_deadline=$(( $(date +%s) + 180 ))

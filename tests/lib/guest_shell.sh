@@ -19,10 +19,8 @@
 # Environment: SMP_CPUS (default 1), SMP_DTB, QEMU, GUEST_RUN_TIMEOUT (seconds a
 # single command may take, default 120), DEMO_BOOT_TIMEOUT (see timeouts.sh).
 
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 
 GUEST_CPUS="${SMP_CPUS:-1}"
 GUEST_DIR=""
@@ -94,15 +92,9 @@ guest_await() {
 
 _guest_log_size() { wc -c <"$GUEST_LOG" | tr -d '[:space:]'; }
 
-# guest_login USER — answer the tty demo that precedes the login prompt, then log
-# in with the development image's factory password.
+# guest_login USER — log in with the development image's factory password.
 guest_login() {
-  guest_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" \
-    || guest_fail "timed out waiting for tty line prompt"
-  send_line 'tty-line'
-  guest_await "M7 tty: running; press Ctrl-C" 40 || guest_fail "tty demo did not accept input"
-  printf '\003' >&3
-  _guest_enter_password "$1" 0
+  console_login "$1" "$GUEST_LOG" "$GUEST_QEMU_PID" || guest_fail "$LOGIN_ERROR"
 }
 
 # guest_switch_user USER — leave the shell and log in again.
@@ -110,18 +102,7 @@ guest_switch_user() {
   local from
   from="$(_guest_log_size)"
   send_line "exit"
-  _guest_enter_password "$1" "$from"
-}
-
-# Log in at the prompt that appears after byte FROM of the serial log.
-_guest_enter_password() {
-  local user="$1" from="$2" password="$1"
-  [[ "$user" == root ]] && password=swordfish
-  guest_await "swift-os login:" 90 "$from" || guest_fail "no login prompt"
-  send_line "$user"
-  guest_await "Password:" 90 "$from" || guest_fail "no password prompt"
-  send_line "$password"
-  guest_await "built-in shell \(ash\)" 120 "$from" || guest_fail "no shell for $user"
+  console_login "$1" "$GUEST_LOG" "$GUEST_QEMU_PID" "$from" || guest_fail "$LOGIN_ERROR"
 }
 
 # guest_status COMMAND — run it and leave its exit status in GUEST_STATUS.

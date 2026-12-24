@@ -3,8 +3,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -37,24 +37,6 @@ await() {  # await MARKER [MAXSEC]
   return 1
 }
 
-send_after() {  # send_after MARKER MAXSEC TEXT
-  local marker="$1" max="$2" text="$3"
-  if ! await "$marker" "$max"; then
-    echo "FAIL: timed out waiting for marker: $marker" >&2
-    echo "--- serial tail ---" >&2
-    sed 's/\r//' "$LOG" | tail -100 >&2
-    exit 1
-  fi
-  sleep 0.2
-  local rendered delay="${SELFEXEC_CHAR_DELAY:-0.01}" i
-  printf -v rendered '%b' "$text"
-  for (( i = 0; i < ${#rendered}; i++ )); do
-    printf '%s' "${rendered:i:1}" >&3
-    sleep "$delay"
-  done
-  sleep "${SELFEXEC_SEND_DELAY:-0.08}"
-}
-
 send_text() {
   local text="$1" delay="${SELFEXEC_CHAR_DELAY:-0.01}" i
   for (( i = 0; i < ${#text}; i++ )); do
@@ -84,11 +66,8 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-send_after "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" 'tty-line\n'
-send_after "M7 tty: running; press Ctrl-C" 40 '\003'
-send_after "swift-os login:" 60 'root\n'
-send_after "Password:" 40 'swordfish\n'
-send_after "Welcome to swift-os, root" 60 '/bin/selfexecdemo\n'
+console_login root "$LOG" "$QP" || abort "$LOGIN_ERROR"
+send_text $'/bin/selfexecdemo\n'
 
 await "selfexec: open+exec same file OK" 60 || abort "open+exec same file scenario did not complete"
 await "selfexec: garbage-argv-pointer survived" 60 || abort "garbage argv pointer was not handled"

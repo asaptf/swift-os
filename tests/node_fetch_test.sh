@@ -2,8 +2,8 @@
 # node_fetch_test.sh — Node HTTP client smoke to slirp gateway (10.0.2.2).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -44,13 +44,7 @@ dtb_args=()
   -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!; exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || { echo FAIL: no tty >&2; exit 1; }
-send tty-line
-await "M7 tty: running; press Ctrl-C" 40 || exit 1
-printf '\003' >&3
-await "swift-os login:" 90 || { echo FAIL: no login >&2; exit 1; }
-send root; await Password: 90 || exit 1; send swordfish
-await "built-in shell" 120 || exit 1
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 JS="require('http').get('http://10.0.2.2:${REG_PORT}/is-odd',r=>{let b='';r.on('data',c=>b+=c);r.on('end',()=>console.log('${MARK}',b.length))}).on('error',e=>console.log('ERR',e.message))"
 send "/bin/node -e \"$JS\""
 await "$MARK" 180 || { sed 's/\r//' "$LOG" | tail -40 >&2; echo FAIL: fetch >&2; exit 1; }

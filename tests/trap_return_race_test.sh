@@ -11,12 +11,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${TRAPRACE_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${TRAPRACE_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
 if [[ "$SMP_CPU_COUNT" -gt 1 ]]; then
@@ -49,15 +47,6 @@ trap 'stop_qemu; exec 3>&-; rm -f "$LOG" "$PIDFILE" "$INFIFO"' EXIT
 dtb_args=()
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 
-await() {  # await MARKER [MAXSEC]
-  local marker="$1" max="${2:-30}" n=0
-  while (( n < max * 10 )); do
-    grep -qF "$marker" "$LOG" 2>/dev/null && return 0
-    sleep 0.1; n=$((n + 1))
-  done
-  return 1
-}
-
 await_regex() {  # await_regex REGEX [MAXSEC]
   local regex="$1" max="${2:-30}" n=0
   while (( n < max * 10 )); do
@@ -74,7 +63,6 @@ drive_fail() {
   exit 1
 }
 
-
 "$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPU_COUNT" -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" \
   -global virtio-mmio.force-legacy=false \
@@ -85,16 +73,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 90 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line "/bin/trapraceprobe $PROBE_SECONDS 4"
 # A wedged CPU never prints a verdict, so the wait itself is part of the check.
 await_regex 'TRAPRACE (OK|FAIL)' $((PROBE_SECONDS * 6 + 60)) \

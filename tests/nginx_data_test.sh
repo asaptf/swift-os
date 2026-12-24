@@ -10,10 +10,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 BASE_IMG="$ROOT/build/base.img"
@@ -88,16 +86,7 @@ start_boot() {  # start_boot LOGFILE INFIFO
 }
 
 login() {
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty line prompt"
-  send 'tty-line'
-  await "M7 tty: running; press Ctrl-C" 40 || fail "no tty Ctrl-C prompt"
-  printf '\003' >&3; sleep 0.15
-  await "swift-os login:" 90 || fail "no login prompt"
-  send 'root'
-  await "Password:" 90 || fail "no password prompt"
-  send 'swordfish'
-  await "Welcome to swift-os, root" 120 || fail "root login did not complete"
-  await_shell_ready "$CURLOG" 60 || fail "guest shell not reading after login"
+  console_login root "$CURLOG" "$QP" || fail "$LOGIN_ERROR"
 }
 
 curl_marker() {  # returns 0 if the page with MARK is fetched within the window

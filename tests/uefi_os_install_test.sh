@@ -21,10 +21,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 BASE="$ROOT/build/base.img"
@@ -66,12 +64,7 @@ fail() { echo "FAIL: $1" >&2; ok=0; }
 await() { local m="$1" max="${2:-90}" n=0; while (( n < max*10 )); do grep -qF "$m" "$LOG" 2>/dev/null && return 0; kill -0 "$QP" 2>/dev/null || return 1; sleep 0.1; n=$((n+1)); done; return 1; }
 send() { sleep 0.3; local s="$1" i; for (( i=0; i<${#s}; i++ )); do printf '%s' "${s:i:1}" >&3; sleep 0.03; done; }
 to_shell() {
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || return 1
-  send $'tty-line\n'; await "M7 tty: running; press Ctrl-C" 60 || return 1
-  send $'\003'; await "swift-os login:" 120 || return 1
-  send $'root\n'; await "Password:" 90 || return 1
-  send $'swordfish\n'; await "M12c: shell ready" 150 || return 1
-  await_shell_ready "$LOG" 60 || return 1
+  console_login root "$LOG" "$QP" || return 1
   return 0
 }
 run_until() { local cmd="$1" marker="$2" tries="${3:-4}" max="${4:-60}" i; for (( i=0; i<tries; i++ )); do send "$cmd"$'\n'; await "$marker" "$max" && return 0; done; return 1; }

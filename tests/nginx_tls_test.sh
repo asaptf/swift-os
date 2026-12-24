@@ -9,10 +9,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 BASE_IMG="$ROOT/build/base.img"
@@ -45,9 +43,6 @@ trap cleanup EXIT
 dtb_args=()
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 
-await() { local marker="$1" max="${2:-60}" n=0
-  while (( n < max * 10 )); do grep -qF "$marker" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done
-  return 1; }
 send() { printf '%s\n' "$1" >&3; sleep 0.2; }
 fail() { echo "FAIL: $1" >&2; echo "--- serial tail ---" >&2; sed 's/\r//' "$LOG" 2>/dev/null | tail -40 >&2 || true; exit 1; }
 
@@ -65,17 +60,7 @@ fail() { echo "FAIL: $1" >&2; echo "--- serial tail ---" >&2; sed 's/\r//' "$LOG
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty line prompt"
-send 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || fail "no tty Ctrl-C prompt"
-printf '\003' >&3; sleep 0.15
-await "swift-os login:" 90 || fail "no login prompt"
-send 'root'
-await "Password:" 90 || fail "no password prompt"
-send 'swordfish'
-await "Welcome to swift-os, root" 120 || fail "root login did not complete"
-
-await_shell_ready "$LOG" 60 || fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 send '/sbin/nginx -c /usr/etc/nginx/nginx-tls.conf &'
 sleep 3
 grep -qiE "\[emerg\]|\[alert\]" "$LOG" && fail "nginx fatal error starting TLS server"

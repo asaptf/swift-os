@@ -24,10 +24,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -111,17 +109,7 @@ await "D1 OK: datafs mounted at /data" 90 || fail "datafs not mounted at /data"
 # Log in as root (same handoff the other base-image tests use). swos-init starts
 # the configured services (incl. crond) right after the tty demo, just before the
 # login prompt — so the system-crond assertions come after we reach the shell.
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty line prompt"
-send 'tty-line'
-await "M7 tty: running; press Ctrl-C" 60  || fail "no tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90                || fail "no login prompt"
-send 'root'
-await "Password:" 90                       || fail "no password prompt"
-send 'swordfish'
-await "Welcome to swift-os, root" 120     || fail "root login did not complete"
-await "M12c: shell ready" 120          || fail "root shell did not start"
-await_shell_ready "$LOG" 60 || fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 
 # CR3 auto-start: the system crond was started by swos-init at boot (it is in the
 # default /etc/swos/services) and parsed the all-comments /etc/crontab to zero

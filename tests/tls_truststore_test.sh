@@ -15,12 +15,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${TLS_TS_CHAR_DELAY:-0.02}"
 SEND_SEND_DELAY="${TLS_TS_SEND_DELAY:-0.12}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 KERNEL="$ROOT/build/kernel.elf"
@@ -84,7 +82,6 @@ done
 
 dtb_args=(); [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 await(){ local m="$1" mx="${2:-30}" n=0; while ((n<mx*10)); do grep -qF "$m" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
-await_count(){ local m="$1" want="$2" mx="${3:-30}" n=0 got; while ((n<mx*10)); do got="$(sed 's/\r//' "$LOG" 2>/dev/null|grep -cF "$m"||true)"; ((got>=want)) && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 require_await(){ await "$1" "$2" || { echo "FAIL: timeout: $1" >&2; sed 's/\r//' "$LOG"|tail -80 >&2; exit 1; }; }
 
 "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot -pidfile "$PIDFILE" \
@@ -94,10 +91,7 @@ require_await(){ await "$1" "$2" || { echo "FAIL: timeout: $1" >&2; sed 's/\r//'
 QP=$!; exec 3<>"$INFIFO"
 
 # Drive past the milestone demos and login; the probe then runs automatically.
-require_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"; send_line 'tty-line'
-require_await "M7 tty: running; press Ctrl-C" 40; printf '\003' >&3
-require_await "swift-os login:" 60; send_line 'root'
-require_await "Password:" 40; send_line 'swordfish'
+console_enter_password root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 require_await "TLS-TS-PROBE-START" 90
 require_await "TLS-TS-PROBE-DONE" 120
 

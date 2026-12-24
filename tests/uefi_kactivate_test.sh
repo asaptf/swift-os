@@ -15,10 +15,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 DISK_IMG="$ROOT/build/swift-os.img"
@@ -89,16 +87,7 @@ boot_quiet() {
   QP=$!
 }
 to_shell() {
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || return 1
-  send $'tty-line\n'
-  await "M7 tty: running; press Ctrl-C" 40 || return 1
-  send $'\003'
-  await "swift-os login:" 90 || return 1
-  send $'root\n'
-  await "Password:" 90 || return 1
-  send $'swordfish\n'
-  await "M12c: shell ready" 120 || return 1
-  await_shell_ready "$LOG" 60 || return 1
+  console_login root "$LOG" "$QP" || return 1
   return 0
 }
 

@@ -15,12 +15,10 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="0.02"
 SEND_SEND_DELAY="0.1"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${SMP_DTB:-$ROOT/build/virt-smp4.dtb}"
 DISK="$ROOT/build/base.img"
@@ -86,19 +84,10 @@ await() {  # await MARKER [MAXSEC]
 
 
 # Boot and login.
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40
-printf '\003' >&3
-await "swift-os login:" 90
-send_line 'root'
-await "Password:" 30
-send_line 'swordfish'
-await "M12c: shell ready" 120
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
 # Run the blocking IPC demo at -smp 4. QW2-RECV-PARKED must appear first
 # (child reaches recv before the parent sends), then the recv/EOF results.
-await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
 send_line '/bin/qw2-ipc'
 await "QW2-RECV-PARKED" 30
 await "QW2-RECV-OK 5" 30

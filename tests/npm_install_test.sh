@@ -4,12 +4,10 @@
 # HTTP registry fixture via slirp gateway 10.0.2.2.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_LINE_MODE=whole
 SEND_SEND_DELAY="${NPM_INSTALL_SEND_DELAY:-0.3}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -90,15 +88,7 @@ SMP="${NODE_QEMU_SMP:-1}"
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "no tty line prompt"
-send_line 'x'
-await "M7 tty: running" 40 || drive_fail "no tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "no login prompt"
-send_line 'root'
-await "Password:" 30 || drive_fail "no password prompt"
-send_line 'swordfish'
-await "built-in shell (ash)" 120 || drive_fail "root shell did not start"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
 # console-login line buffer is ~256 chars; keep each line short. sshd serial
 # noise can splice into multi-line typing, so run export+install atomically.

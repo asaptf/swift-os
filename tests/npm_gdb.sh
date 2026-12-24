@@ -4,8 +4,8 @@
 # V8 ThreadId vs mutex_owner (confirms context-switch TLS hypothesis).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"; DTB="$ROOT/build/virt-2048.dtb"; DISK="$ROOT/build/base.img"
 GDB=/opt/homebrew/bin/aarch64-elf-gdb
 LOG=/tmp/npm_gdb_serial.log; GOUT=/tmp/npm_gdb_out.log; : >"$LOG"; : >"$GOUT"
@@ -13,7 +13,6 @@ PIDFILE=$(mktemp -t npmg-pid.XXXXXX); INFIFO=$(mktemp -u -t npmg-in.XXXXXX); mkf
 QP=""; GPID=""
 cleanup(){ [ -n "$GPID" ] && kill "$GPID" 2>/dev/null; [ -f "$PIDFILE" ] && { p=$(cat "$PIDFILE" 2>/dev/null); [ -n "$p" ] && kill -9 "$p" 2>/dev/null; }; exec 3>&-; rm -f "$PIDFILE" "$INFIFO"; }
 trap cleanup EXIT
-await(){ local m="$1" mx="${2:-30}" n=0; while (( n<mx*10 )); do grep -qF "$m" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 send(){ local s="$1" i; for ((i=0;i<${#s};i++)); do printf '%s' "${s:i:1}" >&3; sleep 0.012; done; printf '\n' >&3; sleep 0.1; }
 
 qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2048M -nographic -no-reboot -pidfile "$PIDFILE" \
@@ -24,11 +23,7 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2048M -nographic -no-reboot -pidf
   -gdb tcp::1234 -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!; echo "$QP" >"$PIDFILE"; exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || { echo "no tty prompt"; exit 1; }
-send 'x'; await "M7 tty: running" 40; printf '\003' >&3
-await "swift-os login:" 90 || { echo "no login"; exit 1; }
-send 'root'; await "Password:" 30; send 'swordfish'
-await "built-in shell (ash)" 60 || { echo "no shell"; exit 1; }
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
 cat >/tmp/npm_gdb.cmds <<EOF
 set pagination off

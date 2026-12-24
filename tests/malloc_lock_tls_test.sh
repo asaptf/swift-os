@@ -22,12 +22,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${MLOCK_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${MLOCK_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DISK="$ROOT/build/base.img"
 STUBS_SRC="$ROOT/userland/compat/stubs.c"
@@ -154,23 +152,9 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 60 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "timed out waiting for login prompt (busybox first-malloc?)"
-send_line 'root'
-await "Password:" 90 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
-# Login shell is busybox ash — starting it is the first-malloc acceptance for
-# the shipped binary that linked the compat stubs.
-rc=0
-await "M12c: shell ready" 120 || rc=$?
-if [[ "$rc" -eq 3 ]]; then
-  drive_fail "EL0 fault during login (malloc↔emutls recursion likely)"
-elif [[ "$rc" -ne 0 ]]; then
-  drive_fail "root shell did not start"
-fi
+# The login shell is busybox ash: starting it is the first malloc of a shipped
+# binary that links the compat stubs.
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/malloclockprobe'
 rc=0
 await "MALLOCLOCKPROBE-OK" 120 || rc=$?

@@ -15,12 +15,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${SLEEP_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${SLEEP_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -80,16 +78,7 @@ exec 3<>"$INFIFO"
 
 await "LM3b: model disk mounted read-only at /srv/models" 60 \
   || drive_fail "model disk not mounted at /srv/models"
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "login prompt did not appear"
-send_line 'root'
-await "Password:" 90 || drive_fail "password prompt did not appear"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llmd'
 await "llmd: serving from model disk /srv/models" 60 \
   || drive_fail "llmd did not choose the model-disk bundle"

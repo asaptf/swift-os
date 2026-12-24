@@ -9,10 +9,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -64,16 +62,6 @@ qemu_args=("$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot
   -pidfile "$PIDFILE"
   -global virtio-mmio.force-legacy=false)
 [[ -f "$DTB" ]] && qemu_args+=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
-
-# await: block until a literal MARKER appears in the serial log (bounded).
-await() {  # await MARKER [MAXSEC]
-  local marker="$1" max="${2:-30}" n=0
-  while (( n < max * 10 )); do
-    grep -qF "$marker" "$LOG" 2>/dev/null && return 0
-    sleep 0.1; n=$((n + 1))
-  done
-  return 1
-}
 
 # Dump enough log for CI: QEMU startup refusals live at the top; guest traffic
 # near "tcpecho:". Keep both bounded so a full serial dump is not required.
@@ -127,11 +115,8 @@ for _ in $(seq 1 30); do
 done
 
 # Wait for each stage's prompt before sending (reactive, not fixed sleeps).
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" && printf 'tty-line\n'     >&3
-await "M7 tty: running; press Ctrl-C"  20 && printf '\003'           >&3
-await "swift-os login:"                20 && printf 'root\n'         >&3
-await "Password:"                      15 && printf 'swordfish\n'    >&3
-await "Welcome to swift-os, root"      15 && await_shell_ready "$LOG" 60 && printf '/bin/tcpecho\n' >&3
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+printf '/bin/tcpecho\n' >&3
 
 # Wait for guest listener (the one-shot server prints just before accept()).
 listening=0

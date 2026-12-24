@@ -7,12 +7,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${NET_ZC_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${NET_ZC_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=tests/lib/hostfwd_lanes.sh
 source "$ROOT/tests/lib/hostfwd_lanes.sh"
 KERNEL="$ROOT/build/kernel.elf"
@@ -45,22 +43,12 @@ stop_qemu() {
 }
 trap 'stop_qemu; exec 3>&-; rm -rf "$LOG" "$OUTDIR" "$PIDFILE" "$INFIFO"' EXIT
 
-await() {
-  local marker="$1" max="${2:-30}" n=0
-  while (( n < max * 10 )); do
-    grep -qF "$marker" "$LOG" 2>/dev/null && return 0
-    sleep 0.1; n=$((n + 1))
-  done
-  return 1
-}
-
 drive_fail() {
   echo "FAIL: $1" >&2
   echo "--- serial (net zero-copy driver) ---" >&2
   sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/M7 tty:/,$p' >&2 || true
   exit 1
 }
-
 
 dtb_args=()
 [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
@@ -79,17 +67,7 @@ QP=$!
 set -u
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 20 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-sleep 0.2; printf '\003' >&3
-await "swift-os login:" 60 || drive_fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 60 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
-await "Welcome to swift-os, root" 60 || drive_fail "root login did not complete"
-await "M12c: shell ready" 60 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/httpd'
 
 listening=0

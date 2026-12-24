@@ -8,10 +8,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -76,16 +74,7 @@ exec 3<>"$INFIFO"
 # Long format: "mode nlink owner group size YYYY-MM-DD HH:MM name".
 D='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]'
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-printf 'tty-line\n' >&3
-await "M7 tty: running; press Ctrl-C" 20 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 60 || drive_fail "timed out waiting for login prompt"
-printf 'root\n' >&3
-await "Password:" 60 || drive_fail "timed out waiting for password prompt"
-printf 'swordfish\n' >&3
-await "Welcome to swift-os, root" 60 || drive_fail "root login did not complete"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 printf '/bin/ls /etc\n' >&3
 await_regex '^motd$' 20 || drive_fail "plain /bin/ls did not list /etc/motd"
 printf '/bin/ls -l /etc\n' >&3

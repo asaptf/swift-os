@@ -11,8 +11,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -90,11 +90,8 @@ send_after() {  # send_after MARKER MAXSEC TEXT
 QP=$!
 exec 3<>"$INFIFO"
 
-send_after "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" $'tty-line\n'
-send_after "M7 tty: running; press Ctrl-C" 40 $'\003'
-send_after "swift-os login:" 60 $'root\n'
-send_after "Password:" 40 $'swordfish\n'
-send_after "Welcome to swift-os, root" 60 $'/bin/qw4-badge\n'
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+send_text $'/bin/qw4-badge\n'
 
 send_after "QW4 OK: badges distinguish clients on a shared endpoint" 60 $'exit\n'
 

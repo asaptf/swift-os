@@ -14,12 +14,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${LLM_RUN_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${LLM_RUN_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -74,17 +72,7 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "tty demo did not become ready"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "tty demo did not accept input"
-printf '\003' >&3                       # Ctrl-C -> login (init) prompt
-await "swift-os login:" 90 || drive_fail "login prompt did not appear"
-send_line 'root'
-await "Password:" 90 || drive_fail "password prompt did not appear"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llm'
 await "llm: stories260K" 60 || drive_fail "llm did not start / could not load the model"
 # Generation runs scalar FP under TCG emulation; give it a generous budget.

@@ -12,12 +12,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${REDIRECT_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${REDIRECT_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -73,11 +71,8 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" && send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 20 && printf '\003' >&3
-await "swift-os login:" 20 && send_line 'root'
-await "Password:" 15 && send_line 'swordfish'
-await "Welcome to swift-os, root" 15 && await_shell_ready "$LOG" 60 && send_line 'echo hello-redir > /tmp/r'
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+send_line 'echo hello-redir > /tmp/r'
 await "echo hello-redir > /tmp/r" 10 && send_line 'cat /tmp/r'
 await_line "hello-redir" 15 && send_line 'echo world-append >> /tmp/r'
 await "echo world-append >> /tmp/r" 10 && send_line 'cat /tmp/r'

@@ -2,8 +2,8 @@
 # Quick probe: after npm install tarball, can busybox cat and node read the module?
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -35,15 +35,7 @@ await() {
 }
 fail() { echo "FAIL: $1"; tail -30 "$LOG"; exit 1; }
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty"
-send 'x'
-await "M7 tty: running" 40 || fail "no tty running"
-printf '\003' >&3
-await "swift-os login:" 90 || fail "no login"
-send root
-await "Password:" || fail "no password"
-send swordfish
-await "built-in shell" || fail "no shell"
+console_login root "$LOG" "$!" || fail "$LOGIN_ERROR"
 send 'mkdir -p /tmp/npm-prefix/lib/node_modules /tmp/npm-cache'
 send 'export NPM_CONFIG_PREFIX=/tmp/npm-prefix NPM_CONFIG_CACHE=/tmp/npm-cache'
 send '/bin/npm install /usr/share/npm-fixture/swos-smoke-1.0.0.tgz --no-audit --no-fund'

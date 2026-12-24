@@ -20,12 +20,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${CONSOLE_LOGIN_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${CONSOLE_LOGIN_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -93,14 +91,7 @@ boot_attempt() {
   QP=$!
   exec 3<>"$INFIFO"
 
-  await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || return 2
-  send_line 'tty-line'
-  await "M7 tty: running; press Ctrl-C" 40 || return 2
-  printf '\003' >&3
-  await "swift-os login:" 90 || return 2
-  send_line 'user'
-  await "Password:" 90 || return 2
-  send_line 'swordfish'
+  console_enter_password user "$LOG" "$QP" || return 2
   await "Welcome to swift-os, user" 120 || return 2
   # If the shell exec is going to fail, it does so right after "shell ready".
   if await "console-login: exec of shell failed" 8; then return 2; fi

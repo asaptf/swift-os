@@ -12,12 +12,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${ACME_CHAR_DELAY:-0.008}"
 SEND_SEND_DELAY="${ACME_SEND_DELAY:-0.06}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 KERNEL="$ROOT/build/kernel.elf"; DTB="$ROOT/build/virt.dtb"; DISK="$ROOT/build/base.img"
@@ -69,7 +67,6 @@ for _ in $(seq 1 30); do if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; th
 dtb_args=(); [[ -f "$DTB" ]] && dtb_args=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 await(){ local m="$1" mx="${2:-30}" n=0; while ((n<mx*10)); do grep -qF "$m" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 await_count(){ local m="$1" want="$2" mx="${3:-30}" n=0 got; while ((n<mx*10)); do got="$(sed 's/\r//' "$LOG" 2>/dev/null|grep -cF "$m"||true)"; ((got>=want)) && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
-require_await(){ await "$1" "$2" || { echo "FAIL: timeout: $1" >&2; sed 's/\r//' "$LOG"|tail -60 >&2; exit 1; }; }
 paste_pem(){ send_line "cat > $1 <<'PEMEOF'"; while IFS= read -r ln; do send_line "$ln"; done < "$2"; send_line "PEMEOF"; }
 
 "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot -pidfile "$PIDFILE" \
@@ -78,12 +75,7 @@ paste_pem(){ send_line "cat > $1 <<'PEMEOF'"; while IFS= read -r ln; do send_lin
   -netdev user,id=n0 -device virtio-net-device,netdev=n0 -kernel "$KERNEL" <"$INFIFO" >"$LOG" 2>&1 &
 QP=$!; exec 3<>"$INFIFO"
 
-require_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"; send_line 'tty-line'
-require_await "M7 tty: running; press Ctrl-C" 40; printf '\003' >&3
-require_await "swift-os login:" 40; send_line 'root'
-require_await "Password:" 30; send_line 'swordfish'
-require_await "M12c: shell ready" 60
-await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
 paste_pem /tmp/ca.pem  "$W/cert.pem"
 paste_pem /tmp/bad.pem "$W/bad.pem"

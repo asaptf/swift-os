@@ -11,12 +11,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${LSL_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${LSL_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -98,17 +96,7 @@ fi
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 20 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await_count "swift-os login:" 1 60 || drive_fail "timed out waiting for root login prompt"
-send_line 'root'
-await_count "Password:" 1 60 || drive_fail "timed out waiting for root password prompt"
-send_line 'swordfish'
-await "Welcome to swift-os, root" 60 || drive_fail "root login did not complete"
-await_count "M12c: shell ready" 1 60 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line 'ls -l /'
 await_regex 'drwxr-xr-x +[0-9]+ +root +root .* bin' 20 || drive_fail "root ls -l / did not list /bin"
 send_line 'ls -l /bin'

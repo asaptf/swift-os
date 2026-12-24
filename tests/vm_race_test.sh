@@ -25,12 +25,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${VM_RACE_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${VM_RACE_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
 MODES="${VM_RACE_MODES:-shootdown stale arena cow fork kill slots exec remote orphans load member destroy setuid}"
 SMP_CPU_COUNT="${SMP_CPUS:-1}"
@@ -114,16 +112,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 90 || drive_fail "timed out waiting for password prompt"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || drive_fail "root shell did not start"
-await_shell_ready "$LOG" 60 || drive_fail "guest shell not reading after login"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 for mode in $MODES; do
   tag="$(tr '[:lower:]' '[:upper:]' <<<"$mode")"
   send_line "/bin/vmraceprobe $mode; echo RACE-$tag-RC=\$?"

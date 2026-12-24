@@ -19,12 +19,10 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${ACME_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${ACME_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 KERNEL="$ROOT/build/kernel.elf"
@@ -86,11 +84,6 @@ dtb_args=()
 await() { local marker="$1" max="${2:-30}" n=0
   while (( n < max * 10 )); do grep -qF "$marker" "$LOG" 2>/dev/null && return 0; sleep 0.1; n=$((n + 1)); done
   return 1; }
-require_await() { local marker="$1" max="${2:-30}"
-  if ! await "$marker" "$max"; then
-    echo "FAIL: timed out waiting for serial marker: $marker" >&2
-    echo "--- serial tail ---" >&2; sed 's/\r//' "$LOG" | tail -80 >&2; exit 1
-  fi; }
 
 "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" \
@@ -104,15 +97,10 @@ require_await() { local marker="$1" max="${2:-30}"
 QP=$!
 exec 3<>"$INFIFO"
 
-require_await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"; send_line 'tty-line'
-require_await "M7 tty: running; press Ctrl-C" 40; printf '\003' >&3
-require_await "swift-os login:" 40; send_line 'root'
-require_await "Password:" 30; send_line 'swordfish'
-require_await "Welcome to swift-os, root" 40
-require_await "M12c: shell ready" 60
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+
 # --insecure: this test targets a self-signed mock; cert verification (now on by
 # default) is covered by acme_verify_test.sh instead.
-await_shell_ready "$LOG" 60 || { echo "FAIL: guest shell not reading after login" >&2; exit 1; }
 send_line "/bin/acme 10.0.2.2 $PORT /directory $DOMAIN /tmp/www /tmp/acmestate --insecure"
 await "acme: certificate obtained" 120 || true
 exec 3>&-

@@ -10,8 +10,8 @@
 # fresh boot). For throughput once orphan-reap is fixed, larger N is valid.
 set -u
 ROOT="${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -54,15 +54,7 @@ send() { local s="$1" i; for ((i=0;i<${#s};i++)); do printf '%s' "${s:i:1}" >&3;
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "no tty prompt (kernel boot?)"
-send 'x'
-await "M7 tty: running; press Ctrl-C" 40 || fail "no ctrl-c prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || fail "no login"
-send 'root'
-await "Password:" 30 || fail "no pw"
-send 'swordfish'
-await "built-in shell (ash)" 60 || fail "no shell"
+console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 
 hung=0
 for ((k=1; k<=N; k++)); do

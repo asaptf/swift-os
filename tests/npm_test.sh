@@ -3,12 +3,10 @@
 # at least report its version on SwiftOS: node .../npm-cli.js --version.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${NPM_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${NPM_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="${NODE_DTB:-$ROOT/build/virt-2048.dtb}"
 DISK="$ROOT/build/base.img"
@@ -62,15 +60,7 @@ drive_fail() {
 QP=$!
 exec 3<>"$INFIFO"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || drive_fail "no tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || drive_fail "no tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || drive_fail "no login prompt"
-send_line 'root'
-await "Password:" 90 || drive_fail "no password prompt"
-send_line 'swordfish'
-await "built-in shell (ash)" 120 || drive_fail "root shell did not start"
+console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 
 send_line '/bin/node --version'
 await "v24.16.0" 120 || drive_fail "node --version did not print (prime)"

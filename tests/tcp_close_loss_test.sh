@@ -23,10 +23,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="${KERNEL:-$ROOT/build/kernel.elf}"
 SMP_CPUS="${SMP_CPUS:-1}"
 DTB="${SMP_DTB:-$ROOT/build/virt.dtb}"
@@ -94,16 +92,7 @@ IDLE=$!
 QP=$!
 exec 3<>"$WORK/in"
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" || fail "timed out waiting for tty line prompt"
-send_line 'tty-line'
-await "M7 tty: running; press Ctrl-C" 40 || fail "timed out waiting for tty Ctrl-C prompt"
-printf '\003' >&3
-await "swift-os login:" 90 || fail "timed out waiting for login prompt"
-send_line 'root'
-await "Password:" 90 || fail "timed out waiting for password prompt"
-send_line 'swordfish'
-await "M12c: shell ready" 120 || fail "root shell did not start"
-await_shell_ready "$LOG" 60
+console_login root "$LOG" "$QP" || fail "$LOGIN_ERROR"
 kill "$IDLE" 2>/dev/null; wait "$IDLE" 2>/dev/null; IDLE=""
 
 ok=1

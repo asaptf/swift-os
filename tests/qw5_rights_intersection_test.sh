@@ -10,8 +10,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -68,17 +68,6 @@ send_text() {  # send_text TEXT
   done
 }
 
-send_after() {  # send_after MARKER MAXSEC TEXT
-  local marker="$1" max="$2" text="$3"
-  if ! await "$marker" "$max"; then
-    echo "FAIL: timed out waiting for marker: $marker" >&2
-    echo "--- serial tail ---" >&2
-    sed 's/\r//' "$LOG" | tail -80 >&2
-    exit 1
-  fi
-  send_text "$text"
-}
-
 "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
   -pidfile "$PIDFILE" \
   -global virtio-mmio.force-legacy=false \
@@ -89,11 +78,8 @@ send_after() {  # send_after MARKER MAXSEC TEXT
 QP=$!
 exec 3<>"$INFIFO"
 
-send_after "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" $'tty-line\n'
-send_after "M7 tty: running; press Ctrl-C" 40 $'\003'
-send_after "swift-os login:" 60 $'root\n'
-send_after "Password:" 40 $'swordfish\n'
-send_after "Welcome to swift-os, root" 60 $'/bin/qw5-rightsxfer\n'
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+send_text $'/bin/qw5-rightsxfer\n'
 
 # Wait for the verdict, then drop back to the shell so QEMU shuts down cleanly.
 if await "QW5: PASS" 60; then

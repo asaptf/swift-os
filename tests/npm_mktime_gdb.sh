@@ -2,8 +2,8 @@
 # GDB: break mktime, print struct tm at crash.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 GDB="${GDB:-/opt/homebrew/bin/aarch64-elf-gdb}"
 LOG=/tmp/npm_mktime_gdb.log
 GOUT=/tmp/npm_mktime_gdb.out
@@ -22,13 +22,9 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -smp 1 -m 2048M -nographic -no-reboo
   -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 \
   -gdb tcp::1239 -kernel "$ROOT/build/kernel.elf" <"$INFIFO" >"$LOG" 2>&1 &
 exec 3<>"$INFIFO"
-await() { local m="$1" n=0; while ((n<900)); do grep -qF "$m" "$LOG" && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 send() { printf '%s\n' "$1" >&3; sleep 0.15; }
 
-await "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT"
-send 'x'; await "M7 tty: running" 40 || true; printf '\003' >&3
-await "swift-os login:" 90; send 'root'; await "Password:" 30 || true; send 'swordfish'
-await "built-in shell (ash)" 60
+console_login root "$LOG" "$!" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
 cat >/tmp/npm_mktime_gdb.cmds <<EOF
 set pagination off

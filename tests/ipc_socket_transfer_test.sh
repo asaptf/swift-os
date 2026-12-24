@@ -8,8 +8,8 @@
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/timeouts.sh
-source "$ROOT/tests/lib/timeouts.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 DISK="$ROOT/build/base.img"
@@ -94,11 +94,8 @@ send_text() {  # send_text TEXT
 QP=$!
 exec 3<>"$INFIFO"
 
-send_after "M7 tty: type a line then Enter" "$DEMO_BOOT_TIMEOUT" $'tty-line\n'
-send_after "M7 tty: running; press Ctrl-C" 40 $'\003'
-send_after "swift-os login:" 60 $'root\n'
-send_after "Password:" 40 $'swordfish\n'
-send_after "Welcome to swift-os, root" 60 $'/bin/c4b-sockxfer\n'
+console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
+send_text $'/bin/c4b-sockxfer\n'
 
 if await "c4b-sockxfer: listening on 5566" 60; then
   printf '%s' "$MSG" | nc -u -w5 127.0.0.1 "$HOST_PORT" >"$NCOUT" 2>/dev/null || true
