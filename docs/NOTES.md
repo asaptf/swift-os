@@ -107,8 +107,8 @@ the package and update syscalls still use pointers and can still panic.
 
 ## Races around process slots (2026-12-23)
 
-Four places in `process.swift` assumed that only one CPU at a time works on a process
-slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `exec`,
+Five places in `process.swift` assumed that only one CPU at a time works on a process
+slot. `/bin/vmraceprobe` reproduces all but the last on the old kernel (`slots`, `exec`,
 `remote`, `orphans`).
 
 - **Two CPUs got the same free slot.** `allocSlot` looked for one under the lock but did
@@ -147,11 +147,20 @@ slot. `/bin/vmraceprobe` reproduces each of them on the old kernel (`slots`, `ex
   The gap was well below a microsecond. Processes run on CPU0 only, so it took a thread on
   another CPU that reaps its child while a grandchild ends. The probe steers the end of
   the grandchild towards that moment and hits it 6 to 12 times in 2800 attempts.
+- **A new thread could keep a parent that was already gone.** A thread has the same parent
+  as its creator, and `processThreadCreate` copied that field without the lock. If another
+  CPU reaped the parent in between, the reap changed the field in the creator but not in
+  the new thread. The next process that got the slot then had a child it did not know
+  of, and its `waitpid` blocked for good instead of failing with ECHILD. The copy now
+  happens under the lock.
+  The gap is two instructions wide, so no gate covers this. It was checked with a kernel
+  that waits 15 ms between them: without the lock `waitpid` blocked in 10 of 10 attempts
+  with the reaper on a suitable CPU, with the lock in none.
 
 Because `exec` and `kill` work this way, a leader now always outlives its threads, and
 the code that handled a missing one is gone.
 
-**Gates.** The four modes are part of `make vm-race-test`.
+**Gates.** These four modes are part of `make vm-race-test`.
 
 **Still open.**
 

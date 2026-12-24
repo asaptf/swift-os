@@ -4327,7 +4327,11 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
 
     // Parent is the creator's parent so the thread is a sibling, not a child:
     // it must not be reapable by the creator's waitpid (threads join via futex).
+    // Copied under the lock: a reap of that parent changes this field in all its children
+    // at once. A copy it missed would later name whoever gets the parent's slot next.
+    let parentDaif = processSlotStorageLock()
     pParent[slot] = pParent[creator]
+    processSlotStorageUnlock(parentDaif)
     pTtbr0[slot] = pTtbr0[creator] // SHARED — not a clone
     pExit[slot] = 0
     pKilled[slot] = false
