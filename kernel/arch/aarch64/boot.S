@@ -31,6 +31,10 @@ _start:
     .quad   0x46464F48534F5753   // "SWOSHOFF", at image offset 8 (loader.c)
 efi_memmap_handoff_slot:
     .quad   0                    // memory-map handoff address, image offset 16
+    // The end of .bss, the boot stack and the heap. The image file stops short of
+    // them, so the loader reads here how much RAM to leave to the kernel.
+    .quad   0x444E454B534F5753   // "SWOSKEND", at image offset 24 (loader.c)
+    .quad   __image_end          // image offset 32
 .Lboot_regs:
     mov     x19, x0
     mov     x20, x1
