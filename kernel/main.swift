@@ -209,6 +209,14 @@ private func runVirtioNetProbe() {
     }
 }
 
+/// `code` is whatever the program passed to exit(), so it can be negative.
+private func logSessionEnd(_ code: Int, _ next: StaticString) {
+    uartPuts("M12c: session ended, code ")
+    if code < 0 { uartPutc(0x2D) }
+    uartPutUInt(UInt64(code.magnitude))
+    uartPuts(next)
+}
+
 private func runInit() {
     uartPuts("swift-os M12c: starting swos-init\n")
     // Keep the system usable: when a session ends, start a fresh login rather
@@ -221,9 +229,7 @@ private func runInit() {
             let (p, n, argc) = packArgs(["swos-init"])
             let code = processRunElf(initImage, packed: p, packedLen: n, argc: argc,
                                      onStart: panicLoopMarkHealthyBoot)
-            uartPuts("M12c: session ended, code ")
-            uartPutUInt(UInt64(code))
-            uartPuts("; restarting init\n")
+            logSessionEnd(code, "; restarting init\n")
             continue
         }
         if let login = loadProgramImage("/bin/console-login") {
@@ -231,9 +237,7 @@ private func runInit() {
             let (p, n, argc) = packArgs(["console-login"])
             let code = processRunElf(login, packed: p, packedLen: n, argc: argc,
                                      onStart: panicLoopMarkHealthyBoot)
-            uartPuts("M12c: session ended, code ")
-            uartPutUInt(UInt64(code))
-            uartPuts("; restarting login\n")
+            logSessionEnd(code, "; restarting login\n")
             continue
         }
         // No init/login program on disk: fall back to a raw shell so the system
@@ -244,8 +248,9 @@ private func runInit() {
             while true { wfi() }
         }
         let (p, n, argc) = packArgs(["sh"])
-        _ = processRunElf(image, packed: p, packedLen: n, argc: argc,
-                          onStart: panicLoopMarkHealthyBoot)
+        let code = processRunElf(image, packed: p, packedLen: n, argc: argc,
+                                 onStart: panicLoopMarkHealthyBoot)
+        logSessionEnd(code, "; restarting shell\n")
     }
 }
 
