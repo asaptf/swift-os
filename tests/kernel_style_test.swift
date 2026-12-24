@@ -78,7 +78,7 @@ let rules = [
          advice: "name what it does, not when it was written",
          find: linesMatching(regex(
             #"\b(func|var|let|struct|enum|class)\s+(\w*[a-z]\#(milestoneCode)(?=[A-Z]|\b)|[smcdhkp]\d{1,2}[a-h]?(?=[A-Z]))"#))),
-    Rule(name: "milestone code in a comment", budget: 493,
+    Rule(name: "milestone code in a comment", budget: 491,
          advice: "explain the code; docs/NOTES.md keeps the history",
          find: linesMatching(regex(#"//.*\b(\#(milestoneCode)|V[0-7][a-h]?|TH\d|OS-\d\w*|SU-[ABC]|PT\d\w?|HC\d+)\b"#))),
     Rule(name: "function over \(functionLineLimit) lines", budget: 21,

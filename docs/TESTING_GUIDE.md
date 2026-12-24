@@ -84,7 +84,7 @@ For a clean local confidence pass:
 ```sh
 make build
 make base-image
-./tests/boot_test.sh
+make boot-test
 ```
 
 Before handing a broad change to another person:
@@ -289,7 +289,7 @@ Run the narrowest test that proves the path you changed.
 | QEMU `virt` hardware map drift | `make qemu-virt-hardware-map-test` |
 | Kernel build only | `make build` |
 | Base image format or contents | `make base-image`, `./tests/vfs_disk_test.sh` |
-| Direct serial boot | `./tests/boot_test.sh` |
+| Direct serial boot | `make boot-test` |
 | UEFI boot or disk image | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Graphical framebuffer/input | `./tests/fb_vi_test.sh` |
 | Console login or identity store | `./tests/console_login_test.sh` |
@@ -578,6 +578,17 @@ foundation gates and `make s5-test` runs the kernel self-tests and the per-CPU
 utilization gate.
 For broad C5 driver-service/device-authority readiness, use `make c5-test`.
 
+## Self-Tests Inside The Kernel
+
+`kernel/selftest/` holds the checks that need the kernel's own tables: the scheduler,
+page frames, locks. They are compiled only into `build/kernel-selftest.elf`
+(`make selftest-kernel`), with `-D KERNEL_SELFTEST`. That kernel runs them after boot and
+before the login prompt, and panics if one fails. `make boot-test` boots it on one CPU
+and `make smp-test` on four; `SMP_CPUS=8 ./tests/smp_boot_test.sh` picks another number.
+`tests/selftest_kernel_test.sh` checks that `build/kernel.elf` contains none of it.
+
+Everything that a program can check belongs in `/bin` and a shell test instead.
+
 ## Reading Failures
 
 Start with the first failing line. Most scripts print a `FAIL:` line and a tail
@@ -600,7 +611,7 @@ Keep these outputs:
 git log -1 --oneline
 git status --short --branch
 make build
-./tests/boot_test.sh
+make boot-test
 ```
 
 For network or service failures, also keep the focused test log from the failing

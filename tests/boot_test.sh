@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boot_test.sh — non-interactive boot acceptance test.
 #
-# Boots the kernel in QEMU (headless), captures the serial console, and asserts
+# Boots the self-test kernel (build/kernel-selftest.elf) in QEMU (headless), captures the serial console, and asserts
 # every required substring appears within a timeout. The kernel keeps running
 # (the M7 tty demo blocks on input), so we poll the log and then kill QEMU.
 #
@@ -13,9 +13,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/bootargs.sh
-source "$ROOT/tests/lib/bootargs.sh"
-KERNEL="$ROOT/build/kernel.elf"
+KERNEL="$ROOT/build/kernel-selftest.elf"
 DTB="$ROOT/build/virt.dtb"
 QEMU="${QEMU:-qemu-system-aarch64}"
 # Poll ceiling for the full pre-login demo sequence (role = DEMO_BOOT_TIMEOUT).
@@ -137,12 +135,11 @@ orphandemo: endpoint_create failed
 reclaim FAIL}"
 
 if [[ ! -f "$KERNEL" ]]; then
-    echo "FAIL: $KERNEL not found — run 'make build' first." >&2
+    echo "FAIL: $KERNEL not found — run 'make selftest-kernel' first." >&2
     exit 2
 fi
 
 LOG="$(mktemp -t swiftos-boot.XXXXXX)"
-SELFTEST_DTB="$(mktemp -t swiftos-boot-selftest.XXXXXX.dtb)"
 QEMU_PID=""
 
 stop_qemu() {
@@ -160,7 +157,7 @@ stop_qemu() {
 
 cleanup() {
     stop_qemu
-    rm -f "$LOG" "$SELFTEST_DTB"
+    rm -f "$LOG"
 }
 trap cleanup EXIT
 
@@ -171,9 +168,7 @@ if [[ ! -f "$DTB" ]]; then
     "$QEMU" -M "virt,dumpdtb=$tmp_dtb" -cpu cortex-a72 -m 256M -nographic >/dev/null 2>&1
     mv "$tmp_dtb" "$DTB"
 fi
-# Opt-in to the full pre-login milestone sequence (default boot skips it).
-bake_selftest_dtb "$DTB" "$SELFTEST_DTB" || exit 2
-qemu_args+=(-device "loader,file=$SELFTEST_DTB,addr=0x4FF00000,force-raw=on")
+qemu_args+=(-device "loader,file=$DTB,addr=0x4FF00000,force-raw=on")
 
 # Attach the packed base image (modern virtio-mmio transport) so /bin/* and the
 # read-only base are served from disk rather than the embedded blob.

@@ -55,7 +55,7 @@ means.
 
 | Change | Current workflow | Use when | Minimum proof | Rollback evidence |
 | --- | --- | --- | --- | --- |
-| Kernel, syscall, VFS, scheduler, or userland source | Direct kernel plus base-image rebuild | Fast product validation, syscall work, and most application-hosting changes | `make build base-image build/virt.dtb`, then `./tests/boot_test.sh` or the focused service test | Previous `kernel.elf`, `base.img`, `virt.dtb`, and serial log |
+| Kernel, syscall, VFS, scheduler, or userland source | Direct kernel plus base-image rebuild | Fast product validation, syscall work, and most application-hosting changes | `make build base-image build/virt.dtb`, then `make boot-test` or the focused service test | Previous `kernel.elf`, `base.img`, `virt.dtb`, and serial log |
 | UEFI loader, GPT image, or firmware handoff | UEFI disk image rebuild | Validating the boot disk story rather than direct `-kernel` boot | `make disk base-image`, then `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` | Previous `swift-os.img`, matching `base.img`, and UEFI boot log |
 | Signed base-image slot behavior | SWOSBOOT A/B update store | Proving target-side staging, activation, confirmation, and rollback of base images | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh` | Store state, slot manifest, boot-attempt log, and `./tests/ab_rollback_test.sh` when rollback is in scope |
 | Whole OS (kernel plus base) on a running box | Signed `SWSYS` bundle via `swupdate os` | Reflash-free OS update of a UEFI box with an update store | `make os-update-test`, `./tests/uefi_os_install_test.sh` | Bundle version, `swupdate` output, and `./tests/os_confirm_test.sh` for the floor bump |
@@ -331,7 +331,7 @@ make run
 Minimum verification:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ```
 
 Use the direct profile for fast kernel, syscall, userland, VFS, account, and
@@ -386,7 +386,7 @@ make base-image
 Run a direct boot smoke:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ```
 
 For filesystem-only changes, also use the relevant command-level or VFS test
@@ -580,7 +580,7 @@ make disk-run
 After rollback, run the same smoke that proved the original artifact set:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ```
 
 ### Roll Back To A Previous Commit
@@ -594,7 +594,7 @@ Example:
 git worktree add ../swift-os-rollback <known-good-commit>
 cd ../swift-os-rollback
 make build base-image build/virt.dtb
-./tests/boot_test.sh
+make boot-test
 ```
 
 Do not use destructive git commands in a shared worktree unless everyone using
@@ -607,8 +607,8 @@ touches shared code.
 
 | Updated area | Minimum proof | Broader proof |
 | --- | --- | --- |
-| Kernel core, syscall, process, VFS | `./tests/boot_test.sh` | `make test` |
-| Base image contents | `make base-image`, `./tests/boot_test.sh` | Relevant command or service test |
+| Kernel core, syscall, process, VFS | `make boot-test` | `make test` |
+| Base image contents | `make base-image`, `make boot-test` | Relevant command or service test |
 | UEFI loader or disk image | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` | SMP UEFI smoke plus `make test` |
 | Framebuffer or input | `./tests/fb_vi_test.sh` | UEFI disk smoke |
 | Networking | `./tests/httpd_test.sh`, `./tests/tcp_echo_test.sh`, or `./tests/udp_echo_test.sh` | Full networking smoke set |
@@ -618,7 +618,7 @@ touches shared code.
 | Whole-OS SWSYS bundle | `make os-update-test`, `./tests/uefi_os_install_test.sh` | `./tests/os_confirm_test.sh`, `make os-coordinate-test`, `make os-coordinate-activate-test` |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kconfirm_test.sh` | `./tests/uefi_kattempt_test.sh`, `./tests/uefi_krollback_test.sh`, `UEFI_BOOT=disk ./tests/uefi_boot_test.sh`, `make test` |
 | AI model bundle | `./tests/llm_run_test.sh` | `./tests/llm_serve_test.sh` |
-| Documentation only | `make docs-test`, `git diff --check` | `make build`, `./tests/boot_test.sh` |
+| Documentation only | `make docs-test`, `git diff --check` | `make build`, `make boot-test` |
 
 Common networking proofs:
 

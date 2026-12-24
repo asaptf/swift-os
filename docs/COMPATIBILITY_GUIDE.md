@@ -134,7 +134,7 @@ make disk base-image
 make disk-run
 ```
 
-Acceptance coverage: `./tests/boot_test.sh`, `./tests/uefi_boot_test.sh`,
+Acceptance coverage: `make boot-test`, `./tests/uefi_boot_test.sh`,
 `./tests/smp_boot_test.sh`.
 
 ## Application Compatibility

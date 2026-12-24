@@ -21,7 +21,7 @@ Current supported support targets:
 
 | Area | Supported evidence path |
 | --- | --- |
-| Direct QEMU boot | [Installation Guide](INSTALLATION_GUIDE.md) profile plus `./tests/boot_test.sh` |
+| Direct QEMU boot | [Installation Guide](INSTALLATION_GUIDE.md) profile plus `make boot-test` |
 | UEFI QEMU boot | [Installation Guide](INSTALLATION_GUIDE.md) profile plus `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Serial console login | `./tests/console_login_test.sh` |
 | Native commands | command-specific tests from [COMMAND_REFERENCE.md](COMMAND_REFERENCE.md), starting with `./tests/swift_coreutils_test.sh` |
@@ -67,7 +67,7 @@ Then run the narrowest acceptance test that proves the failing path:
 
 | Failure area | First test |
 | --- | --- |
-| Direct boot | `./tests/boot_test.sh` |
+| Direct boot | `make boot-test` |
 | Base image or VFS | `./tests/vfs_disk_test.sh` |
 | Disk exec path | `./tests/disk_exec_test.sh` |
 | Login | `./tests/console_login_test.sh` |
@@ -100,7 +100,7 @@ that failed, and the first failing line.
 | Case | Add these logs | Add this proof |
 | --- | --- | --- |
 | Build or toolchain failure | `support/build.txt`, `support/tools-check.txt` | `make tools-check`, then the failing `make` target |
-| Direct boot failure | `support/boot-test.txt`, `support/serial.log` when manual | `./tests/boot_test.sh` |
+| Direct boot failure | `support/boot-test.txt`, `support/serial.log` when manual | `make boot-test` |
 | UEFI boot failure | `support/disk-build.txt`, `support/uefi-boot-test.txt` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Login or capability failure | `support/console-login-test.txt`, guest `id` transcript | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Filesystem or tmpfs failure | `support/vfs-disk-test.txt`, command transcript | `./tests/vfs_disk_test.sh`, `./tests/swift_fileops_test.sh` |
@@ -178,7 +178,7 @@ git status --short --branch >support/git-status.txt
 git log -1 --oneline >support/git-head.txt
 make tools-check >support/tools-check.txt 2>&1
 make build >support/build.txt 2>&1
-./tests/boot_test.sh >support/boot-test.txt 2>&1
+make boot-test >support/boot-test.txt 2>&1
 ```
 
 If the failing path is networked, collect the specific network test too:
@@ -200,7 +200,7 @@ all outputs separately:
 
 ```sh
 for n in 1 2 3; do
-  ./tests/boot_test.sh >"support/boot-test-$n.txt" 2>&1 || break
+  make boot-test >"support/boot-test-$n.txt" 2>&1 || break
 done
 ```
 
@@ -225,11 +225,10 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
 
 Exit QEMU serial with `Ctrl-A X`.
 
-This command boots without `selftest=1`, so the bring-up demo markers (the C5
-driver-service lines, `log: recent`, `LOG-EXPORT-BEGIN`) do not appear; the
-serial log shows `boot: selftest skipped (selftest=1 to enable)`. Use
-`./tests/boot_test.sh`, which bakes `selftest=1` into its DTB, when you need
-them.
+This command boots the normal kernel, so the lines of the self-tests (`log: recent`,
+`LOG-EXPORT-BEGIN`, `selftest: ...`) do not appear. Use `make boot-test` when you need
+them: it boots `build/kernel-selftest.elf`. The C5 driver-service lines come from
+`/bin/drvsvcdemo`.
 
 For network services, include the host client output and the serial log:
 
@@ -261,7 +260,7 @@ These markers help locate the failing subsystem.
 | `C5d OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
 | `C5e OK: device authority withheld until explicit handoff` | `drvsvcdemo`: Focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `pkghello: hello from package overlay` | Package overlay was visible and executable |
-| `LOG-EXPORT-BEGIN` | `selftest=1` boots: Kernel log serialization smoke path ran |
+| `LOG-EXPORT-BEGIN` | Self-test kernel: Kernel log serialization smoke path ran |
 | `panic` | Fatal kernel path; include surrounding register/log lines |
 | `panic: rebooting in` | EL1 fault auto-reboot countdown (90 s, then PSCI reset; halts after three panic reboots in a row) |
 
@@ -322,7 +321,7 @@ test -f build/busybox.elf
 Attach:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 ```
 

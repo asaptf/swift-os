@@ -203,6 +203,8 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make package-hosted-url-install-test` | Run target-side install from an explicitly supplied hosted repository URL. |
 | `make test` | Run host tests plus QEMU acceptance tests, including the C5 driver-service/device-authority aggregate. |
 | `make stability-coverage-test` | Check that the full gate still includes required memory/resource, hardware/SMP, security/isolation, update, package, network, C5, and UEFI coverage. |
+| `make selftest-kernel` | Build `build/kernel-selftest.elf`: the kernel plus the self-tests of `kernel/selftest/`. |
+| `make boot-test` | Run the kernel self-tests and the programs they start on one CPU. |
 | `make smp-test` | Run the kernel self-tests under `-smp 4`: process and thread placement, resource churn on every CPU, leaks, orphans, clean kernel tables. |
 | `make smp-release-guard` | Run static SMP release-readiness contract checks. |
 | `make smp-release-contract` | Alias for the SMP release-readiness guard. |
@@ -526,7 +528,7 @@ allows only a specific range.
 Examples:
 
 ```sh
-QEMU=/opt/qemu/bin/qemu-system-aarch64 ./tests/boot_test.sh
+QEMU=/opt/qemu/bin/qemu-system-aarch64 make boot-test
 TIMEOUT=180 ./tests/smp_boot_test.sh
 HTTPD_HOST_PORT=18080 ./tests/httpd_test.sh
 LLMD_HOST_PORT=18081 ./tests/llm_serve_test.sh
@@ -621,7 +623,7 @@ make package-overlay-test
 | Change | Minimum verification |
 | --- | --- |
 | Tool path or compiler override | `make tools-check`, `make build` |
-| Kernel or direct QEMU profile | `make build`, `./tests/boot_test.sh` |
+| Kernel or direct QEMU profile | `make build`, `make boot-test` |
 | Base filesystem content | `make base-image`, `./tests/vfs_disk_test.sh`, command-specific tests |
 | Login or identity store | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Network profile | Relevant socket test plus `./tests/virtio_net_test.sh` |

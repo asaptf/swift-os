@@ -93,13 +93,15 @@ func futexEnsureWaiterCapacity(_ requestedCapacity: Int) -> Bool {
     return true
 }
 
-/// True when no thread waits. For kernel/selftest.
+#if KERNEL_SELFTEST
+/// True when no thread waits.
 func futexWaitTableIsEmpty() -> Bool {
     let daif = futexLock()
     defer { futexUnlock(daif) }
     for i in 0..<maxFutexWaiters where futexSlot[i] != -1 || futexSpace[i] != 0 || futexAddr[i] != 0 { return false }
     return true
 }
+#endif
 
 private let futexPrivateFlag: Int = 128 // FUTEX_PRIVATE_FLAG (Linux); ignored here.
 

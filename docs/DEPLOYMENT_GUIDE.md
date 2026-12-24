@@ -75,7 +75,7 @@ capabilities the workload needs.
 
 | Profile | Use it for | Required artifacts | Minimum proof |
 | --- | --- | --- | --- |
-| Direct serial candidate | Development, operator walkthroughs, fast validation | `kernel.elf`, `base.img`, `virt.dtb` | `./tests/boot_test.sh` |
+| Direct serial candidate | Development, operator walkthroughs, fast validation | `kernel.elf`, `base.img`, `virt.dtb` | `make boot-test` |
 | UEFI/GPT candidate | Firmware handoff, disk layout, primary boot packaging | `swift-os.img`, `base.img` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Application service hosting | `httpd`, echo services, network tools | Direct or UEFI artifacts plus virtio-net | Service-specific network test |
 | Cloud readiness preflight | DHCPv4, SSH client transport, SSH client runtime entropy, SSHD remote-command, SSHD runtime entropy, and opt-in service restart readiness before provider-specific cloud work | Direct or UEFI artifacts plus virtio-net, optional virtio-rng, SSH seed files, and optional `/etc/swos/services` | `./tests/virtio_net_test.sh`, `./tests/ssh_transport_test.sh`, `./tests/ssh_runtime_entropy_test.sh`, `./tests/sshd_transport_test.sh`, `./tests/sshd_runtime_entropy_test.sh`, `./tests/sshd_supervision_test.sh` |
@@ -240,7 +240,7 @@ identity:
   capNet principals: <list>
 
 validation:
-  ./tests/boot_test.sh: pass | fail | not run
+  make boot-test: pass | fail | not run
   UEFI_BOOT=disk ./tests/uefi_boot_test.sh: pass | fail | not run
   service tests: <commands and results>
   package tests: <commands and results>
@@ -306,7 +306,7 @@ repository, or model artifacts to both files.
 Record validation commands exactly as run:
 
 ```sh
-./tests/boot_test.sh >support/deployment-candidate/validation.txt 2>&1
+make boot-test >support/deployment-candidate/validation.txt 2>&1
 ```
 
 For HTTP service candidates, append the host-visible check:
@@ -337,7 +337,7 @@ Build and verify:
 
 ```sh
 make build base-image build/virt.dtb
-./tests/boot_test.sh
+make boot-test
 ```
 
 Manual run:
@@ -619,7 +619,7 @@ Use the smallest profile that demonstrates the appliance behavior:
 3. Include package or model artifacts only if the appliance workload needs them.
 4. Keep `/tmp` usage runtime-only.
 5. Record every manually launched service and the principal used to launch it.
-6. Run `./tests/boot_test.sh` plus the workload-specific focused test.
+6. Run `make boot-test` plus the workload-specific focused test.
 
 Current embedded/appliance work uses the same checked-in QEMU target. There is
 not yet a separate production appliance board profile.
@@ -630,7 +630,7 @@ Run the narrow gate for the chosen profile before broader validation.
 
 | Candidate includes | Required focused gate |
 | --- | --- |
-| Direct serial boot | `./tests/boot_test.sh` |
+| Direct serial boot | `make boot-test` |
 | UEFI/GPT disk boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | SMP-sensitive UEFI path | `SMP_CPUS=4 UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Framebuffer or keyboard smoke | `./tests/fb_vi_test.sh` |
@@ -733,7 +733,7 @@ git revision and rebuild:
 ```sh
 git log --oneline -5
 make build base-image build/virt.dtb
-./tests/boot_test.sh
+make boot-test
 ```
 
 For UEFI/GPT candidates, rebuild and retest the disk image:

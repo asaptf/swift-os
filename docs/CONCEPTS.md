@@ -305,7 +305,7 @@ top -b -n 1
 Useful host checks:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ./tests/httpd_test.sh
 ./tests/llm_serve_test.sh
 ```

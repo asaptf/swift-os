@@ -62,7 +62,7 @@ Use this path when you only need to prove that a checkout is healthy:
 5. On the host, run the automated boot proof:
 
    ```sh
-   ./tests/boot_test.sh
+   make boot-test
    ```
 
 For task-specific next steps, use the decision table in [FAQ.md](FAQ.md).

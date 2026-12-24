@@ -8,9 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/timeouts.sh
 source "$ROOT/tests/lib/timeouts.sh"
-# shellcheck source=tests/lib/bootargs.sh
-source "$ROOT/tests/lib/bootargs.sh"
-KERNEL="$ROOT/build/kernel.elf"
+KERNEL="$ROOT/build/kernel-selftest.elf"
 DISK="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 SMP_CPUS="${SMP_CPUS:-4}"
@@ -20,7 +18,7 @@ if [[ ! "$SMP_CPUS" =~ ^[1-8]$ ]]; then
   exit 2
 fi
 for file in "$KERNEL" "$DISK"; do
-  [[ -f "$file" ]] || { echo "FAIL: $file missing (make build base-image)" >&2; exit 2; }
+  [[ -f "$file" ]] || { echo "FAIL: $file missing (make selftest-kernel base-image)" >&2; exit 2; }
 done
 
 # A log line shows its detail value only when it is not 0.
@@ -84,14 +82,13 @@ LINES
 
 LOG="$(mktemp -t swiftos-smp-boot.XXXXXX)"
 DTB="$(mktemp -t swiftos-smp-boot.XXXXXX.dtb)"
-SELFTEST_DTB="$(mktemp -t swiftos-smp-boot-selftest.XXXXXX.dtb)"
 QEMU_PID=""
 cleanup() {
   if [[ -n "$QEMU_PID" ]]; then
     kill -9 "$QEMU_PID" 2>/dev/null || true
     wait "$QEMU_PID" 2>/dev/null || true
   fi
-  rm -f "$LOG" "$DTB" "$SELFTEST_DTB"
+  rm -f "$LOG" "$DTB"
 }
 trap cleanup EXIT
 
@@ -100,10 +97,9 @@ if [[ -n "${SMP_DTB:-}" ]]; then
 else
   "$QEMU" -M "virt,dumpdtb=$DTB" -cpu cortex-a72 -smp "$SMP_CPUS" -m 256M -nographic >/dev/null 2>&1
 fi
-bake_selftest_dtb "$DTB" "$SELFTEST_DTB" || exit 2
 
 "$QEMU" -M virt -cpu cortex-a72 -smp "$SMP_CPUS" -m 256M -nographic -no-reboot \
-  -device "loader,file=$SELFTEST_DTB,addr=0x4FF00000,force-raw=on" \
+  -device "loader,file=$DTB,addr=0x4FF00000,force-raw=on" \
   -global virtio-mmio.force-legacy=false \
   -drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on" \
   -device virtio-blk-device,drive=swosbase \

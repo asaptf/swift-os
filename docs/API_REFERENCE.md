@@ -52,9 +52,9 @@ source, then follow its Makefile rule and acceptance test.
 | --- | --- | --- | --- |
 | Minimal native Swift command | `userland/echo.swift`, `userland/pwd.swift` | `swiftos_puts`, `swiftos_write`, `swiftos_getcwd` | `./tests/swift_coreutils_test.sh` |
 | Files, directories, and metadata | `userland/ls.swift`, `userland/touch.swift`, `userland/rm.swift` | `swiftos_open`, `swiftos_getdents`, `swiftos_stat`, mutation helpers | `./tests/swift_fileops_test.sh`, `./tests/swift_ls_test.sh`, `./tests/swift_rm_r_test.sh` |
-| Raw C syscall and fd behavior | `userland/hello.c`, `userland/fdopsdemo.c` | `userland/lib/syscall.h`, `userland/lib/fs.h`, `pipe`, `poll`, `dup2` | `./tests/boot_test.sh` |
-| Process launch and explicit handles | `userland/argvdemo.c`, `userland/spawndemo.c` | `spawn`, `spawn_handles`, `swiftos_spawn_handle`, handle rights | `./tests/boot_test.sh`, `./tests/spawn_self_exec_test.sh` |
-| Security context and confinement | `userland/securitydemo.c`, `userland/identitydemo.c` | `security_info`, `login`, `confine`, capability bits | `./tests/fs_syscalls_test.sh`, `./tests/boot_test.sh`, `./tests/cap_enforce_test.sh`, `./tests/console_login_test.sh` |
+| Raw C syscall and fd behavior | `userland/hello.c`, `userland/fdopsdemo.c` | `userland/lib/syscall.h`, `userland/lib/fs.h`, `pipe`, `poll`, `dup2` | `make boot-test` |
+| Process launch and explicit handles | `userland/argvdemo.c`, `userland/spawndemo.c` | `spawn`, `spawn_handles`, `swiftos_spawn_handle`, handle rights | `make boot-test`, `./tests/spawn_self_exec_test.sh` |
+| Security context and confinement | `userland/securitydemo.c`, `userland/identitydemo.c` | `security_info`, `login`, `confine`, capability bits | `./tests/fs_syscalls_test.sh`, `make boot-test`, `./tests/cap_enforce_test.sh`, `./tests/console_login_test.sh` |
 | IPC endpoint and handle transfer | `userland/c4b_sockxfer.c` | `endpoint_create`, `ipc_send`, `ipc_recv`, transfer rights | `./tests/ipc_socket_transfer_test.sh` |
 | Synchronous request/reply IPC | `userland/ipc_call_test.c` | `ipc_call`, `ipc_reply_recv`, reply-port correlation | `make ipc-call-test` |
 | Endpoint badges (client tagging) | `userland/qw4_badge.c` | `ipc_badge`, `ipc_recv_badged`, send-capability badge | `make qw4-badge-test` |
@@ -88,7 +88,7 @@ source, then follow its Makefile rule and acceptance test.
 | C libuv atfork compatibility | `userland/uvatforkprobe.c` | `pthread_atfork` prepare/parent/child handler ordering around `fork` | `./tests/uvatfork_test.sh` |
 | C libuv process spawn compatibility | `userland/uvspawnprobe.c` | `fork`/`execvp` close-on-exec error-pipe handshake, `dup2` stdio mapping, and `waitpid` status used by libuv's Unix `uv_spawn` path | `./tests/uvspawn_test.sh` |
 | C signal lifecycle compatibility | `userland/signalprobe.c` | `sigaction`, `signal`, `raise`, current-process handler frames via `sigreturn`, `kill(pid, 0)`, `kill(pid, SIGTERM)`, `waitpid` signaled status and `WNOHANG`, `SIGCHLD`, `sigprocmask`, `sigsuspend` | `./tests/signal_test.sh` |
-| System and process statistics | `userland/top.swift`, `userland/ps.swift` | `sysinfo`, `procstat`, `swiftos_sys_*`, `swiftos_top_*` | `./tests/top_test.sh`, `./tests/boot_test.sh` |
+| System and process statistics | `userland/top.swift`, `userland/ps.swift` | `sysinfo`, `procstat`, `swiftos_sys_*`, `swiftos_top_*` | `./tests/top_test.sh`, `make boot-test` |
 | C realtime and monotonic clocks | `userland/clockprobe.c` | `clock_gettime`, `clock_getres`, `nanosleep`, `SYS_TIME`, `SYS_SYSINFO` | `./tests/clock_test.sh` |
 | Package install and package store | `userland/pkg.swift`, `userland/pkghello.swift` | `pkg_install`, `pkg_info`, `pkg_remove`, `/bin/pkg` repository workflow | `make package-local-install-test`, `make package-remove-test`, `make package-repo-install-test`, `make package-ports-seed-repo-install-test`, `make package-static-host-repo-install-test`, `make package-static-host-dns-repo-install-test` |
 | A/B update store operations | `userland/swos-confirm.swift`, `userland/swos-activate.swift`, `userland/swos-update.swift` | `update_confirm`, `update_activate`, `update_stage`, `swiftos_update_*` | `./tests/ab_confirm_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_stage_test.sh` |
@@ -2005,38 +2005,38 @@ one booting acceptance path:
 | API area | Primary files | Focused verification |
 | --- | --- | --- |
 | Syscall numbers and dispatch | `userland/lib/syscall.h`, `kernel/syscall/syscall.swift` | `make docs-test`, then `make test` for booting dispatch coverage |
-| Handle rights and explicit inheritance | `kernel/vfs/handle.swift`, `userland/lib/syscall.h` | `tests/handle_test.swift`, `./tests/boot_test.sh` |
-| Filesystem and native Swift file tools | `kernel/vfs/vfs.swift`, `userland/lib/fs.h`, `userland/lib/swift_user.h` | `./tests/swift_fileops_test.sh`, `./tests/swift_ls_test.sh`, `./tests/boot_test.sh` |
-| Terminal and signals | `userland/lib/termios.h`, `kernel/tty/tty.swift`, `kernel/signal/signal.swift` | `./tests/boot_test.sh`, focused interactive smoke where needed |
-| IPC endpoint transfer | `kernel/vfs/handle.swift`, `kernel/vfs/vfs.swift`, `userland/lib/syscall.h` | `./tests/ipc_socket_transfer_test.sh`, `./tests/boot_test.sh` |
+| Handle rights and explicit inheritance | `kernel/vfs/handle.swift`, `userland/lib/syscall.h` | `tests/handle_test.swift`, `make boot-test` |
+| Filesystem and native Swift file tools | `kernel/vfs/vfs.swift`, `userland/lib/fs.h`, `userland/lib/swift_user.h` | `./tests/swift_fileops_test.sh`, `./tests/swift_ls_test.sh`, `make boot-test` |
+| Terminal and signals | `userland/lib/termios.h`, `kernel/tty/tty.swift`, `kernel/signal/signal.swift` | `make boot-test`, focused interactive smoke where needed |
+| IPC endpoint transfer | `kernel/vfs/handle.swift`, `kernel/vfs/vfs.swift`, `userland/lib/syscall.h` | `./tests/ipc_socket_transfer_test.sh`, `make boot-test` |
 | Device discovery and grants | `kernel/vfs/vfs.swift`, `userland/lib/syscall.h`, `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `make c5-device-authority-test` |
-| Threads and futexes | `kernel/sched/futex.swift`, `userland/lib/swift_user.h` | `./tests/threads_test.sh`, `./tests/boot_test.sh` |
-| C compat pthreads | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/pthreadprobe.c` | `make pthread-test`, `./tests/boot_test.sh` |
-| C compat semaphores and rwlocks | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/threadsyncprobe.c` | `make threadsync-test`, `./tests/boot_test.sh` |
-| C compat select/pselect | `userland/compat/stubs.c`, `userland/selectprobe.c` | `make select-test`, `./tests/boot_test.sh` |
-| C compat eventfd | `userland/compat/sys/eventfd.h`, `userland/compat/stubs.c`, `userland/eventfdprobe.c` | `make eventfd-test`, `./tests/boot_test.sh` |
-| C compat libuv async wake | `userland/compat/pthread.h`, `userland/compat/sys/eventfd.h`, `userland/compat/stubs.c`, `userland/uvwakeprobe.c` | `make uvwake-test`, `./tests/boot_test.sh` |
-| C compat libuv semaphore | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/uvsemprobe.c` | `make uvsem-test`, `./tests/boot_test.sh` |
-| C compat libuv rwlock | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/uvrwlockprobe.c` | `make uvrwlock-test`, `./tests/boot_test.sh` |
-| C compat libuv mutex types | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvmutexprobe.c` | `make uvmutex-test`, `./tests/boot_test.sh` |
-| C compat libuv thread names | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvthreadnameprobe.c` | `make uvthreadname-test`, `./tests/boot_test.sh` |
-| C compat libuv thread stacks | `userland/compat/pthread.h`, `userland/compat/sys/resource.h`, `userland/compat/unistd.h`, `userland/compat/stubs.c`, `userland/uvthreadstackprobe.c` | `make uvthreadstack-test`, `./tests/boot_test.sh` |
-| C compat libuv key/once/thread identity | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvkeyonceprobe.c` | `make uvkeyonce-test`, `./tests/boot_test.sh` |
-| C compat libuv environment handoff | `kernel/user/ustack.swift`, `kernel/user/process.swift`, `kernel/syscall/syscall.swift`, `userland/lib/crt0_newlib.S`, `userland/compat/stubs.c`, `userland/uvenvprobe.c`, `userland/envchild.c` | `make uvenv-test`, `./tests/boot_test.sh` |
-| C compat libuv barrier | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvbarrierprobe.c` | `make uvbarrier-test`, `./tests/boot_test.sh` |
-| C compat libuv timed condition wait | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvcondprobe.c` | `make uvcond-test`, `./tests/boot_test.sh` |
-| C compat libuv socketpair | `kernel/vfs/vfs.swift`, `kernel/syscall/syscall.swift`, `userland/compat/sys/socket.h`, `userland/compat/stubs.c`, `userland/uvsocketpairprobe.c` | `make uvsocketpair-test`, `./tests/boot_test.sh` |
-| C compat libuv signal watcher | `userland/compat/pthread.h`, `userland/compat/signal.h`, `userland/compat/stubs.c`, `userland/uvsignalprobe.c` | `make uvsignal-test`, `./tests/boot_test.sh` |
-| C compat libuv atfork | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvatforkprobe.c` | `make uvatfork-test`, `./tests/boot_test.sh` |
-| C compat libuv process spawn | `userland/compat/pthread.h`, `userland/compat/signal.h`, `userland/compat/unistd.h`, `userland/compat/stubs.c`, `userland/uvspawnprobe.c` | `make uvspawn-test`, `./tests/boot_test.sh` |
-| C compat signal lifecycle | `kernel/signal/signal.swift`, `kernel/user/process.swift`, `userland/compat/stubs.c`, `userland/signalprobe.c` | `make signal-test`, `./tests/boot_test.sh` |
-| C compat clocks | `userland/compat/time.h`, `userland/compat/stubs.c`, `userland/clockprobe.c` | `make clock-test`, `./tests/boot_test.sh` |
-| mmap and W^X | `kernel/mm/vm.swift`, `userland/lib/syscall.h`, `userland/lib/swift_user.h` | `./tests/mmap_test.sh`, `./tests/boot_test.sh` |
-| C compat mmap and mprotect | `userland/compat/sys/mman.h`, `userland/compat/stubs.c`, `userland/mprotectprobe.c` | `make mprotect-test`, `./tests/boot_test.sh` |
-| C compat large mmap | `userland/compat/sys/mman.h`, `userland/compat/stubs.c`, `userland/largemmapprobe.c` | `make largemmap-test`, `./tests/boot_test.sh` |
-| C compat mmap reservation | `kernel/user/process.swift`, `userland/compat/sys/mman.h`, `userland/mmapreserveprobe.c` | `make mmapreserve-test`, `./tests/boot_test.sh` |
-| C compat fixed mmap | `kernel/user/process.swift`, `userland/compat/sys/mman.h`, `userland/mapfixedprobe.c` | `make mapfixed-test`, `./tests/boot_test.sh` |
-| Networking bridge | `kernel/net/*`, `userland/netinfo.swift`, `userland/lib/swift_user.h`, `userland/compat/sys/socket.h` | `make netinfo-test`, `./tests/udp_echo_test.sh`, `./tests/tcp_echo_test.sh`, `./tests/dns_test.sh`, `./tests/boot_test.sh` |
+| Threads and futexes | `kernel/sched/futex.swift`, `userland/lib/swift_user.h` | `./tests/threads_test.sh`, `make boot-test` |
+| C compat pthreads | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/pthreadprobe.c` | `make pthread-test`, `make boot-test` |
+| C compat semaphores and rwlocks | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/threadsyncprobe.c` | `make threadsync-test`, `make boot-test` |
+| C compat select/pselect | `userland/compat/stubs.c`, `userland/selectprobe.c` | `make select-test`, `make boot-test` |
+| C compat eventfd | `userland/compat/sys/eventfd.h`, `userland/compat/stubs.c`, `userland/eventfdprobe.c` | `make eventfd-test`, `make boot-test` |
+| C compat libuv async wake | `userland/compat/pthread.h`, `userland/compat/sys/eventfd.h`, `userland/compat/stubs.c`, `userland/uvwakeprobe.c` | `make uvwake-test`, `make boot-test` |
+| C compat libuv semaphore | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/uvsemprobe.c` | `make uvsem-test`, `make boot-test` |
+| C compat libuv rwlock | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/uvrwlockprobe.c` | `make uvrwlock-test`, `make boot-test` |
+| C compat libuv mutex types | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvmutexprobe.c` | `make uvmutex-test`, `make boot-test` |
+| C compat libuv thread names | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvthreadnameprobe.c` | `make uvthreadname-test`, `make boot-test` |
+| C compat libuv thread stacks | `userland/compat/pthread.h`, `userland/compat/sys/resource.h`, `userland/compat/unistd.h`, `userland/compat/stubs.c`, `userland/uvthreadstackprobe.c` | `make uvthreadstack-test`, `make boot-test` |
+| C compat libuv key/once/thread identity | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvkeyonceprobe.c` | `make uvkeyonce-test`, `make boot-test` |
+| C compat libuv environment handoff | `kernel/user/ustack.swift`, `kernel/user/process.swift`, `kernel/syscall/syscall.swift`, `userland/lib/crt0_newlib.S`, `userland/compat/stubs.c`, `userland/uvenvprobe.c`, `userland/envchild.c` | `make uvenv-test`, `make boot-test` |
+| C compat libuv barrier | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvbarrierprobe.c` | `make uvbarrier-test`, `make boot-test` |
+| C compat libuv timed condition wait | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvcondprobe.c` | `make uvcond-test`, `make boot-test` |
+| C compat libuv socketpair | `kernel/vfs/vfs.swift`, `kernel/syscall/syscall.swift`, `userland/compat/sys/socket.h`, `userland/compat/stubs.c`, `userland/uvsocketpairprobe.c` | `make uvsocketpair-test`, `make boot-test` |
+| C compat libuv signal watcher | `userland/compat/pthread.h`, `userland/compat/signal.h`, `userland/compat/stubs.c`, `userland/uvsignalprobe.c` | `make uvsignal-test`, `make boot-test` |
+| C compat libuv atfork | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/uvatforkprobe.c` | `make uvatfork-test`, `make boot-test` |
+| C compat libuv process spawn | `userland/compat/pthread.h`, `userland/compat/signal.h`, `userland/compat/unistd.h`, `userland/compat/stubs.c`, `userland/uvspawnprobe.c` | `make uvspawn-test`, `make boot-test` |
+| C compat signal lifecycle | `kernel/signal/signal.swift`, `kernel/user/process.swift`, `userland/compat/stubs.c`, `userland/signalprobe.c` | `make signal-test`, `make boot-test` |
+| C compat clocks | `userland/compat/time.h`, `userland/compat/stubs.c`, `userland/clockprobe.c` | `make clock-test`, `make boot-test` |
+| mmap and W^X | `kernel/mm/vm.swift`, `userland/lib/syscall.h`, `userland/lib/swift_user.h` | `./tests/mmap_test.sh`, `make boot-test` |
+| C compat mmap and mprotect | `userland/compat/sys/mman.h`, `userland/compat/stubs.c`, `userland/mprotectprobe.c` | `make mprotect-test`, `make boot-test` |
+| C compat large mmap | `userland/compat/sys/mman.h`, `userland/compat/stubs.c`, `userland/largemmapprobe.c` | `make largemmap-test`, `make boot-test` |
+| C compat mmap reservation | `kernel/user/process.swift`, `userland/compat/sys/mman.h`, `userland/mmapreserveprobe.c` | `make mmapreserve-test`, `make boot-test` |
+| C compat fixed mmap | `kernel/user/process.swift`, `userland/compat/sys/mman.h`, `userland/mapfixedprobe.c` | `make mapfixed-test`, `make boot-test` |
+| Networking bridge | `kernel/net/*`, `userland/netinfo.swift`, `userland/lib/swift_user.h`, `userland/compat/sys/socket.h` | `make netinfo-test`, `./tests/udp_echo_test.sh`, `./tests/tcp_echo_test.sh`, `./tests/dns_test.sh`, `make boot-test` |
 | Package syscalls | `kernel/pkg/store.swift`, `userland/pkg.swift`, `userland/lib/syscall.h` | `make package-local-install-test`, `make package-repo-install-test`, `make package-lua-repo-install-test`, `make ports-recipe-test`, `make ports-bzip2-repo-fixture`, `make ports-ca-certificates-repo-fixture`, `make package-ports-seed-repo-install-test`, `make package-static-host-repo-install-test`, `make package-static-host-dns-repo-install-test` |
 | Log export | `kernel/log/log.swift`, `kernel/syscall/syscall.swift`, `userland/logtail.swift`, `userland/lib/swift_user.h` | `make log-export-test` |
 | Runtime entropy | `kernel/drivers/virtio_rng.swift`, `kernel/syscall/syscall.swift`, `userland/lib/swift_user.h`, `userland/ssh.swift`, `userland/sshd.swift` | `make ssh-runtime-entropy-test`, `make sshd-runtime-entropy-test` |
@@ -2101,7 +2101,7 @@ int main(void) {
 Verification:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ./tests/spawn_self_exec_test.sh
 ```
 

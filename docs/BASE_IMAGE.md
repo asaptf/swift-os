@@ -50,7 +50,7 @@ verification target, but the source of truth is always a host-side input.
 
 | Need | Edit or generate | Rebuild | Focused proof |
 | --- | --- | --- | --- |
-| Change login text, hostname, SSH preflight keys, boot services, or identity seed files | `base/etc/*`; `SSHD_HOST_SEED_FILE=PATH`, `SSHD_KEX_SEED_FILE=PATH`, and `SSHD_AUTHORIZED_KEYS_FILE=PATH` for deploy-specific SSHD keys and KEX seed material; `SWOS_SERVICES_FILE=PATH` for custom boot services | `make base-image` | `./tests/console_login_test.sh` for identity, `./tests/sshd_transport_test.sh`, `make sshd-host-key-rotation-test`, `make sshd-kex-seed-test`, `make sshd-authorized-keys-test`, or `make sshd-supervision-test` for SSHD, `./tests/boot_test.sh` for general boot |
+| Change login text, hostname, SSH preflight keys, boot services, or identity seed files | `base/etc/*`; `SSHD_HOST_SEED_FILE=PATH`, `SSHD_KEX_SEED_FILE=PATH`, and `SSHD_AUTHORIZED_KEYS_FILE=PATH` for deploy-specific SSHD keys and KEX seed material; `SWOS_SERVICES_FILE=PATH` for custom boot services | `make base-image` | `./tests/console_login_test.sh` for identity, `./tests/sshd_transport_test.sh`, `make sshd-host-key-rotation-test`, `make sshd-kex-seed-test`, `make sshd-authorized-keys-test`, or `make sshd-supervision-test` for SSHD, `make boot-test` for general boot |
 | Stage static cloud IPv6 config | `NET_IPV6_CONFIG_FILE=PATH` with `address=<ipv6>/64` and `gateway=<link-local-ipv6>` lines | `make base-image` | `make net-static-ipv6-test` |
 | Change static HTTP content | `base/www/` | `make base-image` | `./tests/httpd_test.sh` |
 | Add or update a default `/bin` command | `userland/`, Makefile build rules, base staging rule | `make build base-image` | Command-specific QEMU test plus command reference update |
@@ -291,7 +291,7 @@ The hosted package tests use this path to prove `pkg update` and
 | Metadata signature rejects tampering and file hashes reject payload tampering | `./tests/signed_image_test.sh` |
 | Multi-sector signed metadata reads verify correctly | `./tests/multisector_test.sh` |
 | Busybox and `/bin/ps` execute from the packed image | `./tests/disk_exec_test.sh` |
-| Full direct boot path with the normal base image | `./tests/boot_test.sh` |
+| Full direct boot path with the normal base image | `make boot-test` |
 | UEFI disk boot with separate base image | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | A/B base-image update store | `./tests/ab_update_test.sh` |
 

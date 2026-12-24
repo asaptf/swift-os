@@ -811,7 +811,9 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     let schedulingCpus = processEnableDefaultMultiCpuEl0()
     klog(.info, "smp", "S5g OK: default multi-CPU EL0 placement enabled", UInt64(schedulingCpus))
     if !interactiveConsole {
-        if bootSelftest { runBootSelfTests() }
+#if KERNEL_SELFTEST
+        runBootSelfTests()
+#endif
         runTtyDemo() // the test harnesses wait for its prompt before they log in
     }
     runInit()

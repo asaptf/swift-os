@@ -23,7 +23,6 @@
 struct SpinLock {
     var word: UInt64 = 0
     var acquireCount: UInt64 = 0
-    var contentionCount: UInt64 = 0
     let name: StaticString
 
     init(_ name: StaticString) {
@@ -46,14 +45,12 @@ func spinLockAcquire(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
         if smpAtomicLoad(word) == me {
             spinLockFail(lock, "taken again by the CPU that already holds it", holder: me)
         }
-        var contended = false
         var spins: UInt64 = 0
         var waitStart: UInt64 = 0
         var warned = false
         while true {
             var expected: UInt64 = 0
             if smpAtomicCompareExchange(word, expected: &expected, desired: me) { break }
-            contended = true
             spins &+= 1
             if !warned && (spins & 0x3FF) == 0 {
                 let now = read_cntpct_el0()
@@ -65,11 +62,6 @@ func spinLockAcquire(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
                 }
             }
             smpLoadBarrier()
-        }
-        if contended {
-            withUnsafeMutablePointer(to: &lock.pointee.contentionCount) { count in
-                _ = smpAtomicFetchAdd(count, 1)
-            }
         }
     }
     withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { count in
@@ -109,6 +101,7 @@ func spinLockAssertHeld(_ lock: UnsafeMutablePointer<SpinLock>) {
     }
 }
 
+#if KERNEL_SELFTEST
 /// True when any CPU holds `lock`.
 @inline(__always)
 func spinLockIsLocked(_ lock: UnsafeMutablePointer<SpinLock>) -> Bool {
@@ -128,15 +121,11 @@ func spinLockSeenFree(_ lock: UnsafeMutablePointer<SpinLock>) -> Bool {
     }
     return true
 }
+#endif
 
 @inline(__always)
 func spinLockAcquireCount(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
     withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { smpAtomicLoad($0) }
-}
-
-@inline(__always)
-func spinLockContentionCount(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
-    withUnsafeMutablePointer(to: &lock.pointee.contentionCount) { smpAtomicLoad($0) }
 }
 
 /// Free `lock` and zero its counters. Only for subsystem init, before any CPU
@@ -144,7 +133,6 @@ func spinLockContentionCount(_ lock: UnsafeMutablePointer<SpinLock>) -> UInt64 {
 func spinLockReset(_ lock: UnsafeMutablePointer<SpinLock>) {
     withUnsafeMutablePointer(to: &lock.pointee.word) { smpAtomicStore($0, 0) }
     withUnsafeMutablePointer(to: &lock.pointee.acquireCount) { smpAtomicStore($0, 0) }
-    withUnsafeMutablePointer(to: &lock.pointee.contentionCount) { smpAtomicStore($0, 0) }
 }
 
 private func spinLockPutHolder(_ holder: UInt64) {

@@ -73,7 +73,7 @@ run.
 
 | Task | Start with | Primary proof | Evidence to save |
 | --- | --- | --- | --- |
-| Confirm a checkout boots | Direct serial boot | `./tests/boot_test.sh` | `git log -1 --oneline`, serial log |
+| Confirm a checkout boots | Direct serial boot | `make boot-test` | `git log -1 --oneline`, serial log |
 | Validate the UEFI disk path | UEFI disk boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` | `build/swift-os.img` hash, UEFI serial log |
 | Run a static HTTP or echo service | Network boot | Service-specific network test | Readiness marker plus host `curl` or `nc` output |
 | Run AI inference or serving | AI operation path | `./tests/llm_run_test.sh`, `./tests/llm_serve_test.sh` | Bundle verification lines, `/health`, `/metrics` |
@@ -631,7 +631,7 @@ Run the narrowest test that proves the path you touched:
 | --- | --- |
 | Kernel build | `make build` |
 | Base image | `make base-image` |
-| Direct boot | `./tests/boot_test.sh` |
+| Direct boot | `make boot-test` |
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | SMP smoke | `SMP_CPUS=4 ./tests/smp_boot_test.sh` |
 | SMP CPU utilization | `make smp-cpu-utilization-test` |

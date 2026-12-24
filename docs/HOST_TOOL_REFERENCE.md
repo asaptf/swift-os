@@ -17,8 +17,8 @@ format, manifest, signature, or fixture.
 
 | Task | Preferred target | Underlying tool or script | Proof |
 | --- | --- | --- | --- |
-| Repack the immutable base image | `make base-image` | `build/basepack` | `./tests/boot_test.sh`, `./tests/vfs_disk_test.sh` |
-| Build direct boot artifacts | `make build base-image build/virt.dtb` | Makefile, Swift compiler, linker | `./tests/boot_test.sh` |
+| Repack the immutable base image | `make base-image` | `build/basepack` | `make boot-test`, `./tests/vfs_disk_test.sh` |
+| Build direct boot artifacts | `make build base-image build/virt.dtb` | Makefile, Swift compiler, linker | `make boot-test` |
 | Build the UEFI disk image | `make disk base-image` | `build/BOOTAA64.EFI`, `build/kernelboot` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Generate or derive SwiftOS SSHD seed material | `make sshkey` | `build/sshkey` | `make sshd-transport-test`, `make sshd-host-key-rotation-test`, `make sshd-kex-seed-test` |
 | Create or inspect a `.swpkg` | `make package-fixture` | `build/swpkg` | `build/swpkg verify ...`, `make package-overlay-test` |
@@ -34,7 +34,7 @@ format, manifest, signature, or fixture.
 
 | Tool or target | Build target | Purpose | Verification |
 | --- | --- | --- | --- |
-| `build/basepack` | `make base-image` | Pack a directory into a `SWOSBASE` read-only base image. | `./tests/boot_test.sh` |
+| `build/basepack` | `make base-image` | Pack a directory into a `SWOSBASE` read-only base image. | `make boot-test` |
 | `build/updatestore` | `make updatestore` | Build an A/B `SWOSBOOT` update-store disk from two signed base images. | `tests/updatestore_test.swift`, `tests/ab_update_test.sh` |
 | `build/kernelboot` | `make kernelboot` | Build the signed UEFI kernel A/B boot manifest consumed from the ESP. | `tests/uefi_kernel_ab_test.sh` |
 | `build/syspack` | `make syspack` | Pack a kernel image plus a signed base image into a signed `SWSYS` system-update bundle (Ed25519 signature over the body plus a monotonic `systemVersion`), and verify or inspect one, for reflash-free OS updates. | `make syspack-test`, `make os-update-test` |

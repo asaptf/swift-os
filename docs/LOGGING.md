@@ -30,14 +30,14 @@ Use this guide with:
 
 | Area | Current behavior | Evidence |
 | --- | --- | --- |
-| Live log sink | UART serial output through the current sink dispatch | `./tests/boot_test.sh` |
-| Log format | `[tick] [level] source: message` plus ` detail=N` when the detail is non-zero | `./tests/boot_test.sh` |
+| Live log sink | UART serial output through the current sink dispatch | `make boot-test` |
+| Log format | `[tick] [level] source: message` plus ` detail=N` when the detail is non-zero | `make boot-test` |
 | Ring buffer | Fixed 256-entry in-memory ring of accepted records plus local stats | `kernel/log/log.swift` |
 | Panic handling | An EL1 fault prints the panic line and registers, then auto-reboots after a 90 s countdown; no ring dump | `./tests/panic_loop_test.sh` |
-| Filtering | Global minimum level plus exact-source overrides | `./tests/boot_test.sh` |
+| Filtering | Global minimum level plus exact-source overrides | `make boot-test` |
 | Structured detail | Optional `UInt64` detail payload | `detail=...` boot markers |
 | Context | Ring records can carry `pid` and `principal` | `pid=... principal=...` dump/export lines |
-| Export sample | Allocation-free key=value serializer for ring tail | `LOG-EXPORT-BEGIN` block on `selftest=1` boots |
+| Export sample | Allocation-free key=value serializer for ring tail | `LOG-EXPORT-BEGIN` block from the self-test kernel |
 | Userland export | `SYS_LOG_READ` / `SYS_LOG_STATS` plus `/bin/logtail`, gated by `capLogExport` | `./tests/log_export_test.sh` |
 | Capability hook | `capLogExport` gates ring export and future sink authority | security docs and boot marker |
 
@@ -50,22 +50,21 @@ Start from the question you need the log to answer. Capture host-side files
 because SwiftOS does not persist guest logs across reboot.
 
 The ring-tail dump (`log: recent`) and the `LOG-EXPORT` sample come from the
-bring-up demos, which run only when the device tree carries the `selftest=1`
-bootarg. `./tests/boot_test.sh` bakes that flag into its DTB; a plain
-`make run` or the raw QEMU command below prints
-`boot: selftest skipped (selftest=1 to enable)` and no ring dump. The logger
+self-tests, which only `build/kernel-selftest.elf` contains. `make boot-test` builds
+and boots that kernel; `make run` and the raw QEMU command below boot the normal one,
+which prints no ring dump. The logger
 foundation markers (`L0 kernel logger active` and the filter and sink lines)
 appear on every boot.
 
 | Question | Capture | Expected markers | Proof |
 | --- | --- | --- | --- |
-| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`; `log: recent` on `selftest=1` boots | `./tests/boot_test.sh` |
-| Did filtering suppress the right records? | Boot test output | `level filtering active`, `source filtering active`, and absence of the forbidden filtered line | `./tests/boot_test.sh` |
-| Did structured detail and context survive into the ring? | Ring-tail dump or export sample | `detail=...`, optional `pid=... principal=...` | `./tests/boot_test.sh` |
-| Did export serialization run? | `LOG-EXPORT-BEGIN` block | `source=log_export msg="tail serialization ready"` | `./tests/boot_test.sh` |
+| Did logging initialize during boot? | `support/boot-test.txt` or `support/serial.log` | `L0 kernel logger active`; `log: recent` from the self-test kernel | `make boot-test` |
+| Did filtering suppress the right records? | Boot test output | `level filtering active`, `source filtering active`, and absence of the forbidden filtered line | `make boot-test` |
+| Did structured detail and context survive into the ring? | Ring-tail dump or export sample | `detail=...`, optional `pid=... principal=...` | `make boot-test` |
+| Did export serialization run? | `LOG-EXPORT-BEGIN` block | `source=log_export msg="tail serialization ready"` | `make boot-test` |
 | Did a service become ready or fail? | Serial log plus host client output | Service-prefixed readiness or first failure marker | Service-specific test |
 | Did a panic include enough context? | `support/panic-context.txt` | First `panic` line, the register dump, and preceding markers | Reproducer command plus panic excerpt |
-| Did a future log-export authority change stay constrained? | Security test output and boot markers | `sink capability hook active`; no seeded production export command | Security guide proof plus `./tests/boot_test.sh` |
+| Did a future log-export authority change stay constrained? | Security test output and boot markers | `sink capability hook active`; no seeded production export command | Security guide proof plus `make boot-test` |
 
 ## Capture Logs
 
@@ -86,7 +85,7 @@ qemu-system-aarch64 -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
 For the standard boot log gate:
 
 ```sh
-./tests/boot_test.sh >support/boot-test.txt 2>&1
+make boot-test >support/boot-test.txt 2>&1
 ```
 
 There is no persistent guest log store. Capture serial output on the host when
@@ -181,7 +180,7 @@ ring overwrites the oldest entries first. Records currently carry:
 - current process id when available;
 - current principal when available.
 
-`logDumpRecent(n)` renders recent entries to UART. A `selftest=1` boot prints a
+`logDumpRecent(n)` renders recent entries to UART. The self-test kernel prints a
 compact ring-tail marker:
 
 ```text
@@ -206,7 +205,7 @@ logFormatRecentTail(maxCount, into:capacity:)
 ```
 
 It writes newline-separated key=value records into a caller-provided buffer
-without allocation and without UART side effects. A `selftest=1` boot prints a
+without allocation and without UART side effects. The self-test kernel prints a
 small sample:
 
 ```text
@@ -308,7 +307,7 @@ avoid heap allocation and remain safe in early boot and panic-adjacent paths.
 
 ## Current Acceptance Markers
 
-`./tests/boot_test.sh` boots with `selftest=1` and asserts the current logging
+`make boot-test` boots the self-test kernel and asserts the current logging
 foundation through these markers:
 
 ```text
@@ -331,7 +330,7 @@ Run:
 
 ```sh
 make build
-./tests/boot_test.sh
+make boot-test
 ```
 
 For broad release confidence, run:

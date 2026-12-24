@@ -175,10 +175,6 @@ check "[I] smp: S4d OK: package-store lock boundary ready"
 check "[I] smp: S4b OK: VFS lock boundary ready"
 check "[I] smp: S4c OK: kernel heap lock boundary ready"
 check "[I] smp: S4e OK: network lock boundary ready"
-# Default boot skips the heavy pre-login demos (selftest=1 restores them on the
-# -kernel path; firmware FDT has no bootargs). Still require M7 + multi-CPU EL0
-# enable + userland.
-check "boot: selftest skipped (selftest=1 to enable)"
 check "[I] smp: S5g OK: default multi-CPU EL0 placement enabled"
 check "M12c: shell ready"                  # busybox came up
 check "M10-UEFI-OK"                           # echo applet
@@ -186,7 +182,7 @@ check "readme.txt"                            # ls applet
 grep -c "Welcome to swift-os." "$LOG" | grep -qvx 0 || { echo "FAIL: cat applet" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10/S0–S5a readiness + M7/login; demos opt-in via selftest=1)"
+    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10/S0–S5a readiness + M7/login)"
     exit 0
 fi
 echo "--- serial log ---" >&2

@@ -3800,6 +3800,7 @@ func processMprotect(_ addr: UInt, _ len: UInt, _ prot: Int32) -> Int {
                                                     processAddressSpaceActiveCpuMaskForSlot(me)))
 }
 
+#if KERNEL_SELFTEST
 // MARK: - What kernel/selftest sees of processes
 
 /// How a process ended, and which CPUs ran it.
@@ -3870,3 +3871,4 @@ func processTablesAreClean() -> Bool {
     }
     return true
 }
+#endif

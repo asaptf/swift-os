@@ -51,8 +51,8 @@ host-side inputs until a future target-side administration surface lands.
 | Add an account or change its default password | `base/etc/swos/passwd` | `make base-image` | `./tests/console_login_test.sh` and manual `id` after login |
 | Change your own password on a running guest | `/data/swos/passwd.{0,1}` overlay | `/bin/passwd` | `./tests/passwd_persist_test.sh` |
 | Change displayed user or group names | `base/etc/passwd`, `base/etc/group` | `make base-image` | `./tests/ls_l_test.sh` or a command that prints the expected name |
-| Change the login message or static web content | `base/etc/motd`, `base/www/` | `make base-image` | `./tests/boot_test.sh`; use `./tests/httpd_test.sh` for `/www` |
-| Add a first-party command to the image | `userland/`, Makefile rules, base staging rules | `make build base-image` | Command-specific test plus `./tests/boot_test.sh` |
+| Change the login message or static web content | `base/etc/motd`, `base/www/` | `make base-image` | `make boot-test`; use `./tests/httpd_test.sh` for `/www` |
+| Add a first-party command to the image | `userland/`, Makefile rules, base staging rules | `make build base-image` | Command-specific test plus `make boot-test` |
 | Test software outside the base image | Package payload or package-store fixture | `make package-fixture` or `make package-store-fixture` | `make package-overlay-test` or `make package-store-test` |
 | Launch a network service | Serial shell under a principal with `capNet` | Boot a networking QEMU profile and run the service command | Service readiness marker plus the focused service test |
 | Verify a process or resource issue | Running guest serial shell | `ps`, `top -b -n 2 -d 1`, `id` | Serial log and observability output |
@@ -293,7 +293,7 @@ After editing host-side base files:
 
 ```sh
 make base-image
-./tests/boot_test.sh
+make boot-test
 ```
 
 Inside the guest, system directories are read-only:
@@ -324,7 +324,7 @@ Typical flow:
 
 ```sh
 make build base-image
-./tests/boot_test.sh
+make boot-test
 ```
 
 If the change adds a command, add or run the focused command test that proves
@@ -466,8 +466,8 @@ Current limits:
 | On-guest password change | `./tests/passwd_persist_test.sh` |
 | Boot service list or restart policy | `./tests/sshd_supervision_test.sh`, `./tests/init_restart_rate_test.sh` |
 | Compatibility names | `make base-image`, `./tests/ls_l_test.sh` |
-| Base file content | `make base-image`, `./tests/boot_test.sh` |
-| Command added to base image | Command-specific test plus `./tests/boot_test.sh` |
+| Base file content | `make base-image`, `make boot-test` |
+| Command added to base image | Command-specific test plus `make boot-test` |
 | Package payload | `make package-overlay-test` |
 | Package store image | `make package-store-test` |
 | Local package install | `make package-local-install-test` |

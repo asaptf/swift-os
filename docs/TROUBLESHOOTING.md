@@ -786,9 +786,8 @@ The C5 gate boots QEMU with `SMP_CPUS=4` and `virtio-keyboard-device`, starts
 and validates the discovered `virtio-input-meta.0` device grant plus C5d/C5e
 metadata and withheld-authority markers. `virtio-input-meta.0` is the
 metadata-only sibling of `virtio-input.0`; since C5h, `virtio-input.0` itself is
-mappable and goes to the userland keyboard driver. The demo runs only on a
-`selftest=1` boot, which the test harness bakes into the DTB. Rebuild the normal prerequisites and
-run the focused gate:
+mappable and goes to the userland keyboard driver. The test starts the
+demo from a root shell. Rebuild the normal prerequisites and run the focused gate:
 
 ```sh
 make build build/virt-smp4.dtb base-image
@@ -852,7 +851,7 @@ When a single smoke test fails:
 Useful targeted tests:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ./tests/console_login_test.sh
 ./tests/vfs_disk_test.sh
 ./tests/package_overlay_test.sh

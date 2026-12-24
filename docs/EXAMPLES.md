@@ -35,7 +35,7 @@ Expected signals:
 Verification:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ./tests/top_test.sh
 ```
 

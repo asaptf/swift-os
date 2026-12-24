@@ -20,6 +20,11 @@ running that no real system uses: a production kernel never stops its secondarie
   to the CPUs in turn and new processes start on CPU 0.
 - **The "stayed balanced" checks are gone.** They compared counters that every lock and
   unlock pair changes together. A lock that is left held now stops the next check.
+- **A kernel of their own.** The self-tests are compiled only into
+  `build/kernel-selftest.elf` (`-D KERNEL_SELFTEST`), which `make boot-test` and
+  `make smp-test` boot. Before, every kernel carried them, and `selftest=1` in the boot
+  arguments started them; that flag is gone. `tests/selftest_kernel_test.sh` checks that
+  `build/kernel.elf` contains none of their messages.
 - **Tests.** `make smp-test` replaces the six `s5-*` targets, which all ran the same
   script, and `orphan-reap-test` and `smp-race-stress-test`. `cow_test`,
   `s4_resource_stress_test` and `smp_resource_stress_test` work from a shell and no longer

@@ -8,7 +8,7 @@ checked-in system, not only the long-term roadmap.
 
 | I want to... | Start with | Minimum proof |
 | --- | --- | --- |
-| Boot SwiftOS for the first time | [Getting Started](GETTING_STARTED.md) | `./tests/boot_test.sh` |
+| Boot SwiftOS for the first time | [Getting Started](GETTING_STARTED.md) | `make boot-test` |
 | Choose a QEMU, UEFI, graphical, or VirtualBox profile | [Installation Guide](INSTALLATION_GUIDE.md) | Profile-specific test from the guide |
 | Use the serial-console system | [User Guide](USER_GUIDE.md) | `id`, `ls -l /`, `top -b -n 1` |
 | Prepare a release or handoff artifact set | [Deployment Guide](DEPLOYMENT_GUIDE.md) | Deployment manifest plus evidence bundle |
@@ -152,7 +152,7 @@ Use the narrowest relevant test:
 
 ```sh
 make build
-./tests/boot_test.sh
+make boot-test
 UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 ```
 

@@ -46,7 +46,7 @@ capacity limit.
 
 | Signal | How to read it | Useful for |
 | --- | --- | --- |
-| Boot markers | Serial log or `./tests/boot_test.sh` | Boot regressions and milestone health |
+| Boot markers | Serial log or `make boot-test` | Boot regressions and milestone health |
 | Memory and CPU snapshot | `/bin/top -b -n 1` | Current process and system resource view |
 | Process list | `/bin/ps` | Which programs are alive |
 | HTTP readiness and status | Host `curl` plus serial log | Service availability |
@@ -63,7 +63,7 @@ does not prove.
 
 | Claim or concern | Collect | Focused proof | Do not claim |
 | --- | --- | --- | --- |
-| Boot still reaches the product baseline | Serial log, `git log -1 --oneline`, QEMU command | `./tests/boot_test.sh` | Real hardware boot time |
+| Boot still reaches the product baseline | Serial log, `git log -1 --oneline`, QEMU command | `make boot-test` | Real hardware boot time |
 | Artifact footprint changed | `ls -lh build/kernel.elf build/kernel.bin build/base.img build/swift-os.img` | `make build base-image` or `make disk base-image` | Runtime memory pressure from size alone |
 | Memory use changed | `top -b -n 1` before and after the workload | Workload test plus `./tests/top_test.sh` | Persistent memory trend or production capacity |
 | HTTP path regressed | Host request output, serial markers, host/QEMU version | `./tests/httpd_test.sh`, `bash ./tests/net_zero_copy_throughput_test.sh` | Real NIC throughput |
@@ -143,7 +143,7 @@ Examples:
 
 | Command | Kind | Notes |
 | --- | --- | --- |
-| `./tests/boot_test.sh` | Smoke | Verifies required boot and userland markers |
+| `make boot-test` | Smoke | Verifies required boot and userland markers |
 | `./tests/httpd_test.sh` | Smoke | Verifies HTTP behavior and concurrency |
 | `./tests/llm_serve_test.sh` | Smoke plus metrics | Verifies serving and exposes relative metrics |
 | `bash ./tests/net_zero_copy_throughput_test.sh` | Guard | Bounded concurrent HTTP burst and network path marker |
@@ -212,7 +212,7 @@ Relevant gates:
 make build
 make base-image
 make disk
-./tests/boot_test.sh
+make boot-test
 UEFI_BOOT=disk ./tests/uefi_boot_test.sh
 ```
 
@@ -423,7 +423,7 @@ Use packages for optional tools when they do not need to be boot-critical.
 ```sh
 make build base-image build/virt.dtb
 ls -lh build/kernel.elf build/kernel.bin build/base.img
-./tests/boot_test.sh
+make boot-test
 ```
 
 ### Resource Snapshot Around A Command

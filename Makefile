@@ -246,7 +246,9 @@ SWIFT_SRCS := \
 	kernel/mm/efi_memmap.swift \
 	kernel/mm/page_allocator.swift \
 	kernel/mm/pmm.swift \
-	kernel/mm/vm.swift \
+	kernel/mm/vm.swift
+# Compiled only into the self-test kernel, build/kernel-selftest.elf.
+SELFTEST_SRCS := \
 	kernel/selftest/selftest.swift \
 	kernel/selftest/scheduling.swift \
 	kernel/selftest/programs.swift
@@ -368,6 +370,8 @@ TRUST_ROOT_OBJ := $(BUILD)/trust_root.o
 KERNEL_OBJ := $(BUILD)/kernel.o
 KERNEL_ELF := $(BUILD)/kernel.elf
 KERNEL_BIN := $(BUILD)/kernel.bin
+SELFTEST_KERNEL_OBJ := $(BUILD)/kernel-selftest.o
+SELFTEST_KERNEL_ELF := $(BUILD)/kernel-selftest.elf
 
 # Userland artifacts (static C programs, embedded into the kernel image).
 USER_HELLO_ELF := $(BUILD)/hello.elf
@@ -872,6 +876,8 @@ BASE_EXEC_ELFS := \
 .PHONY: uvkeyonce-test
 .PHONY: uvenv-test
 build: $(KERNEL_ELF) $(KERNEL_BIN)
+.PHONY: selftest-kernel boot-test
+selftest-kernel: $(SELFTEST_KERNEL_ELF)
 .PHONY: ssh-runtime-entropy-test
 .PHONY: sshd-ipv6-listener-test
 .PHONY: sshd-ipv6-supervision-test
@@ -2036,6 +2042,15 @@ $(KERNEL_ELF): $(KERNEL_OBJS) $(LINKER)
 	$(LDBIN) $(LD_FLAGS) $(KERNEL_OBJS) -o $@
 	@echo "Built $(KERNEL_ELF)"
 
+# The same kernel plus kernel/selftest/, which runs before the login prompt.
+$(SELFTEST_KERNEL_OBJ): $(SWIFT_SRCS) $(SELFTEST_SRCS) $(BRIDGE) Makefile | $(BUILD)/.dir
+	$(SWIFTC) $(SWIFT_FLAGS) -D KERNEL_SELFTEST -c $(SWIFT_SRCS) $(SELFTEST_SRCS) -o $@
+
+SELFTEST_KERNEL_OBJS := $(filter-out $(KERNEL_OBJ),$(KERNEL_OBJS)) $(SELFTEST_KERNEL_OBJ)
+$(SELFTEST_KERNEL_ELF): $(SELFTEST_KERNEL_OBJS) $(LINKER)
+	$(LDBIN) $(LD_FLAGS) $(SELFTEST_KERNEL_OBJS) -o $@
+	@echo "Built $(SELFTEST_KERNEL_ELF)"
+
 # Explicit dependency prevents parallel UEFI builds from packaging an older binary.
 $(KERNEL_BIN): $(KERNEL_ELF)
 	$(OBJCOPY) -O binary $< $@
@@ -2672,10 +2687,10 @@ export QEMU_HARNESS_RETRY_LOG := $(CURDIR)/$(BUILD)/qemu-harness-retries.log
 host-test: docs-test kernel-style-test errno-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test virtio-transport-test swiftcube-test
 
 # P0: CI smoke — build + minimal boot/log acceptance.
-ci-fast: docs-test build $(QEMU_DTB) base-image
+ci-fast: docs-test build selftest-kernel $(QEMU_DTB) base-image
 	@rm -f $(QEMU_HARNESS_RETRY_LOG)
 	$(RUNTEST) ./tests/boot_test.sh
-	$(RUNTEST) ./tests/boot_selftest_skip_test.sh
+	./tests/selftest_kernel_test.sh
 	$(RUNTEST) ./tests/fs_syscalls_test.sh
 	C5_INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
 	$(RUNTEST) ./tests/log_export_test.sh
@@ -2702,7 +2717,7 @@ shmring-test: build $(QEMU_DTB_SMP4) disk base-image | $(BUILD)/.dir
 	$(BUILD)/shmring_test
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/shmring_test.sh
 
-test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixture package-local-install-fixture $(SWPKG) $(UPDATESTORE) $(MODEL_BIN) $(MODEL_TOK) $(MODEL_Q8) $(MODEL15_Q8)
+test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixture package-local-install-fixture $(SWPKG) $(UPDATESTORE) $(MODEL_BIN) $(MODEL_TOK) $(MODEL_Q8) $(MODEL15_Q8)
 	@rm -f $(QEMU_HARNESS_RETRY_LOG)
 	./tests/run_qemu_harness_retry_test.sh
 	./tests/exec_redirect_guard_test.sh
@@ -2792,8 +2807,7 @@ test: docs-test build $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-image package-fixtu
 	$(RUNTEST) ./tests/tls_truststore_test.sh
 	./tests/userland_elf_test.sh
 	$(RUNTEST) ./tests/boot_test.sh
-	$(RUNTEST) ./tests/boot_selftest_skip_test.sh
-	$(RUNTEST) ./tests/boot_selftest_optin_test.sh
+	./tests/selftest_kernel_test.sh
 	$(RUNTEST) ./tests/log_export_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh
@@ -2995,7 +3009,12 @@ qemu-virt-hardware-map-test: | $(BUILD)/.dir
 log-export-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/log_export_test.sh
 
-smp-test: build base-image
+# One CPU: the self-tests and the programs they start.
+boot-test: selftest-kernel build $(QEMU_DTB) base-image
+	./tests/selftest_kernel_test.sh
+	$(RUNTEST) ./tests/boot_test.sh
+
+smp-test: selftest-kernel base-image
 	$(RUNTEST) ./tests/smp_boot_test.sh
 
 # QW2: blocking IPC park/wake acceptance. The receiver calls ipc_recv on an
@@ -3621,7 +3640,7 @@ usb-xhci-test: build $(QEMU_DTB)
 smp-resource-stress-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_resource_stress_test.sh
 
-smp-headroom-test: build base-image
+smp-headroom-test: selftest-kernel base-image
 	./tests/smp_headroom_test.sh
 
 smp-uefi-test: disk base-image

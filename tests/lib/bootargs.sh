@@ -11,10 +11,10 @@
 # Usage (after ROOT is set):
 #   # shellcheck source=tests/lib/bootargs.sh
 #   source "$ROOT/tests/lib/bootargs.sh"
-#   SELFTEST_DTB="$(mktemp -t swiftos-selftest.XXXXXX.dtb)"
-#   bake_selftest_dtb "$DTB" "$SELFTEST_DTB"
-#   # then -device loader,file=$SELFTEST_DTB,addr=0x4FF00000,force-raw=on
-#   # and rm -f "$SELFTEST_DTB" in the test cleanup trap.
+#   RECOVERY_DTB="$(mktemp -t swiftos-recovery.XXXXXX.dtb)"
+#   bake_bootargs "$DTB" "$RECOVERY_DTB" "recovery"
+#   # then -device loader,file=$RECOVERY_DTB,addr=0x4FF00000,force-raw=on
+#   # and rm -f "$RECOVERY_DTB" in the test cleanup trap.
 
 # bake_bootargs SRC_DTB DST_DTB BOOTARGS
 # Writes DST_DTB with /chosen/bootargs set to BOOTARGS. Overwrites any existing
@@ -48,9 +48,4 @@ bake_bootargs() {
     return 2
   fi
   return 0
-}
-
-# bake_selftest_dtb SRC_DTB DST_DTB — convenience for the milestone opt-in flag.
-bake_selftest_dtb() {
-  bake_bootargs "$1" "$2" "selftest=1"
 }

@@ -22,9 +22,9 @@ focused test output, and host client output for network services.
 
 | Signal | Current source | How to read it | Proved by |
 | --- | --- | --- | --- |
-| Boot milestones | Kernel UART and `klog` lines | QEMU serial output | `./tests/boot_test.sh` |
-| Structured kernel ring tail | `kernel/log/log.swift` | Ring dump in serial boot log (`selftest=1` boots only) | `./tests/boot_test.sh` |
-| Log export serialization sample | `logFormatRecentTail` | `LOG-EXPORT-BEGIN` block in boot log (`selftest=1` boots only) | `./tests/boot_test.sh` |
+| Boot milestones | Kernel UART and `klog` lines | QEMU serial output | `make boot-test` |
+| Structured kernel ring tail | `kernel/log/log.swift` | Ring dump in serial boot log (self-test kernel only) | `make boot-test` |
+| Log export serialization sample | `logFormatRecentTail` | `LOG-EXPORT-BEGIN` block in boot log (self-test kernel only) | `make boot-test` |
 | Userland log export/stats | `/bin/logtail` over `SYS_LOG_READ` / `SYS_LOG_STATS` | Guest command output with `capLogExport` | `./tests/log_export_test.sh` |
 | Process snapshot | `/bin/ps` | Guest command output | `tests/busybox_test.sh`, `tests/disk_exec_test.sh` |
 | System/process statistics | `/bin/top` | Guest command output | `./tests/top_test.sh` |
@@ -43,7 +43,7 @@ files for reports because guest `/tmp` does not survive reboot.
 
 | Question | Signals to capture | Suggested files | Focused proof |
 | --- | --- | --- | --- |
-| Did the system boot far enough? | Boot markers, absence of forbidden failure markers | `support/boot-test.txt`, `support/serial.log` | `./tests/boot_test.sh` |
+| Did the system boot far enough? | Boot markers, absence of forbidden failure markers | `support/boot-test.txt`, `support/serial.log` | `make boot-test` |
 | Which account and authority ran the command? | `id`, login transcript, capability denial line | `support/guest-id.txt`, serial excerpt | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | What was running and how much memory was visible? | `ps -f`, `top -b -n 2 -d 1` | `support/processes.txt`, `support/top.txt` | `./tests/top_test.sh` |
 | Did a service become ready? | Service-prefixed readiness marker and host-visible check | `support/serial.log`, `support/curl-*.txt` or `support/nc-*.txt` | Service-specific test |
@@ -57,7 +57,7 @@ files for reports because guest `/tmp` does not survive reboot.
 When a SwiftOS run looks unhealthy, collect signals in this order before
 changing the image or rerunning a different profile:
 
-1. Prove the boot path reached the expected boundary: `./tests/boot_test.sh`,
+1. Prove the boot path reached the expected boundary: `make boot-test`,
    `make disk-run`, or the captured QEMU serial log.
 2. Check the last boot health marker reached. If `swift-os login:` is absent,
    stay in the boot-health section below.
@@ -113,17 +113,15 @@ For automated acceptance evidence, prefer test output because it includes the
 serial excerpt that caused a failure:
 
 ```sh
-./tests/boot_test.sh >support/boot-test.txt 2>&1
+make boot-test >support/boot-test.txt 2>&1
 ```
 
 ## Boot Health Markers
 
 These markers tell you how far the system got. Rows marked *selftest* come from
-the bring-up demos, which the kernel runs only when the device tree carries the
-`selftest=1` bootarg. `./tests/boot_test.sh` and the C5 gates bake that flag into
-their DTB. A default `make run` or production boot prints
-`boot: selftest skipped (selftest=1 to enable)` instead and goes straight to
-init.
+`build/kernel-selftest.elf`, the kernel that `make boot-test` and `make smp-test` boot.
+It is the normal kernel plus `kernel/selftest/`, which runs before the login prompt.
+Rows marked `drvsvcdemo` come from that program, started from a shell.
 
 | Marker | Meaning |
 | --- | --- |
@@ -152,7 +150,7 @@ init.
 The narrow boot gate is:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ```
 
 `boot_test.sh` also asserts that selected forbidden failure markers are absent,
@@ -193,14 +191,14 @@ Useful logger foundation markers:
 | `source override allows error` | Source override table allowed an error record |
 | `sink indirection active` | Live log sink dispatch is active |
 | `sink capability hook active` | `capLogExport` hooks are compiled in |
-| `log: recent` | Ring-tail dump was rendered (`selftest=1` boots and panics) |
+| `log: recent` | Ring-tail dump was rendered (self-test kernel and panics) |
 
-Acceptance coverage: `./tests/boot_test.sh`.
+Acceptance coverage: `make boot-test`.
 
 ## Log Export Sample
 
-A `selftest=1` boot (as baked by `./tests/boot_test.sh`) prints a small
-serializer sample block; a default boot does not:
+The self-test kernel, which `make boot-test` boots, prints a small serializer
+sample block; the normal kernel does not:
 
 ```text
 LOG-EXPORT bytes=...
@@ -353,7 +351,7 @@ git status --short --branch >support/git-status.txt
 git log -1 --oneline >support/git-head.txt
 make tools-check >support/tools-check.txt 2>&1
 make build >support/build.txt 2>&1
-./tests/boot_test.sh >support/boot-test.txt 2>&1
+make boot-test >support/boot-test.txt 2>&1
 ```
 
 ### Process Or Memory Question

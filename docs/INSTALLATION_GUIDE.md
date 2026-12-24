@@ -22,7 +22,7 @@ see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
 
 | Target | Status | Artifact | Verification |
 | --- | --- | --- | --- |
-| QEMU direct serial boot | Primary development path | `build/kernel.elf`, `build/base.img`, `build/virt.dtb` | `./tests/boot_test.sh` |
+| QEMU direct serial boot | Primary development path | `build/kernel.elf`, `build/base.img`, `build/virt.dtb` | `make boot-test` |
 | QEMU UEFI/GPT disk boot | Primary firmware path | `build/swift-os.img` plus `build/base.img` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | QEMU graphical smoke boot | Smoke path only | `build/swift-os.img`, ramfb, virtio keyboard | `./tests/fb_vi_test.sh` |
 | Hetzner Cloud ARM VM (ACPI, GICv3, virtio-pci/scsi) | Deployed profile | single-disk system image from `make hetzner-deploy-build` | `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
@@ -45,7 +45,7 @@ layer.
 
 | Need | Use profile | Build and run | First proof | Do not use it for |
 | --- | --- | --- | --- | --- |
-| Fast kernel, userland, VFS, login, or command validation | Direct serial QEMU | `make build base-image build/virt.dtb`, then `make run` | `./tests/boot_test.sh` | Firmware or GPT validation |
+| Fast kernel, userland, VFS, login, or command validation | Direct serial QEMU | `make build base-image build/virt.dtb`, then `make run` | `make boot-test` | Firmware or GPT validation |
 | Firmware loader, ESP, GPT, or boot-state validation | UEFI GPT disk | `make disk base-image`, then `make disk-run` | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` | Fast inner-loop command work |
 | Framebuffer or keyboard smoke | Graphical QEMU smoke | `make run-gfx` | `./tests/fb_vi_test.sh` | Desktop-product claims |
 | Network service validation | Direct serial QEMU plus virtio-net host forwarding | Manual QEMU network profile from [Networking Guide](NETWORKING_GUIDE.md) | Service-specific network test | Booting without `capNet` or a NIC |
@@ -148,7 +148,7 @@ from an empty `/data`.
 Verify:
 
 ```sh
-./tests/boot_test.sh
+make boot-test
 ```
 
 Expected user-facing result:
@@ -306,7 +306,7 @@ Run the narrowest proof for the install path you changed:
 | Tool paths | `make tools-check` |
 | Kernel build | `make build` |
 | Base image | `make base-image` |
-| Direct serial boot | `./tests/boot_test.sh` |
+| Direct serial boot | `make boot-test` |
 | UEFI GPT disk boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | UEFI SMP smoke | `SMP_CPUS=4 UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Graphical framebuffer/input smoke | `./tests/fb_vi_test.sh` |
@@ -346,7 +346,7 @@ package or model refresh procedures, see
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `make run` cannot find `build/base.img` | Base image was not built | Run `make base-image` |
-| Direct boot has no login prompt | Boot sequence failed before `console-login` | Run `./tests/boot_test.sh` and keep the serial log |
+| Direct boot has no login prompt | Boot sequence failed before `console-login` | Run `make boot-test` and keep the serial log |
 | `make disk-run` cannot find AAVMF | Firmware path differs on the host | Set `AAVMF_CODE=/path/to/edk2-aarch64-code.fd` |
 | UEFI loader runs but kernel cannot mount files | `build/base.img` was not attached or is stale | Run `make base-image` and use the documented QEMU command |
 | Graphical window opens but no desktop appears | Expected current behavior | Use the serial console; graphical mode is a smoke path |

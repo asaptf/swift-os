@@ -30,10 +30,10 @@ The current product contract is:
 | Authority surface | Granted today by | User-visible effect | Evidence |
 | --- | --- | --- | --- |
 | Login identity | `/etc/swos/passwd` plus `SYS_LOGIN`, gated by `capConsole` | `id` reports the adopted principal, session, and capability mask | `./tests/console_login_test.sh` |
-| Base filesystem reads | `capFsRead`, then per-handle `READ` rights | `cat /etc/motd` and `ls /` work only for contexts allowed to open readable objects | `./tests/cap_enforce_test.sh`, `./tests/boot_test.sh` |
-| tmpfs writes | `capTmpWrite`, then per-handle `WRITE` rights | `/tmp` files can be created, renamed, chmodded, chowned, and removed by authorized processes | `./tests/swift_chmodown_test.sh`, `./tests/boot_test.sh` |
+| Base filesystem reads | `capFsRead`, then per-handle `READ` rights | `cat /etc/motd` and `ls /` work only for contexts allowed to open readable objects | `./tests/cap_enforce_test.sh`, `make boot-test` |
+| tmpfs writes | `capTmpWrite`, then per-handle `WRITE` rights | `/tmp` files can be created, renamed, chmodded, chowned, and removed by authorized processes | `./tests/swift_chmodown_test.sh`, `make boot-test` |
 | Networking | `capNet` plus virtio-net in the boot profile | `/bin/nslookup`, `/bin/httpd`, `/bin/tcpecho`, and `/bin/udpecho` can create sockets | `./tests/dns_test.sh`, `./tests/httpd_test.sh`, `./tests/virtio_net_test.sh` |
-| Explicit child authority | `spawn_handles` handle specs | A child starts with stdio plus exactly the listed handles, with attenuated rights | `./tests/spawn_self_exec_test.sh`, `./tests/boot_test.sh` |
+| Explicit child authority | `spawn_handles` handle specs | A child starts with stdio plus exactly the listed handles, with attenuated rights | `./tests/spawn_self_exec_test.sh`, `make boot-test` |
 | IPC delegation | `endpoint_create`, `ipc_send`, and `ipc_recv` | One handle can move across an endpoint; the sender loses the source fd on success | `./tests/ipc_socket_transfer_test.sh` |
 | Device discovery grants | C5 opaque device handles | `/bin/drvsvcdemo` can discover and transfer metadata-only pseudo or virtio-input grants, but not MMIO/IRQ/DMA authority | `make c5-test` |
 | Device MMIO authority | C5h grant with the `.map` right | `/bin/inputd` maps the virtio-input MMIO window and drives its virtqueue from userland; no IRQ or DMA handles | `make c5-mmio-grant-test`, `make c5-userland-driver-test` |

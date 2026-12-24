@@ -22,7 +22,7 @@ func selfTestCheck(_ passed: Bool, _ what: StaticString, _ detail: UInt64 = 0) {
         uartPuts("selftest FAIL: ")
         uartPuts(what)
         uartPuts("\n")
-        kpanic("self-test failed")
+        kpanic("kernel self-test failed")
     }
     klog(.info, "selftest", what, detail)
 }

@@ -1928,9 +1928,8 @@ private func releaseEndpointsOwnedBy(_ slot: Int) {
     }
 }
 
-/// Kernel-internal observability: count endpoint slots currently in use. Used by
-/// the QW3 orphan-reap self-test to assert endpoint slot reuse stays stable
-/// across orphan churn (no ABI / syscall surface).
+#if KERNEL_SELFTEST
+/// How many endpoint slots are in use.
 func vfsEndpointInUseCount() -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
@@ -1938,6 +1937,7 @@ func vfsEndpointInUseCount() -> Int {
     for i in 0..<maxEndpoints where endpoints[i].inUse { n += 1 }
     return n
 }
+#endif
 
 private func rollbackEndpointCreate(proc: Int, sfd: Int, rfd: Int,
                                     endpoint ep: Int, sendDesc sd: Int, recvDesc rd: Int) {

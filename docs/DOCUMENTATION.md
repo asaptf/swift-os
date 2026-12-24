@@ -15,7 +15,7 @@ specific audience.
 
 | Role | Read first | Then prove |
 | --- | --- | --- |
-| First-time operator | [Getting Started](GETTING_STARTED.md), [User Guide](USER_GUIDE.md), [Command Reference](COMMAND_REFERENCE.md) | `./tests/boot_test.sh`, then the command-specific test |
+| First-time operator | [Getting Started](GETTING_STARTED.md), [User Guide](USER_GUIDE.md), [Command Reference](COMMAND_REFERENCE.md) | `make boot-test`, then the command-specific test |
 | Release or deployment owner | [Installation Guide](INSTALLATION_GUIDE.md), [Deployment Guide](DEPLOYMENT_GUIDE.md), [Update And Rollback Guide](UPDATE_GUIDE.md) | Candidate manifest, serial log, rollback artifact, and the matching validation matrix |
 | System administrator | [Administration Guide](ADMINISTRATION_GUIDE.md), [Security Guide](SECURITY_GUIDE.md), [Support Guide](SUPPORT_GUIDE.md) | Account or capability evidence bundle plus `./tests/console_login_test.sh` |
 | Application developer | [Developer Guide](DEVELOPER_GUIDE.md), [Application Cookbook](APPLICATION_COOKBOOK.md), [API Reference](API_REFERENCE.md) | Focused QEMU test, command-reference entry, and application handoff record |

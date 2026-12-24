@@ -346,7 +346,7 @@ Minimum gates for a user-visible port:
 
 ```sh
 make build base-image
-./tests/boot_test.sh
+make boot-test
 ```
 
 Use `make test` before calling a broad userland or compatibility change
