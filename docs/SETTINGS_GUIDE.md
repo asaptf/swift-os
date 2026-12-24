@@ -153,7 +153,7 @@ make base-image
 mkdir -p /data/config
 printf 'theme=dark\n' > /data/config/site.conf
 sync
-# survives reboot; verify with tests/data_persist_test.sh style boot-twice check
+# survives reboot; tests/datafs_test.sh checks it by booting twice
 ```
 
 ## Verification
@@ -164,7 +164,7 @@ sync
 | Account / capability mask | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Password change with `/bin/passwd` | `./tests/passwd_persist_test.sh` |
 | Any base file content | `make base-image`, `./tests/vfs_disk_test.sh` |
-| `/data` persistent state | `./tests/data_persist_test.sh`, `./tests/datafs_test.sh`, `./tests/datafs_fsync_test.sh` |
+| `/data` persistent state | `./tests/datafs_test.sh`, `./tests/datafs_fsync_test.sh` |
 | Hosted site content on `/data` | `./tests/nginx_data_test.sh`, `./tests/datafs_sqlite_test.sh` |
 
 ## See Also

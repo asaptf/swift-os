@@ -12,9 +12,8 @@
 // VFS only mounts volume 0.
 //
 // Design (deliberately small, "modern minimalism"):
-//   - 4 KiB blocks (8 x 512-byte sectors). Block 0 is the superblock, but only
-//     its first sector is written, so the D0 boot counter (sector 2 of the data
-//     disk) is preserved.
+//   - 4 KiB blocks (8 x 512-byte sectors). Block 0 is the superblock; only
+//     its first sector is used.
 //   - A fixed inode table (DFS_INODE_COUNT inodes x 128 bytes). Each inode stores
 //     its type, parent inode, inline name, size, mode, mtime, and a single index
 //     block. Directories have no data blocks: a directory's children are exactly
@@ -319,8 +318,7 @@ private func dfsGenUuid(_ vol: Int) {
     dfsVolumes[vol].uuidHi = hi
 }
 
-// Write an empty filesystem and flush it. Only sector 0 of block 0 is written, so
-// the D0 boot counter survives.
+// Write an empty filesystem and flush it.
 private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     let inodeCount = totalBlocks >= 128 ? DFS_INODE_COUNT : 256
     let inodeBlocks = (inodeCount * DFS_INODE_SIZE + DFS_BS - 1) / DFS_BS

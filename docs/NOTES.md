@@ -3,6 +3,27 @@
 Engineering log: accepted decisions, hardware constants, exact build/run commands, and tool versions.
 Newest notes at the top of each section.
 
+## The boot checks the machine, not the code (2026-12-24)
+
+Every boot ran about 25 checks, and most of them could only fail if the code was wrong:
+fields written and read back, tables that had just been zeroed, locks that nobody else
+could hold yet. A shipped kernel has nothing to learn from them.
+
+- **What stays** depends on the machine: the CPUs and PSCI that the firmware describes,
+  every CPU starting and its timer ticking, every CPU answering an interrupt, and the
+  devices. `tests/smp_release_guard_test.sh` pins the list.
+- **What moved** to `kernel/selftest/foundations.swift`: atomics, class instances, address
+  spaces, bad user copies, log filters, CPU time. The checks of empty tables are gone,
+  because the self-test kernel checks the same tables after it has used them.
+- **Code that only its own check used is gone:** the TLB shootdown by interrupt (the
+  kernel flushes with broadcasts), the page allocator stress by interrupt (`/bin/smprace`
+  churns page frames on every CPU), the counts of lock acquisitions, and the page table
+  and hand-written instructions of the first program that ran in user mode.
+- **The boot counter on the data disk is gone.** Every boot wrote it to `/data`'s disk,
+  next to the superblock, to prove that the disk keeps data. `make datafs-test` proves
+  that with files, and `make hetzner-data-pci-test` compares the UUID of the filesystem
+  between two boots. `make data-persist-test`, which only read the counter, went with it.
+
 ## Scheduler self-tests check the live scheduler (2026-12-24)
 
 The boot self-tests of the scheduler had grown with the SMP work. Each stage (S2h, S5b to

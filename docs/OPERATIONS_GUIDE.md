@@ -645,7 +645,7 @@ Run the narrowest test that proves the path you touched:
 | Local package install | `make package-local-install-test` |
 | Signed repository install | `make package-repo-install-test` |
 | Package remove | `make package-remove-test` |
-| Persistent `/data` tier | `./tests/data_persist_test.sh` |
+| Persistent `/data` tier | `./tests/datafs_test.sh` |
 | Base-image A/B update store | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh` |
 | Base-image rollback/durability | `./tests/ab_rollback_test.sh`, `./tests/ab_flush_test.sh` |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, `./tests/uefi_krollback_test.sh` |

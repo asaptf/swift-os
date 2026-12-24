@@ -439,8 +439,8 @@ private func blkBounceIsEfiPart() -> Bool {
 }
 
 // True if the bounce buffer currently starts with the "SWDATAFS" magic of the
-// persistent /data disk (datafs superblock at sector 0). D0 stamps the magic on
-// the host-built image; D1 fills in the rest of the superblock.
+// persistent /data disk (datafs superblock at sector 0). The host stamps
+// the magic on a new image; the first mount fills in the rest of the superblock.
 private func blkBounceIsDataFs() -> Bool {
     let bounce = UnsafeRawPointer(bitPattern: blkDataBase + OFF_BOUNCE)!
     let magic: StaticString = "SWDATAFS"
@@ -920,8 +920,8 @@ func virtioBlkPackageStoreCapacityBytes() -> UInt64 { pkgStoreCapacity * UInt64(
 // A "volume" is any writable virtio-blk device that carries a datafs. The
 // datafs layer is device-indexed: slot 0 binds the legacy persistent /data disk
 // (blkDataDevice), and later volumes bind additional writable disks/Hetzner
-// Volumes. Each call restores the served base/store device afterward, exactly
-// like the original D0 path, so later base reads are unaffected.
+// Volumes. Each call restores the served base/store device afterward, so later
+// base reads are unaffected.
 
 // The device index of the legacy persistent /data disk (datafs volume 0), or -1.
 func virtioBlkDataDeviceIndex() -> Int { blkDataDevice }
@@ -968,17 +968,9 @@ func virtioBlkVolumeFlush(_ dev: Int) -> Int32 {
     return rc
 }
 
-// --- persistent /data disk (D0) — compatibility wrappers over volume 0 -------
+// --- persistent /data disk — wrappers over volume 0 ---------------------------
 // True if a writable persistent data disk (sector-0 magic "SWDATAFS") is present.
 func virtioBlkDataAvailable() -> Bool { blkDataDevice >= 0 }
-// Capacity of the data disk in 512-byte sectors (0 if none).
-func virtioBlkDataCapacitySectors() -> UInt64 { virtioBlkVolumeCapacitySectors(blkDataDevice) }
-func virtioBlkDataReadRange(_ byteOff: UInt64, _ buf: UnsafeMutableRawPointer?, _ len: UInt32) -> Int32 {
-    virtioBlkVolumeReadRange(blkDataDevice, byteOff, buf, len)
-}
-func virtioBlkDataWriteRange(_ byteOff: UInt64, _ buf: UnsafeRawPointer?, _ len: UInt32) -> Int32 {
-    virtioBlkVolumeWriteRange(blkDataDevice, byteOff, buf, len)
-}
 func virtioBlkDataFlush() -> Int32 { virtioBlkVolumeFlush(blkDataDevice) }
 // D2: number of successful data-disk flushes since boot.
 func virtioBlkDataFlushCount() -> UInt64 { blkDataFlushes }

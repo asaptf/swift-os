@@ -30,7 +30,7 @@ enough to operate.
 | --- | --- | --- | --- |
 | Base image | Immutable root filesystem packed as `build/base.img` | [Base Image](BASE_IMAGE.md) | `make base-image`, `./tests/vfs_disk_test.sh` |
 | tmpfs | RAM-backed writable scratch under `/tmp` | [User Guide](USER_GUIDE.md#filesystem) | `./tests/swift_fileops_test.sh` |
-| datafs | Persistent writable storage under `/data` | [User Guide](USER_GUIDE.md#filesystem) | `make data-persist-test`, `make datafs-sqlite-test` |
+| datafs | Persistent writable storage under `/data` | [User Guide](USER_GUIDE.md#filesystem) | `make datafs-test`, `make datafs-sqlite-test` |
 | Principal and capability mask | Process identity and coarse authority bits | [Security Guide](SECURITY_GUIDE.md) | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Handle rights | Per-descriptor authority on files, sockets, endpoints, and device grants | [API Reference](API_REFERENCE.md), [Capabilities](CAPABILITIES.md) | `./tests/spawn_self_exec_test.sh`, `./tests/ipc_socket_transfer_test.sh` |
 | Package payload and store | Optional read-only `/usr` content and package-store activation | [Package Guide](PACKAGE_GUIDE.md) | `make package-overlay-test`, `make package-store-test` |

@@ -9,7 +9,8 @@
 # Hetzner-faithful profile (AAVMF, GICv3, -smp 2, virtio-scsi boot disk, virtio-gpu
 # scanout console, NIC behind a PCIe root port, RNG behind a second root port) with an
 # unlabeled SWDATAFS disk on virtio-blk-pci as the /data root. Persistence is proven
-# by the kernel D0 boot counter on the PCI data disk (D0 acceptance) plus a best-effort
+# by the UUID of the filesystem: the first boot formats the empty disk and gives it a new
+# one, and the second boot has to read the same UUID back. On top of that there is a best-effort
 # SSH file round-trip when TCG timing allows (same caveat as hetzner-deploy-test).
 
 set -u
@@ -71,9 +72,8 @@ fail() {
   exit 1
 }
 
-d0_count() {
-  sed 's/\r//' "$1" 2>/dev/null | grep "D0 OK: data disk persistent, boot count" | tail -1 \
-    | grep -oE '[0-9]+$' || true
+data_uuid() {
+  sed 's/\r//' "$1" 2>/dev/null | sed -n 's/^V2c root: uuid=\([0-9]*:[0-9]*\)$/\1/p' | tail -1
 }
 
 ssh_common=(-F /dev/null -p "$HOST_PORT" -o BatchMode=yes -o ConnectTimeout=90
@@ -105,7 +105,6 @@ wait_boot_markers() {
   await "M9 OK: hardware discovered from ACPI" 240 || fail "platform config did not come from ACPI"
   await "V4: virtio-blk-pci disks enumerated" 120 || fail "virtio-blk-pci data disk not enumerated"
   await "D1 OK: datafs mounted at /data" 120 || fail "datafs not mounted at /data"
-  await "D0 OK: data disk persistent" 120 || fail "D0 data disk probe did not run"
   await "virtio-gpu: scanout console active" 200 || fail "virtio-gpu console did not come up (headless path)"
   await "net-dhcp OK: lease" 180 || fail "NIC behind PCIe root port did not get a DHCP lease"
   await "swos-init: supervision active" 180 || fail "swos-init did not autostart services"
@@ -123,20 +122,20 @@ ssh_write_file_best_effort() {
   [[ "$ok" -eq 1 ]]
 }
 
-# ---- Boot 1: PCI /data enumerated, D0 counter written ------------------------
+# ---- Boot 1: PCI /data enumerated and formatted ------------------------------
 start_boot "$WORK/b1.log"
 wait_boot_markers
-C1="$(d0_count "$WORK/b1.log")"
-[[ "$C1" == "1" ]] || fail "expected D0 boot count 1 on first boot, got '${C1:-<none>}'"
+UUID1="$(data_uuid "$WORK/b1.log")"
+[[ -n "$UUID1" && "$UUID1" != "0:0" ]] || fail "the first boot reported no UUID for /data: '${UUID1:-<none>}'"
 ssh_wrote=0; ssh_note=""
 if ssh_write_file_best_effort; then ssh_wrote=1; ssh_note="; SSH /data write OK"; fi
 stop_qemu; sleep 0.5
 
-# ---- Boot 2: same PCI data disk, D0 counter increments -----------------------
+# ---- Boot 2: same PCI data disk, same filesystem -----------------------------
 start_boot "$WORK/b2.log"
 wait_boot_markers
-C2="$(d0_count "$WORK/b2.log")"
-[[ "$C2" == "2" ]] || fail "expected D0 boot count 2 on second boot (no persistence?), got '${C2:-<none>}'"
+UUID2="$(data_uuid "$WORK/b2.log")"
+[[ "$UUID2" == "$UUID1" ]] || fail "/data did not survive the reboot: UUID was $UUID1, now '${UUID2:-<none>}'"
 if [[ "$ssh_wrote" -eq 1 ]]; then
   for try in 1 2 3; do
     "$SSH" "${ssh_common[@]}" -i "$LOGINKEY" root@127.0.0.1 cat /data/ssh-mark.txt >"$OUT" 2>/dev/null
@@ -146,5 +145,5 @@ if [[ "$ssh_wrote" -eq 1 ]]; then
 fi
 stop_qemu
 
-echo "PASS: /data on virtio-blk-pci persists across reboot on Hetzner device model (D0 $C1->$C2${ssh_note})"
+echo "PASS: /data on virtio-blk-pci persists across reboot on Hetzner device model (UUID $UUID1${ssh_note})"
 exit 0

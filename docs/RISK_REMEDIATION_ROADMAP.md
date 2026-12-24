@@ -899,7 +899,7 @@ journal). Full design + decisions are in `docs/NOTES.md` (D-series).
 
 - **D0** (`acd659d`): a second, writable virtio-blk "data" disk (`SWDATAFS` magic),
   with raw read/write/flush; boot self-test proves a counter survives reboot.
-  Gate: `make data-persist-test`.
+  Gate: `make datafs-test` (the counter was removed on 2026-12-24).
 - **D1** (`7deacfb`): `kernel/fs/datafs.swift`, mounted at `/data`, mirrored into
   the VFS; create/open/read/write/lseek/ftruncate/mkdir/unlink/rmdir/rename route
   to disk. Gate: `make datafs-test`.
