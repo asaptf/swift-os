@@ -1,15 +1,11 @@
-// vm_early.c — early AArch64 stage-1 translation tables (MMU-off bring-up half).
+// vm_early.c — the translation tables that the kernel boots with.
 //
-// M3 keeps the first mapping deliberately small and conservative:
-// - identity-map low devices (0x00000000..0x3fffffff) as Device-nGnRnE;
-// - identity-map RAM/kernel (0x40000000..0x7fffffff) as normal cacheable;
-// - reserve one L3 page table under VA 0x80000000 for map/unmap probes.
+// They map whole 1 GiB blocks one to one: low devices, the first 1 GiB of RAM,
+// and the PCIe windows. RAM above that appears in a window of its own. The address
+// spaces of processes are built later, in kernel/mm/vm.swift.
 //
-// C2: the per-process address-space half — address_space_create/map/switch/
-// translate/destroy/clone and mmu_kernel_ttbr0 — is now Swift
-// (kernel/mm/vm.swift). This file keeps the early, MMU-off bring-up functions
-// and the VA-0x8000_0000 probe map/unmap/translate helpers, which run under
-// +strict-align over static 4 KiB-aligned tables — awkward in Embedded Swift.
+// This runs with the MMU off, so every access has to be aligned (+strict-align),
+// which is awkward to guarantee in Embedded Swift.
 
 #include <stdint.h>
 
@@ -21,8 +17,6 @@
 #define DESC_AF (1ULL << 10)
 #define DESC_SH_INNER (3ULL << 8)
 #define DESC_AP_EL1_RW (0ULL << 6)
-#define DESC_AP_EL0_RW (1ULL << 6)
-#define DESC_AP_EL0_RO (3ULL << 6)
 #define DESC_ATTR_SHIFT 2
 #define DESC_UXN (1ULL << 54)
 #define DESC_PXN (1ULL << 53)
@@ -31,7 +25,6 @@
 #define ATTR_DEVICE 1U
 
 #define BLOCK_1G_MASK 0x0000ffffc0000000ULL
-#define BLOCK_2M_MASK 0x0000ffffffe00000ULL
 #define PAGE_4K_MASK 0x0000fffffffff000ULL
 
 // l0_table has external linkage so the Swift per-process half (vm.swift) can
@@ -43,49 +36,20 @@ static uint64_t l1_table[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
 // MMIO window at 0x80_0000_0000 where UEFI firmware (edk2 on QEMU virt / the
 // Hetzner VM) places modern virtio BARs.
 static uint64_t l1_table_pci64[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
-static uint64_t probe_l2_table[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
-static uint64_t probe_l3_table[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
 
 static uint64_t table_desc(uint64_t table_addr) {
     return (table_addr & PAGE_4K_MASK) | DESC_TABLE | DESC_VALID;
 }
 
-static uint64_t mem_attrs(uint32_t attr_index, int executable, int user_access, int user_read_only) {
-    uint64_t desc = DESC_AF;
-    if (user_read_only) {
-        desc |= DESC_AP_EL0_RO;
-    } else if (user_access) {
-        desc |= DESC_AP_EL0_RW;
-    } else {
-        desc |= DESC_AP_EL1_RW;
-    }
-    if (!executable) {
-        desc |= DESC_UXN | DESC_PXN;
-    } else if (user_access) {
-        desc |= DESC_PXN;
-    }
+static uint64_t block_desc_1g(uint64_t pa, uint32_t attr_index) {
+    uint64_t desc = (pa & BLOCK_1G_MASK) | DESC_AF | DESC_AP_EL1_RW | DESC_VALID;
     desc |= ((uint64_t)attr_index) << DESC_ATTR_SHIFT;
     if (attr_index == ATTR_NORMAL) {
         desc |= DESC_SH_INNER;
+    } else {
+        desc |= DESC_UXN | DESC_PXN;
     }
     return desc;
-}
-
-static uint64_t block_desc_1g(uint64_t pa, uint32_t attr_index) {
-    int executable = attr_index == ATTR_NORMAL;
-    return (pa & BLOCK_1G_MASK) | mem_attrs(attr_index, executable, 0, 0) | DESC_VALID;
-}
-
-static uint64_t page_desc(uint64_t pa, uint32_t attr_index) {
-    return (pa & PAGE_4K_MASK) | mem_attrs(attr_index, 0, 0, 0) | DESC_TABLE | DESC_VALID;
-}
-
-static uint64_t user_code_page_desc(uint64_t pa) {
-    return (pa & PAGE_4K_MASK) | mem_attrs(ATTR_NORMAL, 1, 1, 1) | DESC_TABLE | DESC_VALID;
-}
-
-static uint64_t user_data_page_desc(uint64_t pa) {
-    return (pa & PAGE_4K_MASK) | mem_attrs(ATTR_NORMAL, 0, 1, 0) | DESC_TABLE | DESC_VALID;
 }
 
 static void zero_table(uint64_t *table) {
@@ -108,19 +72,10 @@ static inline void tlbi_all(void) {
     isb();
 }
 
-static inline void tlbi_va(uintptr_t va) {
-    uintptr_t operand = va >> 12;
-    __asm__ volatile("tlbi vae1, %0" :: "r"(operand) : "memory");
-    dsb_sy();
-    isb();
-}
-
 void mmu_init_identity_map(void) {
     zero_table(l0_table);
     zero_table(l1_table);
     zero_table(l1_table_pci64);
-    zero_table(probe_l2_table);
-    zero_table(probe_l3_table);
 
     l0_table[0] = table_desc((uint64_t)(uintptr_t)l1_table);
 
@@ -151,8 +106,6 @@ void mmu_init_identity_map(void) {
     l1_table_pci64[2] = block_desc_1g(0x8080000000ULL, ATTR_DEVICE);
     l1_table_pci64[3] = block_desc_1g(0x80C0000000ULL, ATTR_DEVICE);
 #endif
-    l1_table[2] = table_desc((uint64_t)(uintptr_t)probe_l2_table);
-    probe_l2_table[0] = table_desc((uint64_t)(uintptr_t)probe_l3_table);
 }
 
 // LM4: high-RAM linear window. The low identity map (l1_table[1]) covers only the
@@ -164,7 +117,7 @@ void mmu_init_identity_map(void) {
 // frameVA(pa) = HIGH_WINDOW_BASE + (pa - 0x8000_0000) (kernel/mm/vm.swift); the
 // same blocks are mirrored into every process address space (addressSpaceCreate)
 // so the window works under any TTBR0. `blocks` is ceil(high-RAM / 1 GiB); 0 (RAM
-// ≤ 1 GiB) leaves the table untouched. Built MMU-off, before mmu_enable.
+// ≤ 1 GiB) leaves the table untouched. Built MMU-off, before mmu_enable_sctlr.
 #define HIGH_WINDOW_L1_INDEX 64
 void mmu_map_high_ram_window(uint64_t blocks) {
     for (uint64_t k = 0; k < blocks && (HIGH_WINDOW_L1_INDEX + k) < ENTRIES_PER_TABLE; k += 1) {
@@ -202,82 +155,8 @@ void mmu_enable_sctlr(void) {
     isb();
 }
 
-void mmu_enable(void) {
-    mmu_configure_translation();
-    mmu_enable_sctlr();
-}
-
 int mmu_is_enabled(void) {
     uint64_t sctlr;
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
     return (sctlr & 1ULL) != 0;
-}
-
-int vm_map_page(uintptr_t va, uintptr_t pa, uint32_t attr_index) {
-    if ((va & (PAGE_SIZE - 1)) != 0 || (pa & (PAGE_SIZE - 1)) != 0) {
-        return -1;
-    }
-    if (va < 0x80000000ULL || va >= 0x80200000ULL) {
-        return -2;
-    }
-    if (attr_index > ATTR_DEVICE) {
-        return -3;
-    }
-
-    unsigned l3_index = (unsigned)((va >> 12) & 0x1ffU);
-    probe_l3_table[l3_index] = page_desc(pa, attr_index);
-    dsb_sy();
-    tlbi_va(va);
-    return 0;
-}
-
-static int vm_map_user_page_with_desc(uintptr_t va, uintptr_t pa, uint64_t desc) {
-    if ((va & (PAGE_SIZE - 1)) != 0 || (pa & (PAGE_SIZE - 1)) != 0) {
-        return -1;
-    }
-    if (va < 0x80000000ULL || va >= 0x80200000ULL) {
-        return -2;
-    }
-
-    unsigned l3_index = (unsigned)((va >> 12) & 0x1ffU);
-    probe_l3_table[l3_index] = desc;
-    dsb_sy();
-    tlbi_va(va);
-    return 0;
-}
-
-int vm_map_user_code_page(uintptr_t va, uintptr_t pa) {
-    return vm_map_user_page_with_desc(va, pa, user_code_page_desc(pa));
-}
-
-int vm_map_user_data_page(uintptr_t va, uintptr_t pa) {
-    return vm_map_user_page_with_desc(va, pa, user_data_page_desc(pa));
-}
-
-int vm_unmap_page(uintptr_t va) {
-    if ((va & (PAGE_SIZE - 1)) != 0) {
-        return -1;
-    }
-    if (va < 0x80000000ULL || va >= 0x80200000ULL) {
-        return -2;
-    }
-
-    unsigned l3_index = (unsigned)((va >> 12) & 0x1ffU);
-    probe_l3_table[l3_index] = 0;
-    dsb_sy();
-    tlbi_va(va);
-    return 0;
-}
-
-uintptr_t vm_translate(uintptr_t va) {
-    if (va < 0x80000000ULL || va >= 0x80200000ULL) {
-        return 0;
-    }
-
-    unsigned l3_index = (unsigned)((va >> 12) & 0x1ffU);
-    uint64_t desc = probe_l3_table[l3_index];
-    if ((desc & (DESC_VALID | DESC_TABLE)) != (DESC_VALID | DESC_TABLE)) {
-        return 0;
-    }
-    return (uintptr_t)((desc & PAGE_4K_MASK) | (va & (PAGE_SIZE - 1)));
 }

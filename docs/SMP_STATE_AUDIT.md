@@ -237,8 +237,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/mm/vm_early.c:l0_table`
 - `kernel/mm/vm_early.c:l1_table`
 - `kernel/mm/vm_early.c:l1_table_pci64`
-- `kernel/mm/vm_early.c:probe_l2_table`
-- `kernel/mm/vm_early.c:probe_l3_table`
 - `kernel/net/socket.swift:dgLen`
 - `kernel/net/socket.swift:dgPayloadOff`
 - `kernel/net/socket.swift:dgRxRef`

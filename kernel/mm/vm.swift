@@ -1,7 +1,7 @@
 // vm.swift — per-process AArch64 stage-1 address spaces (MMU-on half).
 //
 // C2: Swift port of the per-process half of the former vm.c. The early, MMU-off
-// bring-up tables and the VA-0x8000_0000 probe helpers stay in C
+// bring-up tables stay in C
 // (kernel/mm/vm_early.c). The functions here run with the MMU on, drawing 4 KiB
 // page-table frames from the PMM (kernel/mm/pmm.swift). RAM is identity-mapped,
 // so a physical frame address doubles as its kernel pointer.
@@ -65,7 +65,7 @@ func frameVA(_ pa: UInt) -> UInt {
 /// LM4: install the high-RAM window in the kernel boot tables for RAM above the
 /// 1 GiB linear boundary, and record the block count so addressSpaceCreate mirrors
 /// it into every process. Called from enableMMU (after the DTB-derived RAM size is
-/// known, before mmu_enable). Only the QEMU-virt / Hetzner layout (RAM based at
+/// known, before mmu_enable_sctlr). Only the QEMU-virt / Hetzner layout (RAM based at
 /// 0x4000_0000) crosses the boundary; other boards keep a single identity zone.
 func setupHighRamWindow() {
     let ramEnd = platform.ramBase &+ platform.ramSize

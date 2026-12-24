@@ -229,7 +229,6 @@ SWIFT_SRCS := \
 	kernel/signal/signal.swift \
 	kernel/security/security.swift \
 	kernel/user/user_access.swift \
-	kernel/user/user_process.swift \
 	kernel/user/process.swift \
 	kernel/user/exec.swift \
 	kernel/user/elf.swift \
@@ -364,7 +363,6 @@ SWITCH_OBJ := $(BUILD)/switch.o
 HEAP_OBJ   := $(BUILD)/heap.o
 STRING_OBJ := $(BUILD)/string.o
 VM_OBJ     := $(BUILD)/vm.o
-EL0_OBJ    := $(BUILD)/el0.o
 SMP_SECONDARY_OBJ := $(BUILD)/smp_secondary.o
 USER_ENTRY_OBJ := $(BUILD)/user_entry.o
 TRUST_ROOT_OBJ := $(BUILD)/trust_root.o
@@ -936,9 +934,6 @@ $(STRING_OBJ): kernel/runtime/string.c Makefile | $(BUILD)/.dir
 # C2: vm.c split into vm_early.c (MMU-off bring-up half, C) + vm.swift
 # (per-process address spaces, Swift — listed in SWIFT_SRCS above).
 $(VM_OBJ): kernel/mm/vm_early.c $(BRIDGE) Makefile | $(BUILD)/.dir
-	$(CLANG) $(C_FLAGS) $< -o $@
-
-$(EL0_OBJ): kernel/user/el0.c $(BRIDGE) Makefile | $(BUILD)/.dir
 	$(CLANG) $(C_FLAGS) $< -o $@
 
 $(SMP_SECONDARY_OBJ): kernel/smp/secondary.c $(BRIDGE) Makefile | $(BUILD)/.dir
@@ -2037,7 +2032,7 @@ $(KERNEL_OBJ): $(SWIFT_SRCS) $(BRIDGE) Makefile | $(BUILD)/.dir
 
 # Link the freestanding image.
 KERNEL_OBJS := $(BOOT_OBJ) $(EXC_OBJ) $(USER_COPY_OBJ) $(SWITCH_OBJ) $(USER_ENTRY_OBJ) $(HEAP_OBJ) $(STRING_OBJ) \
-	$(VM_OBJ) $(EL0_OBJ) $(SMP_SECONDARY_OBJ) $(TRUST_ROOT_OBJ) $(KERNEL_OBJ)
+	$(VM_OBJ) $(SMP_SECONDARY_OBJ) $(TRUST_ROOT_OBJ) $(KERNEL_OBJ)
 
 $(KERNEL_ELF): $(KERNEL_OBJS) $(LINKER)
 	$(LDBIN) $(LD_FLAGS) $(KERNEL_OBJS) -o $@

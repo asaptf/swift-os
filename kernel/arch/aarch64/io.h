@@ -57,13 +57,7 @@ void mmu_init_identity_map(void);
 void mmu_map_high_ram_window(uint64_t blocks);
 void mmu_configure_translation(void);
 void mmu_enable_sctlr(void);
-void mmu_enable(void);
 int mmu_is_enabled(void);
-int vm_map_page(uintptr_t va, uintptr_t pa, uint32_t attr_index);
-int vm_map_user_code_page(uintptr_t va, uintptr_t pa);
-int vm_map_user_data_page(uintptr_t va, uintptr_t pa);
-int vm_unmap_page(uintptr_t va);
-uintptr_t vm_translate(uintptr_t va);
 
 // Per-process address spaces. A TTBR0 value is the physical address of the L0
 // table; every address space identity-maps the kernel/device 1 GiB blocks so
@@ -85,9 +79,6 @@ void address_space_destroy(uintptr_t ttbr0);     // free a process's frames on t
 int address_space_mmap(uintptr_t ttbr0, uintptr_t va, uintptr_t page_count, int prot);
 int address_space_munmap(uintptr_t ttbr0, uintptr_t va, uintptr_t page_count);
 int address_space_mprotect(uintptr_t ttbr0, uintptr_t va, uintptr_t page_count, int prot);
-
-void user_program_install(void *code_dst, void *data_dst);
-void enter_el0(uintptr_t entry, uintptr_t stack_top);
 
 // Kernel thread context switch (kernel/arch/aarch64/switch.S).
 void cpu_switch_context(void *prev, void *next);
