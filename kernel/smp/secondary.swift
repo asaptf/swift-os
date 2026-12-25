@@ -101,7 +101,7 @@ func smpIpiReachesEveryCpu() -> Bool {
     return smpSecondariesRemainSchedulerIdle()
 }
 
-private func smpLogS2ReadinessMarkers() {
+private func smpLogBringup() {
     var i: UInt32 = 0
     while i < platform.cpuCount {
         klog(.info, "smp", "timer ticks on CPU", UInt64(platformCpuAff0(i)))
@@ -143,7 +143,7 @@ func smpBringupSecondaries() -> Bool {
     while read_cntpct_el0() &- start < timeout {
         if smpAllDiscoveredCpusReady() {
             if !smpSecondariesRemainSchedulerIdle() { return false }
-            smpLogS2ReadinessMarkers()
+            smpLogBringup()
             var i: UInt32 = 0
             while i < platform.cpuCount {
                 klog(.info, "smp", "CPU online", UInt64(platformCpuAff0(i)))

@@ -21,7 +21,7 @@ void *swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment);
 void swiftos_kernel_free(void *ptr);
 _Noreturn void swiftos_kernel_heap_panic(uint32_t bad_free, uintptr_t detail);
 _Noreturn void swiftos_kernel_stack_smashed(void);
-bool swiftos_heap_s4c_self_test(void);
+bool swiftos_heap_is_sound(void);
 
 // Physical memory manager (implemented in Swift, kernel/mm/pmm.swift).
 // Frames are 4 KiB. Allocation returns a physical address, or 0 on failure

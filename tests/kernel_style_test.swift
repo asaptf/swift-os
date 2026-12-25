@@ -89,7 +89,7 @@ let rules = [
     Rule(name: "endless loop with an empty body", budget: 0,
          advice: "call kpanic, or wfi() in the loop if waiting forever is intended",
          find: emptyEndlessLoops),
-    Rule(name: "milestone code in a declared name", budget: 13,
+    Rule(name: "milestone code in a declared name", budget: 0,
          advice: "name what it does, not when it was written",
          find: linesMatching(regex(
             #"\b(func|var|let|struct|enum|class)\s+(\w*[a-z]\#(milestoneCode)(?=[A-Z]|\b)|[smcdhkp]\d{1,2}[a-h]?(?=[A-Z]))"#))),

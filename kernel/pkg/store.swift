@@ -535,7 +535,7 @@ private func pkgClearActivePayloads() {
     pkgActivePayloadCountValue = 0
 }
 
-private func pkgStoreS4dInvariantsLocked() -> Bool {
+private func packageStoreIsSoundLocked() -> Bool {
     pkgStoreAssertLocked()
     if pkgActivePayloadCountValue < 0 || pkgActivePayloadCountValue > pkgStoreMaxPayloads {
         return false
@@ -609,7 +609,7 @@ private func pkgLoadActivation(_ activation: PackageStoreActivation) -> Bool {
         pkgActivePayloadCountValue += 1
         i += 1
     }
-    let ok = pkgStoreS4dInvariantsLocked()
+    let ok = packageStoreIsSoundLocked()
     pkgStoreUnlock(daif)
     return ok
 }
@@ -648,7 +648,7 @@ private func pkgPublishInstalledPayloads(generation: UInt64,
     }
     pkgActiveGeneration = generation
     if generation > pkgMaxGeneration { pkgMaxGeneration = generation }
-    return pkgStoreS4dInvariantsLocked()
+    return packageStoreIsSoundLocked()
 }
 
 private func pkgActivateInstalledPayload(generation: UInt64,
@@ -1326,10 +1326,10 @@ func pkgStoreStreamAbort() -> Int {
 }
 
 #if KERNEL_SELFTEST
-func pkgStoreS4dReadinessSelfTest() -> Bool {
+func packageStoreIsSound() -> Bool {
     let daif = pkgStoreLock()
     defer { pkgStoreUnlock(daif) }
-    return pkgStoreS4dInvariantsLocked()
+    return packageStoreIsSoundLocked()
 }
 #endif
 

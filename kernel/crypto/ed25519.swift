@@ -30,7 +30,7 @@ private let gfD: Gf = [
     0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203,
 ]
 // 2d mod p
-private let gfD2: Gf = [
+private let gfTwoD: Gf = [
     0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0,
     0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406,
 ]
@@ -189,7 +189,7 @@ private func pointAdd(_ p: inout Point, _ q: Point) {
     fadd(&t, q.x, q.y)
     fmul(&b, b, t)
     fmul(&c, p.t, q.t)
-    fmul(&c, c, gfD2)
+    fmul(&c, c, gfTwoD)
     fmul(&d, p.z, q.z)
     fadd(&d, d, d)
     fsub(&e, b, a)

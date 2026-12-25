@@ -206,7 +206,7 @@ static bool heap_lock_boundary_self_test(void) {
     return ok && smp_atomic_load_u64(&heap_lock_word) == 0;
 }
 
-bool swiftos_heap_s4c_self_test(void) {
+bool swiftos_heap_is_sound(void) {
     uintptr_t before = swiftos_kernel_heap_used_bytes();
     void *a = swiftos_kernel_alloc(24, 16);
     void *b = swiftos_kernel_alloc(24, 64);

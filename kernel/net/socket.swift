@@ -1398,7 +1398,7 @@ func socketClose(_ s: Int) {
 }
 
 #if KERNEL_SELFTEST
-private func netS4eInvariantsLocked() -> Bool {
+private func networkTablesAreSoundLocked() -> Bool {
     netAssertLocked()
     if netReady && !virtioNetAvailable() { return false }
     var orphans = 0
@@ -1444,9 +1444,9 @@ private func netS4eInvariantsLocked() -> Bool {
 #endif
 
 #if KERNEL_SELFTEST
-func netS4eReadinessSelfTest() -> Bool {
+func networkTablesAreSound() -> Bool {
     let daif = netLock()
     defer { netUnlock(daif) }
-    return netS4eInvariantsLocked()
+    return networkTablesAreSoundLocked()
 }
 #endif

@@ -85,7 +85,7 @@ fi
 
 for needle in \
   'smpSecondariesRemainSchedulerIdle' \
-  'smpLogS2ReadinessMarkers'; do
+  'smpLogBringup'; do
   if ! grep -q "$needle" "$SECONDARY_SWIFT"; then
     echo "FAIL: S2a readiness guard missing $needle in secondary bring-up contract." >&2
     exit 1
@@ -260,8 +260,8 @@ for needle in \
   'private func pmmUnlock(_ daif: UInt64)' \
   'private func pmmWithAllocator' \
   '@_cdecl("pmm_frame_release")' \
-  'pmmS4aBoundedStressForCurrentCpu' \
-  'pmmS4aConcurrencySelfTest'; do
+  'pmmExerciseFewPages' \
+  'pageAllocatorIsSound'; do
   if ! grep -q "$needle" "$PMM_SWIFT"; then
     echo "FAIL: S4a PMM lock boundary missing $needle." >&2
     exit 1
@@ -403,8 +403,8 @@ for needle in \
   'private func borrowDescriptionForFD' \
   'private func releaseBorrowedDescription' \
   'private func borrowSocketForFD' \
-  'private func vfsS4bAccountingSelfTestLocked' \
-  'func vfsS4bReadinessSelfTest() -> Bool' \
+  'private func fileTablesAreSoundLocked' \
+  'func fileTablesAreSound() -> Bool' \
   'let borrowed = borrowDescriptionForFD(proc, fd)' \
   'let borrowed = borrowSocketForFD(currentVFSProcess(), fd, required: .write)' \
   'let borrowed = borrowSocketForFD(currentVFSProcess(), fd, required: .read)' \
@@ -425,14 +425,14 @@ for needle in \
   'irq_restore(daif);' \
   'static void heap_init_unlocked(void)' \
   'swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment)' \
-  'bool swiftos_heap_s4c_self_test(void)'; do
+  'bool swiftos_heap_is_sound(void)'; do
   if ! grep -q "$needle" "$RUNTIME_HEAP"; then
     echo "FAIL: S4c kernel heap lock boundary missing $needle." >&2
     exit 1
   fi
 done
 
-if ! grep -q 'swiftos_heap_s4c_self_test' "$IO_HDR"; then
+if ! grep -q 'swiftos_heap_is_sound' "$IO_HDR"; then
   echo "FAIL: S4c heap lock self-test prototype must be exported through io.h." >&2
   exit 1
 fi
@@ -447,7 +447,7 @@ for needle in \
   'private func pkgReserveRecord' \
   'private func pkgCommitRecordNext' \
   'private func pkgPublishInstalledPayload' \
-  'func pkgStoreS4dReadinessSelfTest() -> Bool'; do
+  'func packageStoreIsSound() -> Bool'; do
   if ! grep -q "$needle" "$PKG_SWIFT"; then
     echo "FAIL: S4d package-store lock boundary missing $needle." >&2
     exit 1
@@ -478,7 +478,7 @@ for needle in \
   'func netProbePollEcho() -> Bool' \
   'private func socketAllocLocked' \
   'private func allocEphemeralPortLocked' \
-  'func netS4eReadinessSelfTest() -> Bool'; do
+  'func networkTablesAreSound() -> Bool'; do
   if ! grep -q "$needle" "$NET_SWIFT"; then
     echo "FAIL: S4e network lock boundary missing $needle." >&2
     exit 1

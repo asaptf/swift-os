@@ -52,11 +52,11 @@ func selfTestRun(_ path: StaticString, _ arguments: [StaticString]) -> Int {
 private func checkKernelTables() {
     selfTestCheck(processLiveCount() == 0 && processTablesAreClean(), "process tables are clean")
     selfTestCheck(futexWaitTableIsEmpty(), "futex wait table is empty")
-    selfTestCheck(pmmS4aConcurrencySelfTest(), "page allocator is sound")
-    selfTestCheck(swiftos_heap_s4c_self_test(), "kernel heap is sound")
-    selfTestCheck(vfsS4bReadinessSelfTest(), "file tables are sound")
-    selfTestCheck(pkgStoreS4dReadinessSelfTest(), "package store is sound")
-    selfTestCheck(netS4eReadinessSelfTest(), "network tables are sound")
+    selfTestCheck(pageAllocatorIsSound(), "page allocator is sound")
+    selfTestCheck(swiftos_heap_is_sound(), "kernel heap is sound")
+    selfTestCheck(fileTablesAreSound(), "file tables are sound")
+    selfTestCheck(packageStoreIsSound(), "package store is sound")
+    selfTestCheck(networkTablesAreSound(), "network tables are sound")
 }
 
 private func printLogTail() {

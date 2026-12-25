@@ -285,7 +285,7 @@ func pmmAllocZeroedPage() -> UInt {
 }
 
 #if KERNEL_SELFTEST
-private func pmmS4aExerciseOnePage() -> Bool {
+private func pmmExerciseOnePage() -> Bool {
     let page = pmmAllocPage()
     if page == 0 { return false }
 
@@ -300,19 +300,19 @@ private func pmmS4aExerciseOnePage() -> Bool {
            finalCount == 1
 }
 
-func pmmS4aBoundedStressForCurrentCpu() -> Bool {
+func pmmExerciseFewPages() -> Bool {
     var i = 0
     while i < 8 {
-        if !pmmS4aExerciseOnePage() { return false }
+        if !pmmExerciseOnePage() { return false }
         i += 1
     }
 
     return true
 }
 
-func pmmS4aConcurrencySelfTest() -> Bool {
+func pageAllocatorIsSound() -> Bool {
     let before = pmmFreeCount()
-    if !pmmS4aBoundedStressForCurrentCpu() { return false }
+    if !pmmExerciseFewPages() { return false }
     return pmmFreeCount() == before
 }
 #endif

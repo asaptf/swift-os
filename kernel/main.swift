@@ -29,7 +29,7 @@ private func enableMMU() {
 
 /// Flush the data disk once after datafs is mounted, so the boot log shows whether
 /// fsync() can reach stable media on this machine.
-private func runFsyncProbeD2() {
+private func runDataFlushProbe() {
     if !virtioBlkDataAvailable() { return }
     let rc = virtioBlkDataFlush()
     if rc != 0 {
@@ -47,7 +47,7 @@ private func runFsyncProbeD2() {
 // virtioRngInit binds (over virtio-mmio on QEMU `virt`, or virtio-pci on
 // `-cpu max` / the Hetzner VM), request entropy and confirm bytes came back
 // through the used ring — a full descriptor → avail → notify → used round trip.
-private func runVirtioRngQueueProbeH2() {
+private func runVirtioRngQueueProbe() {
     let page = pmm_alloc_page()
     if page == 0 { return }
     let dst = UnsafeMutablePointer<UInt8>(bitPattern: page)!
@@ -522,7 +522,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     runVirtioBlkProbe() // bring up the disk before the VFS may mount from it
     if virtioRngInit() {
         uartPuts("virtio-rng: runtime entropy ready\n")
-        runVirtioRngQueueProbeH2()
+        runVirtioRngQueueProbe()
     }
     // Always seed the jitter-entropy DRBG: it is the SYS_RANDOM source whenever
     // no virtio-rng device is present (e.g. the Hetzner Cloud ARM VM), keeping
@@ -540,7 +540,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     }
     pkgStoreInit()      // read active package-store generation, if present
     vfsInit()           // serves the read-only base from disk when present
-    runFsyncProbeD2()   // confirm the data-disk durable-sync path
+    runDataFlushProbe() // confirm the data-disk durable-sync path
     espProbe()          // locate the ESP on the GPT boot disk (if attached on mmio)
     runVirtioNetProbe() // virtio-net + sans-IO ARP/ICMP against slirp
     usbProbe()          // bring up the xHCI controller and detect attached devices

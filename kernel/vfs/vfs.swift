@@ -3027,7 +3027,7 @@ private func nodeIsLive(_ node: Int) -> Bool {
 }
 
 #if KERNEL_SELFTEST
-private func vfsS4bAccountingSelfTestLocked() -> Bool {
+private func fileTablesAreSoundLocked() -> Bool {
     vfsAssertLocked()
     if nodes == nil || nodeCount <= 0 || !nodes[0].inUse || !nodes[0].isDir {
         return false
@@ -3182,10 +3182,10 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
 #endif
 
 #if KERNEL_SELFTEST
-func vfsS4bReadinessSelfTest() -> Bool {
+func fileTablesAreSound() -> Bool {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
-    return vfsS4bAccountingSelfTestLocked()
+    return fileTablesAreSoundLocked()
 }
 #endif
 
