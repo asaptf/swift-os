@@ -21,8 +21,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/tests/lib/timeouts.sh"
 SEND_CHAR_DELAY="${ACME_CHAR_DELAY:-0.01}"
 SEND_SEND_DELAY="${ACME_SEND_DELAY:-0.08}"
-# shellcheck source=tests/lib/send_line.sh
-source "$ROOT/tests/lib/send_line.sh"
+# shellcheck source=tests/lib/console_login.sh
+source "$ROOT/tests/lib/console_login.sh"
 # shellcheck source=scripts/host-tools.sh
 source "$ROOT/scripts/host-tools.sh"
 KERNEL="$ROOT/build/kernel.elf"
@@ -40,6 +40,11 @@ command -v "$PYTHON" >/dev/null 2>&1 || { echo "SKIP: python3 not found" >&2; ex
 if [[ ! -x "$OPENSSL" ]]; then
   command -v openssl >/dev/null 2>&1 && OPENSSL="$(command -v openssl)" \
     || { echo "SKIP: openssl not found" >&2; exit 0; }
+fi
+
+# `pkey -check` needs OpenSSL 3; the macOS openssl command is LibreSSL.
+if [[ "$($OPENSSL version)" == LibreSSL* && -x /opt/homebrew/opt/openssl@3/bin/openssl ]]; then
+    OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl
 fi
 
 WORK="$(mktemp -d -t swiftos-acmep.XXXXXX)"
@@ -83,13 +88,29 @@ await() { local marker="$1" max="${2:-30}" log="$3" n=0
   while (( n < max * 10 )); do grep -qF "$marker" "$log" 2>/dev/null && return 0; sleep 0.1; n=$((n + 1)); done
   return 1; }
 
+# Boot and log in as root; fd 3 stays open on the guest console. $1=log
+boot_and_login() {
+  "$QEMU" -M virt -cpu cortex-a72 -m 256M -nographic -no-reboot \
+    -pidfile "$PIDFILE" -global virtio-mmio.force-legacy=false \
+    "${dtb_args[@]}" \
+    -drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on" \
+    -device virtio-blk-device,drive=swosbase \
+    -drive "file=$DATA_IMG,format=raw,if=none,id=swosdata" \
+    -device virtio-blk-device,drive=swosdata \
+    -netdev user,id=n0 -device virtio-net-device,netdev=n0 \
+    -kernel "$KERNEL" <"$INFIFO" >"$1" 2>&1 &
+  QP=$!
+  exec 3<>"$INFIFO"
+  console_login root "$1" "$QP"
+}
+
 # --insecure: this test targets a self-signed mock and checks persistence, not TLS
 # trust; cert verification (now on by default) is covered by acme_verify_test.sh.
 ACMECMD="/bin/acme 10.0.2.2 $PORT /directory $DOMAIN /tmp/www /data/acme --insecure"
 
 # ---- boot 1: issue + persist ----
 LOG1="$WORK/boot1.log"
-boot_and_login "$LOG1" || { echo "FAIL: boot 1 login" >&2; sed 's/\r//' "$LOG1" | tail -40 >&2; exit 1; }
+boot_and_login "$LOG1" || { echo "FAIL: boot 1: $LOGIN_ERROR" >&2; sed 's/\r//' "$LOG1" | tail -40 >&2; exit 1; }
 send_line "$ACMECMD"
 await "acme: certificate obtained" 120 "$LOG1" || true
 send_line "cat /data/acme/$DOMAIN/key.pem"   # dump the on-device key for openssl
@@ -100,7 +121,7 @@ exec 3>&-; stop_qemu
 
 # ---- boot 2: idempotent (cert kept) + account-key reuse (--force re-runs) ----
 LOG2="$WORK/boot2.log"
-boot_and_login "$LOG2" || { echo "FAIL: boot 2 login" >&2; sed 's/\r//' "$LOG2" | tail -40 >&2; exit 1; }
+boot_and_login "$LOG2" || { echo "FAIL: boot 2: $LOGIN_ERROR" >&2; sed 's/\r//' "$LOG2" | tail -40 >&2; exit 1; }
 send_line "$ACMECMD"                          # cert present -> early exit, untouched
 await "acme: certificate already present" 60 "$LOG2" || true
 send_line "$ACMECMD --force"                  # bypass guard -> loads the persisted account key
