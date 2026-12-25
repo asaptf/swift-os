@@ -24,7 +24,7 @@
 - **Real MMU isolation** — one address space per process — with a **capability/principal** security model (authorization is principal + capability mask, never `uid == 0`).
 - **A native Swift userland** — coreutils, an interactive shell, `ps`/`top`, `sshd` — on our own POSIX-like syscall ABI. No Linux ABI, static linking only, no dynamic loader.
 - **An in-kernel TCP/IP stack** — DHCP, TCP, UDP, DNS, HTTP, TLS — with a sans-IO, pure-Swift protocol core.
-- **SMP** — schedules across multiple cores (tested at `-smp 4`) with cross-CPU TLB shootdown and spinlock-protected kernel state (`make smp-test`, `make s5-test`).
+- **SMP** — schedules across multiple cores (tested at `-smp 4`) with cross-CPU TLB shootdown and spinlock-protected kernel state (`make smp-test`, `make smp-readiness-test`).
 - **A three-tier filesystem** — an immutable signed read-only base, a RAM `tmpfs` scratch tier, and a persistent, `fsync`-durable `/data` tier, durable enough to back SQLite (`make datafs-sqlite-test`).
 - **Runs real software** — **nginx** serving HTTPS (`make nginx-test`, `make nginx-tls-test`), and **Node.js 24.16** with bundled **npm** on V8 in `--v8-lite-mode` (jitless, so it needs no RWX pages): `node -e "console.log(6 * 7)"` prints `42` and `npm --version` prints `11.13.0` (`make node-test`, `make npm-test`).
 - **Boots on real hardware** — a bare Hetzner Cloud ARM VM via ACPI + GICv3 + PCIe ECAM/virtio-pci, not just QEMU `virt` (`make hetzner-deploy-test`).
@@ -147,10 +147,10 @@ What exists today, in the order it was built:
   virtio-input device grant discovered and matched`, `drvsvc: OK: virtio input
   discovery metadata surfaced`, `drvsvc: OK: device authority withheld until
   explicit handoff`, and `drvsvc: OK: device grant rights stayed metadata-only`.
-  The aggregate acceptance gate is `make c5-test`. The real handoff followed in
+  The aggregate acceptance gate is `make device-authority-test`. The real handoff followed in
   C5h–C5j: `/bin/inputd` maps the virtio-input MMIO window through its grant,
   drives the virtqueue from userland, and feeds the tty (`make
-  c5-userland-driver-test`). IRQ and DMA-window grants are still roadmap work.
+  userland-driver-test`). IRQ and DMA-window grants are still roadmap work.
 
 - **Threading runtime:** `thread_create`/`futex` (FUTEX_WAIT/FUTEX_WAKE)
   syscalls; EL0 threads share one address space; a futex-based mutex test proves
@@ -177,7 +177,7 @@ What exists today, in the order it was built:
   **Node.js 24.16** cross-built for SwiftOS with bundled **npm**, running on V8 in
   `--v8-lite-mode` (jitless); and a bare-metal **Hetzner Cloud ARM** bring-up (ACPI
   tables, GICv3, PCIe ECAM + virtio-pci, DHCP, headless boot to `sshd`). Gates:
-  `make smp-test`, `s5-test`, `datafs-sqlite-test`, `nginx-test`, `nginx-tls-test`,
+  `make smp-test`, `smp-readiness-test`, `datafs-sqlite-test`, `nginx-test`, `nginx-tls-test`,
   `make node-test`, `make npm-test`, `hetzner-deploy-test`.
 
 ## Philosophy

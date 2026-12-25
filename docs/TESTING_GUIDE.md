@@ -325,15 +325,15 @@ Run the narrowest test that proves the path you changed.
 | LLM HTTP serving | `./tests/llm_serve_test.sh` |
 | Busybox shell compatibility | `./tests/busybox_test.sh` |
 | `vi` serial path | `./tests/vi_test.sh` |
-| Restartable driver-service smoke | `make c5-driver-service-test` |
-| Opaque device-handle handoff | `make c5-device-handle-test` |
-| Virtio-input discovery metadata | `make c5-device-metadata-test` |
-| Device authority envelope | `make c5-device-authority-test` |
-| Metadata-only device grant rights | `make c5-device-rights-test` |
+| Restartable driver-service smoke | `make driver-service-test` |
+| Opaque device-handle handoff | `make driver-service-test` |
+| Virtio-input discovery metadata | `make driver-service-test` |
+| Device authority envelope | `make driver-service-test` |
+| Metadata-only device grant rights | `make device-rights-test` |
 | Device discovery/claim capability gate | `make device-authority-cap-test` |
-| C5 aggregate driver-service readiness | `make c5-test` |
+| C5 aggregate driver-service readiness | `make device-authority-test` |
 | Phase 1 roadmap/test alignment | `make phase1-roadmap-test` |
-| SMP readiness | `make s1-test`, `make s5-test`, or the active milestone target |
+| SMP readiness | `make smp-readiness-test`, `make smp-readiness-test`, or the active milestone target |
 
 When a focused test passes but the full gate fails, the failure is probably in a
 neighboring subsystem or in integration ordering. Keep both results.
@@ -553,32 +553,32 @@ make smp-state-audit
 make smp-mailbox-layout
 make smp-release-guard
 make smp-release-contract
-make smp-s1-preflight
+make smp-preflight
 make smp-test
 make smp-headroom-test
 make smp-uefi-test
-make s4-resource-stress-test
+make resource-stress-test
 make el0-fault-backtrace-test
 make qemu-virt-hardware-map-test
 make smp-cpu-utilization-test
-make s5-test
-make s0c-test
-make s1-test
-make c5-driver-service-test
-make c5-device-handle-test
-make c5-device-metadata-test
-make c5-device-authority-test
-make c5-device-rights-test
-make c5-test
+make smp-readiness-test
+make smp-state-audit
+make smp-readiness-test
+make driver-service-test
+make driver-service-test
+make driver-service-test
+make driver-service-test
+make device-rights-test
+make device-authority-test
 make swpkg-header-integrity-test
 ```
 
 Use the active roadmap milestone to choose the exact target. `smp-release-contract`
-is the review-facing alias for `smp-release-guard`; `s0c-test` is the narrow
-state-audit target. For broad SMP readiness, `make s1-test` covers the S0/S1
-foundation gates and `make s5-test` runs the kernel self-tests and the per-CPU
+is the review-facing alias for `smp-release-guard`; `smp-state-audit` is the narrow
+state-audit target. For broad SMP readiness, `make smp-readiness-test` covers the S0/S1
+foundation gates and `make smp-readiness-test` runs the kernel self-tests and the per-CPU
 utilization gate.
-For broad C5 driver-service/device-authority readiness, use `make c5-test`.
+For broad C5 driver-service/device-authority readiness, use `make device-authority-test`.
 
 ## Self-Tests Inside The Kernel
 

@@ -253,7 +253,7 @@ Acceptance coverage:
 | `ps` | `tests/busybox_test.sh`, `tests/disk_exec_test.sh` |
 | `top` | `./tests/top_test.sh`, `make smp-cpu-utilization-test` |
 | Process placement | `make smp-test` |
-| C5 driver-service/device-authority markers | `make c5-device-authority-test` |
+| C5 driver-service/device-authority markers | `make driver-service-test` |
 
 ## Service Signals
 

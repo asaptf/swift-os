@@ -9,7 +9,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEPLOY_DIR="$ROOT/build/hetzner-deploy"
 EVIDENCE="$DEPLOY_DIR/evidence"
-FIXTURE_KEY="$ROOT/fixtures/ssh/sshd_hc5_ed25519.pub"
+FIXTURE_KEY="$ROOT/fixtures/ssh/sshd_login_ed25519.pub"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 require_file() { [[ -f "$1" ]] || fail "missing file $1"; }

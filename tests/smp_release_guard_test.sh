@@ -30,7 +30,7 @@ SWIFT_USER_C="$ROOT/userland/lib/swift_user.c"
 SWIFT_USER_H="$ROOT/userland/lib/swift_user.h"
 API_REFERENCE="$ROOT/docs/API_REFERENCE.md"
 S4_STRESS_C="$ROOT/userland/resourcestress.c"
-S4_STRESS_TEST="$ROOT/tests/s4_resource_stress_test.sh"
+S4_STRESS_TEST="$ROOT/tests/resource_stress_test.sh"
 SELFTEST_SCHEDULING_SWIFT="$ROOT/kernel/selftest/scheduling.swift"
 SMP_RESOURCE_STRESS_TEST="$ROOT/tests/smp_resource_stress_test.sh"
 SMP_BOOT_TEST="$ROOT/tests/smp_boot_test.sh"
@@ -557,8 +557,8 @@ for needle in \
   '$(BUILD)/user_resourcestress.o: userland/resourcestress.c userland/lib/syscall.h userland/lib/fs.h Makefile' \
   '$(USER_RESOURCESTRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_resourcestress.o userland/user.ld Makefile' \
   'cp $(USER_RESOURCESTRESS_ELF) $(BASE_ROOT)/bin/resourcestress' \
-  'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh' \
-  's4-resource-stress-test: build $(QEMU_DTB_SMP4) base-image'; do
+  'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/resource_stress_test.sh' \
+  'resource-stress-test: build $(QEMU_DTB_SMP4) base-image'; do
   if ! grep -Fq -- "$needle" "$MAKEFILE"; then
     echo "FAIL: S4f resource stress is not wired into Makefile: $needle." >&2
     exit 1

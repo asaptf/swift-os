@@ -21,7 +21,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -out "$B/root/usr/etc/nginx/certs/server.crt" >/dev/null 2>&1
 cp -R build/esp/. "$B/esp/"
 cp build/systemdiskprobe.elf "$B/root/bin/systemdiskprobe"
-cp fixtures/ssh/sshd_hc5_ed25519.pub "$B/root/etc/ssh/authorized_keys"
+cp fixtures/ssh/sshd_login_ed25519.pub "$B/root/etc/ssh/authorized_keys"
 cp base/etc/ssh/ssh_host_ed25519_seed "$B/root/etc/ssh/ssh_host_ed25519_seed"
 cp "${SYSTEM_TEST_SERVICES:-fixtures/swos/services-supervised}" "$B/root/etc/swos/services"
 cp build/kernel-slot.bin "$B/esp/EFI/swift-os/kernelA.bin"

@@ -108,73 +108,73 @@ private let milestones: [Milestone] = [
         id: "S5",
         roadmapNeedle: "S5 aggregate readiness gate (2026-06-10)",
         notesNeedle: "### S5 aggregate readiness gate (DONE, 2026-06-10)",
-        target: "s5-test",
+        target: "smp-readiness-test",
         targetFragments: ["smp-test"],
         markerNeedles: ["CPUs that run processes"],
-        docsNeedles: ["make s5-test"]
+        docsNeedles: ["make smp-readiness-test"]
     ),
     Milestone(
         id: "C5a",
         roadmapNeedle: "### C5a — restartable driver-service supervisor smoke (DONE, 2026-06-10)",
         notesNeedle: "### C5a — restartable driver-service supervisor smoke (DONE, 2026-06-10)",
-        target: "c5-driver-service-test",
-        targetFragments: ["C5_INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
+        target: "driver-service-test",
+        targetFragments: ["INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
         markerNeedles: ["drvsvc: OK: restartable driver service recovered over IPC"],
-        docsNeedles: ["make c5-driver-service-test"]
+        docsNeedles: ["make driver-service-test"]
     ),
     Milestone(
         id: "C5b",
         roadmapNeedle: "### C5b — opaque device-handle handoff scaffold (DONE, 2026-06-10)",
         notesNeedle: "### C5b — opaque device-handle handoff scaffold (DONE, 2026-06-10)",
-        target: "c5-device-handle-test",
-        targetFragments: ["c5-driver-service-test"],
+        target: "driver-service-test",
+        targetFragments: ["driver-service-test"],
         markerNeedles: ["drvsvc: OK: opaque device handle transferred and released"],
-        docsNeedles: ["make c5-device-handle-test"]
+        docsNeedles: ["make driver-service-test"]
     ),
     Milestone(
         id: "C5c",
         roadmapNeedle: "### C5c — virtio-input device discovery and manifest matching (DONE, 2026-06-10)",
         notesNeedle: "### C5c — virtio-input device discovery and manifest matching (DONE, 2026-06-10)",
-        target: "c5-device-discovery-test",
-        targetFragments: ["c5-driver-service-test"],
+        target: "driver-service-test",
+        targetFragments: ["driver-service-test"],
         markerNeedles: ["drvsvc: OK: virtio-input device grant discovered and matched"],
-        docsNeedles: ["make c5-device-discovery-test"]
+        docsNeedles: ["make driver-service-test"]
     ),
     Milestone(
         id: "C5d",
         roadmapNeedle: "### C5d — virtio-input discovery metadata (DONE, 2026-06-10)",
         notesNeedle: "### C5d — virtio-input discovery metadata (DONE, 2026-06-10)",
-        target: "c5-device-metadata-test",
-        targetFragments: ["c5-driver-service-test"],
+        target: "driver-service-test",
+        targetFragments: ["driver-service-test"],
         markerNeedles: ["drvsvc: OK: virtio input discovery metadata surfaced"],
-        docsNeedles: ["make c5-device-metadata-test"]
+        docsNeedles: ["make driver-service-test"]
     ),
     Milestone(
         id: "C5e",
         roadmapNeedle: "### C5e — device authority envelope preflight (DONE, 2026-06-10)",
         notesNeedle: "### C5e — device authority envelope preflight (DONE, 2026-06-10)",
-        target: "c5-device-authority-test",
-        targetFragments: ["c5-driver-service-test"],
+        target: "driver-service-test",
+        targetFragments: ["driver-service-test"],
         markerNeedles: ["drvsvc: OK: device authority withheld until explicit handoff"],
-        docsNeedles: ["make c5-device-authority-test"]
+        docsNeedles: ["make driver-service-test"]
     ),
     Milestone(
         id: "C5f",
         roadmapNeedle: "### C5f — metadata-only device grant rights contract (DONE, 2026-06-10)",
         notesNeedle: "### C5f — metadata-only device grant rights contract (DONE, 2026-06-10)",
-        target: "c5-device-rights-test",
+        target: "device-rights-test",
         targetFragments: ["tests/handle_test.swift", "tests/device_authority_guard_test.sh"],
         markerNeedles: ["drvsvc: OK: device grant rights stayed metadata-only"],
-        docsNeedles: ["make c5-device-rights-test"]
+        docsNeedles: ["make device-rights-test"]
     ),
     Milestone(
         id: "C5",
         roadmapNeedle: "### C5 aggregate readiness gate (DONE, 2026-06-10)",
         notesNeedle: "### C5 aggregate readiness gate (DONE, 2026-06-10)",
-        target: "c5-test",
-        targetFragments: ["c5-device-authority-test", "c5-device-rights-test"],
+        target: "device-authority-test",
+        targetFragments: ["driver-service-test", "device-rights-test"],
         markerNeedles: ["drvsvc: OK: device grant rights stayed metadata-only"],
-        docsNeedles: ["make c5-test"]
+        docsNeedles: ["make device-authority-test"]
     )
 ]
 

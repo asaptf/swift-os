@@ -19,7 +19,7 @@ SSH="${SSH:-ssh}"
 SSHKEY="${SSHKEY:-$ROOT/build/sshkey}"
 HOST_PORT="${SSHD_IPV6_SUPERVISION_HOST_PORT:-$((32000 + ($$ % 11000)))}"
 HOSTFWD_MODE="${SSHD_IPV6_SUPERVISION_HOSTFWD:-auto}"
-KEY_SRC="$ROOT/fixtures/ssh/sshd_hc5_ed25519"
+KEY_SRC="$ROOT/fixtures/ssh/sshd_login_ed25519"
 HOST_SEED_SRC="$ROOT/base/etc/ssh/ssh_host_ed25519_seed"
 
 # shellcheck source=tests/lib/ipv6_hostfwd.sh

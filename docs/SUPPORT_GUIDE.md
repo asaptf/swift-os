@@ -35,8 +35,8 @@ Current supported support targets:
 | Base-image A/B update store | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh`, `./tests/ab_rollback_test.sh` |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, `./tests/uefi_krollback_test.sh` |
 | LLM local and serving inference paths | `./tests/llm_run_test.sh`, `./tests/llm_serve_test.sh` |
-| Driver-service/device-authority smoke (`-smp 4`) | `make c5-device-authority-test` or aggregate `make c5-test` |
-| SMP readiness | milestone-specific SMP targets from [RISK_REMEDIATION_ROADMAP.md](RISK_REMEDIATION_ROADMAP.md), starting with `make s1-test` and the aggregate S5 gate `make s5-test` |
+| Driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` or aggregate `make device-authority-test` |
+| SMP readiness | milestone-specific SMP targets from [RISK_REMEDIATION_ROADMAP.md](RISK_REMEDIATION_ROADMAP.md), starting with `make smp-readiness-test` and the aggregate S5 gate `make smp-readiness-test` |
 
 Current non-support targets:
 
@@ -85,8 +85,8 @@ Then run the narrowest acceptance test that proves the failing path:
 | Base-image A/B update store | `./tests/ab_stage_test.sh`, then `./tests/ab_rollback_test.sh` if rollback is involved |
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, then `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, or `./tests/uefi_krollback_test.sh` for runtime staging, boot-state persistence, confirmation, and rollback |
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
-| Driver-service/device-authority smoke (`-smp 4`) | `make c5-device-authority-test` or aggregate `make c5-test` |
-| SMP readiness | `make s1-test`, `make s5-test`, or the active milestone target |
+| Driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` or aggregate `make device-authority-test` |
+| SMP readiness | `make smp-readiness-test`, `make smp-readiness-test`, or the active milestone target |
 
 If the narrow test passes, record that too. It narrows the problem and prevents
 the next person from retesting the wrong layer.
@@ -109,7 +109,7 @@ that failed, and the first failing line.
 | Package install or repository failure | Package fixture output and `/bin/pkg` transcript | Matching package test from [Package Guide](PACKAGE_GUIDE.md) |
 | Base-image A/B update failure | Stage, activate, confirm, rollback test logs as applicable | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh`, `./tests/ab_rollback_test.sh` |
 | Kernel-slot update failure | ESP build output, loader log, `kernel-state` context if available | Matching `uefi_k*` test from [Update And Rollback Guide](UPDATE_GUIDE.md) |
-| Driver-service/device-authority failure | C5 test output and markers around `drvsvc:` | `make c5-device-authority-test` |
+| Driver-service/device-authority failure | C5 test output and markers around `drvsvc:` | `make driver-service-test` |
 | Documentation mismatch | `make docs-test` output and the exact guide section | `git diff --check`, `make docs-test` |
 
 Example support bundle for a networking issue:
@@ -410,7 +410,7 @@ make package-repo-install-test
 make package-static-host-repo-install-test
 make ports-hosted-url-verify-test
 make package-static-host-dns-repo-install-test
-make c5-device-authority-test
+make driver-service-test
 ```
 
 Mention whether the guest saw `/usr/bin/pkghello`, whether `pkg list` reported
@@ -425,7 +425,7 @@ hosted-URL path used an IP literal or DNS hostname.
 Attach:
 
 ```sh
-make s1-test
+make smp-readiness-test
 SMP_CPUS=4 ./tests/smp_boot_test.sh
 ```
 

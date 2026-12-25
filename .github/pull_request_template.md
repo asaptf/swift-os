@@ -14,7 +14,7 @@
 make build
 make run
 make test
-# plus the focused gate for this area, e.g. make smp-test / nginx-test / c5-test
+# plus the focused gate for this area, e.g. make smp-test / nginx-test / device-authority-test
 ```
 
 **Host:** <!-- macOS Apple Silicon / Linux, QEMU version -->

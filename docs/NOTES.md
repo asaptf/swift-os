@@ -10837,3 +10837,54 @@ Five programs had a code for a name:
 | `/bin/s4stress` | `/bin/resourcestress` |
 
 `uname` reported the version `M8`; it reports `#1`.
+
+### Tests and make targets are named by what they check (2026-12-25)
+
+Test scripts and make targets had milestone codes in their names. They now say what they
+check, and `kernel-style-test` also covers tests, scripts, host tools, the loader and the
+Makefile. A script is named like its target: `cell-create-test` runs
+`tests/cell_create_test.sh`. Several old targets ran the same thing, so there are fewer now.
+
+| Was | Is |
+| --- | --- |
+| `c5-mmio-grant-test` | `mmio-grant-test` |
+| `c5-tty-inject-test` | `tty-inject-test` |
+| `c5-userland-driver-test` | `userland-driver-test` |
+| `c6-cell-accounting-test` | `cell-accounting-test` |
+| `c6-cell-create-test` | `cell-create-test` |
+| `c6-cell-lifecycle-test` | `cell-lifecycle-test` |
+| `c6-cell-namespace-test` | `cell-namespace-test` |
+| `c6-cell-service-test` | `cell-service-test` |
+| `c7-cell-handlecap-test` | `cell-handle-cap-test` |
+| `c7-cell-pagecap-test` | `cell-page-cap-test` |
+| `c7-cell-realservice-test` | `cell-kv-supervisor-test` |
+| `c7-cell-supervisor-test` | `cell-supervisor-test` |
+| `h3-ramdisk-test` | `uefi-ramdisk-test` |
+| `h4-ssh-pci-test` | `ssh-pci-test` |
+| `h5-acpi-test` | `acpi-boot-test` |
+| `ns1-net-grant-test` | `net-grant-test` |
+| `ns2-net-driver-test` | `net-driver-test` |
+| `ns3-net-service-test` | `net-service-test` |
+| `qw2-blocking-ipc-test` | `ipc-blocking-test` |
+| `qw4-badge-test` | `ipc-badge-test` |
+| `qw5-rights-intersection-test` | `ipc-rights-test` |
+| `s4-resource-stress-test` | `resource-stress-test` |
+| `sc2-join-test` | `swiftcube-join-test` |
+| `v1-volume-test` | `volume-mount-test` |
+| `v2-anchor-test` | `volume-root-uuid-test` |
+| `v2-label-test` | `volume-label-test` |
+| `v2-manifest-test` | `volume-manifest-test` |
+| `v3-deny-test` | `mount-deny-test` |
+| `v3-mount-test` | `mount-runtime-test` |
+| `v3-persist-test` | `mount-persist-test` |
+| `v4-pci-test` | `volume-pci-test` |
+| `la1-service-test` | `userland-service-test` |
+| `smp-s1-preflight` | `smp-preflight` |
+| `c5-driver-service-test`, `c5-device-handle-test`, `c5-device-discovery-test`, `c5-device-metadata-test`, `c5-device-authority-test` | `driver-service-test` |
+| `c5-device-rights-test` | `device-rights-test` |
+| `c5-test` | `device-authority-test` |
+| `s0-test`, `s1-test`, `s5-test` | `smp-readiness-test` |
+| `s0c-test` | `smp-state-audit` |
+
+`smp-readiness-test` runs everything that `s1-test` and `s5-test` ran. The SSH fixture key
+`sshd_hc5_ed25519` is `sshd_login_ed25519`. The `SC` codes of SwiftCube are still in use.

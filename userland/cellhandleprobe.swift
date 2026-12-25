@@ -12,7 +12,7 @@
 //   4. an UNCAPPED (global) member — the supervisor itself — opens well past `cap`
 //      handles unaffected, so the guard is a no-op for the common case.
 // Then it releases the opener, reaps it, and destroys the cell. The boot test
-// (tests/c7_cell_handlecap_test.sh) asserts on the "cellhandleprobe: OK" marker.
+// (tests/cell_handle_cap_test.sh) asserts on the "cellhandleprobe: OK" marker.
 
 private let rightRead: UInt32 = 1 << 0
 private let rightWrite: UInt32 = 1 << 1

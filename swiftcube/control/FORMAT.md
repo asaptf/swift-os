@@ -4,7 +4,7 @@ This note records the on-wire formats and the identity/lease scheme delivered in
 **SC2** (node join over mTLS with bootstrap tokens and TTL leases). It complements
 the cubestore (`swiftcube/cubestore/FORMAT.md`) and Raft (`swiftcube/raft/FORMAT.md`)
 notes. Everything here is Foundation-free Embedded Swift; the host control-test
-(`make control-test`) and the on-device gate (`make sc2-join-test`) link the same
+(`make control-test`) and the on-device gate (`make swiftcube-join-test`) link the same
 control sources.
 
 ## 1. Identity & PKI (kubeadm-style)

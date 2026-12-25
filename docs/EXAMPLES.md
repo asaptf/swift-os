@@ -621,8 +621,8 @@ This proves the current restartable service shape, virtio-input discovery
 metadata, opaque device-grant transfer, and withheld hardware authority for the
 metadata-only `virtio-input-meta.0` grant this demo claims. The real keyboard
 driver is a separate path: `/bin/inputd` receives a mappable MMIO grant for
-`virtio-input.0` and runs the virtqueue in userland (`make c5-mmio-grant-test`,
-`make c5-userland-driver-test`, `make c5-tty-inject-test`). IRQ and DMA grants
+`virtio-input.0` and runs the virtqueue in userland (`make mmio-grant-test`,
+`make userland-driver-test`, `make tty-inject-test`). IRQ and DMA grants
 do not exist yet. A broad headless boot without a QEMU
 keyboard device exercises the same lifecycle through the `pseudo-input.0`
 fallback and emits
@@ -631,13 +631,13 @@ fallback and emits
 Equivalent automated check:
 
 ```sh
-make c5-device-authority-test
+make driver-service-test
 ```
 
 The automated gate boots with `-smp 4`, attaches a QEMU virtio keyboard, and
 checks the same serial markers.
-`make c5-device-discovery-test` and `make c5-device-handle-test` are aliases of
-`make c5-driver-service-test`, which runs the same lifecycle without the QEMU
+`make driver-service-test` and `make driver-service-test` are aliases of
+`make driver-service-test`, which runs the same lifecycle without the QEMU
 keyboard device and without the authority checks.
 
 ## 17. Run The Full Gate

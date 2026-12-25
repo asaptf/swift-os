@@ -72,7 +72,7 @@ The checked gates boot QEMU with four CPUs:
 
 ```sh
 make smp-test
-make s4-resource-stress-test
+make resource-stress-test
 ```
 
 `make run` still boots one CPU for speed. These gates are correctness evidence,
@@ -362,13 +362,13 @@ supervises `/bin/drvinputd`, exchanges endpoint IPC, restarts the service, and
 verifies recovery:
 
 ```sh
-make c5-device-authority-test
+make driver-service-test
 ```
 
 That smoke claims the metadata-only `virtio-input-meta.0` grant. The real
 handoff landed in C5h–C5j: `virtio-input.0` carries an MMIO grant, and
 `/bin/inputd` owns the keyboard virtqueue from EL0 while the kernel skips its
-own driver (`make c5-mmio-grant-test`, `make c5-userland-driver-test`). IRQ and
+own driver (`make mmio-grant-test`, `make userland-driver-test`). IRQ and
 DMA grants do not exist yet; the block driver, the primary NIC, and the TCP/IP
 stack still run in the kernel.
 

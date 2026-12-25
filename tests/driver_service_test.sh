@@ -4,7 +4,7 @@
 #
 # Runs /bin/drvsvcdemo as root: a supervisor starts /bin/drvinputd twice, talks to
 # it only over endpoints, hands it an input device grant, and takes the grant back
-# when the service stops. With C5_INPUT_DEVICE=1 (the default) the grant is the
+# when the service stops. With INPUT_DEVICE=1 (the default) the grant is the
 # virtio-input window; with 0 there is no such device and the pseudo one is used.
 
 set -u
@@ -14,7 +14,7 @@ SMP_CPUS="${SMP_CPUS:-4}"
 # shellcheck source=tests/lib/guest_shell.sh
 source "$ROOT/tests/lib/guest_shell.sh"
 
-if [[ "${C5_INPUT_DEVICE:-1}" == "1" ]]; then
+if [[ "${INPUT_DEVICE:-1}" == "1" ]]; then
   device="virtio-input"
   guest_boot -device virtio-keyboard-device
 else

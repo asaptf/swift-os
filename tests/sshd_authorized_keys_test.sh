@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SSHKEY="${SSHKEY:-$ROOT/build/sshkey}"
 SSH_KEYGEN="${SSH_KEYGEN:-ssh-keygen}"
 HOST_PORT="${SSHD_HOST_PORT:-$((28000 + ($$ % 16000)))}"
-DENY_KEY="$ROOT/fixtures/ssh/sshd_hc5_ed25519"
+DENY_KEY="$ROOT/fixtures/ssh/sshd_login_ed25519"
 
 [[ -f "$ROOT/build/kernel.elf" ]] || { echo "FAIL: build/kernel.elf missing (make build)" >&2; exit 2; }
 [[ -f "$DENY_KEY" ]] || { echo "FAIL: $DENY_KEY missing" >&2; exit 2; }

@@ -9,7 +9,7 @@
 //   3. cell_destroy is refused (EBUSY) while members are still live;
 //   4. after the members are released (pipe barrier EOF) and reaped, cell_destroy
 //      frees the CellId, the cell's accounting is zero, and the CellId is reusable.
-// The boot test (tests/c6_cell_lifecycle_test.sh) asserts on the "cellcapprobe: OK" marker.
+// The boot test (tests/cell_lifecycle_test.sh) asserts on the "cellcapprobe: OK" marker.
 
 private let rightRead: UInt32 = 1 << 0
 private let rightWrite: UInt32 = 1 << 1

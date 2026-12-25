@@ -297,7 +297,7 @@ Risk note: GICv2 on QEMU virt with >4 or 8 CPUs has known limitations in real si
   reserved SGI/IPI so the S5f gate is not dependent on a timer tick waking a CPU
   sleeping in `wfi`; secondary timer preemption is gated by active+run masks and
   rejects the stop mask while the gate closes.
-- S5 aggregate readiness gate (2026-06-10): `make s5-test` now runs the S5a-S5f
+- S5 aggregate readiness gate (2026-06-10): `make smp-readiness-test` now runs the S5a-S5f
   focused gates in order, giving reviews one aggregate runtime-readiness command
   while preserving the narrow milestone targets.
 - S5g permanent ungate (2026-07-10): after the restricted S2h–S5f demos close
@@ -308,7 +308,7 @@ Risk note: GICv2 on QEMU virt with >4 or 8 CPUs has known limitations in real si
   home CPUs proves the *default* path covers the scheduler set and leaves
   secondaries online for ordinary userland (init, threads, LLM workers).
   Interactive/graphical boots that skip the demos enable the same path before
-  `runInit`. Gate: `make s5-ungate-test` / `make s5-test` (markers
+  `runInit`. Gate: `make s5-ungate-test` / `make smp-readiness-test` (markers
   `CPUs that run processes` + covered/fallback).
 - S5 self-tests replaced (2026-12-24): the staged S2h-S5g demos and their focused
   `s5-*` targets are gone. `kernel/selftest/` checks the live scheduler instead, with
@@ -328,7 +328,7 @@ separate leverage track.
   readiness message, sends a command, receives an event, stops the service, and
   repeats the flow with a fresh generation.
 - The boot path requires `C5a OK: restartable driver service recovered over IPC`;
-  `make c5-driver-service-test` is the focused `-smp 4` direct-boot gate.
+  `make driver-service-test` is the focused `-smp 4` direct-boot gate.
 - Non-goals: C5a does not grant MMIO, IRQ, DMA, or real virtio-input ownership to
   userland yet. C5b/C5 proper still owns the device-handle and real driver
   extraction work.
@@ -346,7 +346,7 @@ separate leverage track.
   busy while the service owns the grant, stops the service, and reclaims the
   device after release.
 - The boot path requires `C5b OK: opaque device handle transferred and released`;
-  `make c5-device-handle-test` is the focused direct-boot gate.
+  `make driver-service-test` is the focused direct-boot gate.
 - Non-goals: C5b still does not expose MMIO mapping, IRQ endpoints, DMA windows,
   or real virtio-input ownership. The next C5 slice should make discovery
   manifest matching executable and then begin moving a non-boot-critical driver
@@ -368,8 +368,8 @@ separate leverage track.
   `C5c OK: virtio-input device grant discovered and matched` when the focused
   QEMU keyboard path is present. The broad headless boot still emits
   `C5c OK: device discovery manifest matched pseudo input`.
-- `make c5-device-discovery-test` attaches QEMU `virtio-keyboard-device` and
-  runs the focused `-smp 4` acceptance gate; `make c5-device-handle-test`
+- `make driver-service-test` attaches QEMU `virtio-keyboard-device` and
+  runs the focused `-smp 4` acceptance gate; `make driver-service-test`
   remains a compatibility alias for the same C5 driver-service gate.
 - Non-goals: C5c still does not grant userland MMIO mappings, IRQ endpoints, or
   DMA windows, and the in-kernel virtio-input path still owns the actual input
@@ -388,7 +388,7 @@ separate leverage track.
 - `/bin/drvsvcdemo` and `/bin/drvinputd` accept both the synthetic fallback and
   discovered virtio-input metadata, and the focused boot gate requires
   `C5d OK: virtio input discovery metadata surfaced`.
-- `make c5-device-metadata-test` is the focused `-smp 4` gate. It attaches a
+- `make driver-service-test` is the focused `-smp 4` gate. It attaches a
   QEMU virtio keyboard while preserving the headless fallback lifecycle tests.
 - Non-goals: C5d still does not map MMIO into userland, deliver IRQs as
   endpoints, create DMA windows, or replace the in-kernel virtio-input driver.
@@ -401,7 +401,7 @@ separate leverage track.
 - `/bin/drvsvcdemo` and `/bin/drvinputd` reject device metadata that advertises
   MMIO/IRQ/DMA authority before the kernel implements the corresponding handoff.
   The smoke path emits `C5e OK: device authority withheld until explicit handoff`.
-- `make c5-device-authority-test` is the focused `-smp 4` gate. It attaches a
+- `make driver-service-test` is the focused `-smp 4` gate. It attaches a
   QEMU virtio keyboard and proves that discovered metadata remains metadata-only.
 - Non-goals: C5e does not choose the first real authority type or move the
   virtio-input queue to userland. It creates the guardrail for that next step.
@@ -415,7 +415,7 @@ separate leverage track.
 - `/bin/drvsvcdemo` now emits
   `C5f OK: device grant rights stayed metadata-only` after proving the grant can
   be inspected and transferred but cannot be duplicated.
-- `make c5-device-rights-test` runs the host handle vocabulary test plus a
+- `make device-rights-test` runs the host handle vocabulary test plus a
   static guard that the VFS claim path uses the shared metadata-only rights
   helper and that the C5 runtime marker is wired into the focused driver-service
   smoke.
@@ -441,17 +441,17 @@ separate leverage track.
 
 ### C5 aggregate readiness gate (DONE, 2026-06-10)
 
-- `make c5-test` is the review-facing aggregate for the C5 driver-service and
+- `make device-authority-test` is the review-facing aggregate for the C5 driver-service and
   device-authority readiness slice. It names the existing C5a-C5g focused gates
-  in order: `c5-driver-service-test`, `c5-device-handle-test`,
-  `c5-device-discovery-test`, `c5-device-metadata-test`,
-  `c5-device-authority-test`, `c5-device-rights-test`, and
+  in order: `driver-service-test`, `driver-service-test`,
+  `driver-service-test`, `driver-service-test`,
+  `driver-service-test`, `device-rights-test`, and
   `device-authority-cap-test`.
 - The aggregate preserves the narrow gates for targeted debugging while giving
   broader reviews a single command that covers restartable supervision, opaque
   device grants, discovery metadata, withheld hardware authority, the
   metadata-only rights contract, and guest denial before grant minting.
-- The full `make test` gate now runs `make c5-test`, and
+- The full `make test` gate now runs `make device-authority-test`, and
   `make stability-coverage-test` statically guards the required memory/resource,
   hardware/SMP, security/isolation, update/rollback, package, network, C5, and
   UEFI coverage categories. The hardware/SMP category includes an executable
@@ -473,8 +473,8 @@ separate leverage track.
   discoverable `virtio-input-meta.0` that preserves the metadata-only negative-path
   coverage (legacy `drvsvcdemo`/`drvinputd` and the LA2 `devicemmapprobe` EACCES
   refusal). See `docs/NOTES.md` (C5h) for the full rationale.
-- Acceptance: `make c5-mmio-grant-test` requires
-  `C5h OK: MMIO 0x<base> mapped from userland, MAGIC verified`; `make c5-test` and
+- Acceptance: `make mmio-grant-test` requires
+  `C5h OK: MMIO 0x<base> mapped from userland, MAGIC verified`; `make device-authority-test` and
   `make device-mmio-map-test` stay green. The kernel's polled keyboard driver still
   owns the device at C5h (both read the same read-only ID registers); the kernel
   exit is C5i and userland TTY injection is C5j.
@@ -494,7 +494,7 @@ separate leverage track.
   IRQ delivery yet); the C5i self-test does a bounded used-ring drain.
 - The supervisor hands the device to every generation, so a kill+restart genuinely
   re-claims, re-maps, and re-initializes the live device — recovery, not just first
-  init. Acceptance: `make c5-userland-driver-test`
+  init. Acceptance: `make userland-driver-test`
   (`C5i OK: userland virtio-input driver initialized and recovered`).
 - Intentional transitional regression: the kernel no longer feeds virtio-input
   keystrokes to the tty, so the graphical-window keyboard is dead until C5j restores
@@ -513,7 +513,7 @@ separate leverage track.
   decodes evdev key presses (shared `virtio_input_user.swift` core) and injects each
   byte into the tty, yielding 1 ms between polls. A no-op (clean exit) on boards with
   no virtio-input device, so it is safe to list unconditionally.
-- Acceptance: `make c5-tty-inject-test` QMP `send-key`s "guest<Enter>" into the
+- Acceptance: `make tty-inject-test` QMP `send-key`s "guest<Enter>" into the
   virtio device and asserts `C5j OK: TTY bytes injected from userland driver` plus
   console-login advancing to the `Password:` prompt (a full username line read driven
   by injected keys). `make run` interactive keyboard works again.
@@ -542,7 +542,7 @@ TCP/socket stack is a separate long-horizon epic, out of NS1–NS3 scope.
   window, claimed by name (non-discoverable, to keep the legacy C5 demo's discovery
   contract intact). `/bin/netmmapprobe` claims it, maps the window, and reads the
   device identity + config MAC from userland — coexisting with the live kernel NIC.
-- Acceptance: `make ns1-net-grant-test` requires `NS1 OK: virtio-net MMIO mapped from
+- Acceptance: `make net-grant-test` requires `NS1 OK: virtio-net MMIO mapped from
   userland, MAC … DEVID verified` plus the kernel net stack staying up (ICMP echo).
 - Non-goals: NS1 does not run a userland NIC driver, does not touch the kernel net
   path, and does not move any socket/TCP logic.
@@ -555,7 +555,7 @@ TCP/socket stack is a separate long-horizon epic, out of NS1–NS3 scope.
   virtqueues entirely from EL0 (per-page `virt_to_phys`, no contiguity assumption),
   and does an ARP round-trip against slirp — proving real TX and RX from userland
   without disturbing the primary kernel NIC. `maxDevices` 4→6.
-- Acceptance: `make ns2-net-driver-test` (two virtio-net devices) requires the NS2 OK
+- Acceptance: `make net-driver-test` (two virtio-net devices) requires the NS2 OK
   ARP-reply marker plus the primary kernel NIC's ICMP echo reply.
 - Non-goals: NS2 does not make the driver persistent/restartable (NS3), does not use
   a shmring data plane yet, and does not touch the kernel net path or socket layer.
@@ -569,7 +569,7 @@ TCP/socket stack is a separate long-horizon epic, out of NS1–NS3 scope.
   `/bin/netsvc-demo` (the supervisor/client) creates the channel, spawns netsvc across
   two generations, and relays an ARP request/reply through it, proving kill+restart
   recovery over the same data plane.
-- Acceptance: `make ns3-net-service-test` (two virtio-net devices) requires the gen-1
+- Acceptance: `make net-service-test` (two virtio-net devices) requires the gen-1
   and gen-2 relayed-ARP-reply markers, the restart marker, `NS3 OK`, and the primary
   kernel NIC's ICMP echo. No-op on the single-NIC profile.
 - Non-goals: NS3 does not replace the in-kernel TCP/socket stack (a separate
@@ -600,7 +600,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
   free. Gated on `capProcessInspect`. `vfsHandleCount(slot:)` supplies the per-process
   handle count. Children already inherit the parent's `CellId`; everything runs in
   `globalCell` today.
-- Acceptance: `make c6-cell-accounting-test` — the `/bin/cellstatprobe` boot probe
+- Acceptance: `make cell-accounting-test` — the `/bin/cellstatprobe` boot probe
   forks 3 children (pipe-barrier liveness, no timing race), asserts the aggregate grew
   by exactly 3 live processes (and pages + handles grew), then that reaping them
   reclaims the charge (`processes` back to baseline). Single-core and `-smp 4`; wired
@@ -622,7 +622,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
   cannot name the cell (EBADF). The child inherits explicit handles (same ABI as
   `spawn_handles_async`) and is re-tagged into the cell, so its resources charge to
   the new domain, not globalCell.
-- Acceptance: `make c6-cell-create-test` — the `/bin/cellcreateprobe` supervisor
+- Acceptance: `make cell-create-test` — the `/bin/cellcreateprobe` supervisor
   refuses a spawn without the handle, creates cell 2, launches `/bin/cellchild` into
   it, and asserts via cell_stat that the child is charged to cell 2 (not globalCell)
   and reclaimed on reap. Single-core + `-smp 4`; wired into `make test`.
@@ -638,7 +638,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
   resolves `/` within the subtree and any path outside (including the global root)
   is refused by the existing `isDescendant` check. No separate per-cell mount table
   — pure C3 reuse.
-- Acceptance: `make c6-cell-namespace-test` — `/bin/cellnsprobe` creates a cell
+- Acceptance: `make cell-namespace-test` — `/bin/cellnsprobe` creates a cell
   rooted at /www and launches `/bin/cellnschild`; the child resolves a file inside
   the root but is refused /etc/motd and `/`, while the default cell stays unconfined.
   The existing C3 confinement markers (boot_test.sh) stay green. Single-core + `-smp
@@ -657,7 +657,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
   bumped (monotonic) so the dangling control handle resolves stale — the `.cell`
   handle carries a generation stamp validated on every resolve, closing the
   slot-reuse confused-deputy hole.
-- Acceptance: `make c6-cell-lifecycle-test` — `/bin/cellcapprobe` caps a cell, spawns
+- Acceptance: `make cell-lifecycle-test` — `/bin/cellcapprobe` caps a cell, spawns
   until the cap refuses, enumerates the members, proves destroy is EBUSY while live,
   then reaps + frees the CellId and reuses it (stale handle rejected). Single-core +
   `-smp 4`; C6a–C6c + the C3 markers stay green; wired into `make test`.
@@ -674,7 +674,7 @@ userland supervisor (docs/CAPABILITIES.md §5 — **no fat in-kernel `Cell` obje
   round-trip, confirms `cell_stat` charges the service to the cell, then stops +
   reaps it and `cell_destroy`s the cell. The service proves its own isolation on
   startup (a path outside /www is denied; the ungranted fd 0 is absent).
-- Acceptance: `make c6-cell-service-test` — the cell-assembly + the service's two
+- Acceptance: `make cell-service-test` — the cell-assembly + the service's two
   isolation proofs + the pong round-trip + `processes=1` + clean teardown + `C6e OK`.
   Single-core + `-smp 4`; wired into `make test`.
 
@@ -705,7 +705,7 @@ service into a cell (C7d).
   Out of scope (documented): the demand-paged file-fault path and device MMIO map still
   charge the cell but are not hard-refused — the refusal lives on the anonymous-growth
   syscalls a service uses to balloon.
-- Acceptance: `make c7-cell-pagecap-test` — `/bin/cellgrowprobe` caps a cell, launches
+- Acceptance: `make cell-page-cap-test` — `/bin/cellgrowprobe` caps a cell, launches
   `/bin/cellgrower` into it; the grower `sbrk`s until refused (cap bites mid-member),
   confirms `mmap` is also refused (cross-path), and the supervisor asserts
   `cell_stat.residentPages <= cap` while an uncapped global member grows past `cap`
@@ -721,7 +721,7 @@ service into a cell (C7d).
   aggregate count is refused with **EMFILE**. Delegation paths (spawn-grant install, IPC
   handle transfer) are deliberately NOT capped — authority handed in, not self-growth.
   globalCell + uncapped cells short-circuit (zero cost).
-- Acceptance: `make c7-cell-handlecap-test` — `/bin/cellhandleprobe` caps a cell + launches
+- Acceptance: `make cell-handle-cap-test` — `/bin/cellhandleprobe` caps a cell + launches
   `/bin/cellopener`; the opener `open()`s until refused (EMFILE), the supervisor asserts
   `cell_stat.handles <= cap`, and an uncapped global member opens past `cap` handles
   unaffected. Single-core + `-smp 4`; wired into `make test`.
@@ -737,7 +737,7 @@ service into a cell (C7d).
   then the loop halts. Each cell carries the C7a page cap + C7b handle cap. (Chosen per
   review: dedicated supervisor; demo service in C7c, real service in C7d; CPU budget
   deferred.)
-- Acceptance: `make c7-cell-supervisor-test` — the gen-up / fault / fresh-CellId /
+- Acceptance: `make cell-supervisor-test` — the gen-up / fault / fresh-CellId /
   accounting-reset / bounded-crash-loop markers + `C7c OK`. Single-core + `-smp 4`; wired
   into `make test`.
 
@@ -753,7 +753,7 @@ service into a cell (C7d).
   are generous (pageCap 4096 / handleCap 16) so a real service is not strangled — C7a's
   intra-member page cap correctly trapped kv at the first too-tight value (96), recorded as
   the lesson.
-- Acceptance: `make c7-cell-realservice-test` — round-trip + isolation + fresh-cell restart
+- Acceptance: `make cell-kv-supervisor-test` — round-trip + isolation + fresh-cell restart
   + fresh-state + clean teardown markers + `C7d OK`. Single-core + `-smp 4`; wired into
   `make test`. **C7 arc complete (C7a–C7d).**
 
@@ -1017,7 +1017,7 @@ base (`0x4000_0000`) match.
   `base.img` from the ESP into RAM (below 2 GiB) and hands the kernel a ramdisk
   via a new x4/x5 entry ABI; `kernel/fs/ramdisk.swift` + the VFS mount the
   read-only base from RAM (preferring a virtio-blk base when one is attached, so
-  `-kernel` boots are unchanged). Acceptance: `make h3-ramdisk-test` boots the
+  `-kernel` boots are unchanged). Acceptance: `make uefi-ramdisk-test` boots the
   GPT disk under UEFI on the Hetzner profile (virtio-scsi boot disk, no
   virtio-blk) to `swift-os login:` with no block driver bound. See `docs/NOTES.md`
   H3. H0–H3 now boot the real-target device model end-to-end to login.
@@ -1026,14 +1026,14 @@ base (`0x4000_0000`) match.
   device-feature negotiation, and device-config/MAC reads). Also fixed a GICv3
   SPI-delivery bug (SPIs must be put in Group 1 via `GICD_IGROUPR`; the UART RX /
   NIC IRQs were silent — H1 had only exercised the PPI timer + SGIs). Acceptance:
-  `make h4-ssh-pci-test` boots GICv3 with the NIC + RNG on PCIe, gets a DHCP lease
+  `make ssh-pci-test` boots GICv3 with the NIC + RNG on PCIe, gets a DHCP lease
   over virtio-net-pci, autostarts `/bin/sshd`, and a host OpenSSH client runs a
   bounded `/bin/id` end-to-end (publickey auth, exec status 0). See `docs/NOTES.md`
   H4. H0–H4 now boot the Hetzner device model end-to-end and are SSH-reachable.
 - **H5** (DONE, this branch): boot on ACPI firmware. The loader forwards the RSDP
   (x6); `kernel/arch/aarch64/acpi.swift` parses RSDP→XSDT→MADT (GIC + CPUs), MCFG
   (ECAM), SPCR (UART), FADT (PSCI), all MMU-off (the tables sit high in RAM).
-  `platformInit` prefers ACPI over the FDT. Acceptance: `make h5-acpi-test` boots
+  `platformInit` prefers ACPI over the FDT. Acceptance: `make acpi-boot-test` boots
   the Hetzner device model and the kernel derives gic/redist/uart/ecam + CPU
   topology + PSCI from ACPI (no DTB), then the whole stack comes up on those
   values (GICv3, secondary CPU via PSCI, virtio-pci, DHCP), with two CPUs and
@@ -1112,7 +1112,7 @@ test, committed, review before the next):
   The virtio-blk scan now records every SWDATAFS disk (`blkDataDevices[]`), not just
   the first; `vfsMountDataFs` mounts the second as datafs volume 1 under `/mnt/data1`
   (a distinct instance, scan-ordered — pre-V2 there is no on-disk label). Acceptance
-  met: `make v1-volume-test` boots TWO data disks, writes the same filename to `/data`
+  met: `make volume-mount-test` boots TWO data disks, writes the same filename to `/data`
   and `/mnt/data1` with different content (a shared store would alias them), proves a
   `/data`-only file is absent on volume 1, and that both volumes read back their own
   content after reboot. Single-core; the existing D0–D3 datafs gates stay green.
@@ -1123,7 +1123,7 @@ test, committed, review before the next):
     now picks the root `/data` disk by IDENTITY — the first **unlabeled** datafs disk
     — and mounts every **labeled** disk at `/mnt/<label>`, so /data and the storage
     volumes are deterministic regardless of scan/attach order. Acceptance:
-    `make v2-label-test` boots with the labeled disk attached FIRST and still mounts
+    `make volume-label-test` boots with the labeled disk attached FIRST and still mounts
     it at `/mnt/media` (not `/data`), the file written there survives reboot, and the
     volume UUID is non-zero and identical across reboot. D0–D3 + V1 stay green.
   - **V2b** (DONE, 2026-06-27): the declarative mount manifest `/data/.system/mounts`
@@ -1135,7 +1135,7 @@ test, committed, review before the next):
     mountpoint must be `/mnt/<name>` (single, path-safe component — `/bin`, `/etc`,
     `..` are refused), the mountpoint dir must be empty (never overmount), and
     `datafsMount` only (re)formats a disk carrying the `SWDATAFS` magic (a non-blank
-    unknown disk is never auto-formatted). Acceptance: `make v2-manifest-test` —
+    unknown disk is never auto-formatted). Acceptance: `make volume-manifest-test` —
     3 boots prove auto-mount → manifest remap (`media` → `/mnt/store`, the file
     follows the disk, `/mnt/media` gone) → guardrail refusal (`media /etc/evil`
     refused, the disk left unmounted, `/etc` untouched). D0–D3 + V1 + V2a stay green.
@@ -1146,7 +1146,7 @@ test, committed, review before the next):
     (`datafsPeekUuid`), and on first boot formats the first blank UNLABELED disk as
     the root stamping the pinned UUID (`datafsMount(..., usePinned:)`) instead of a
     generated one. No pin => the V2a default (first unlabeled). Acceptance:
-    `make v2-anchor-test` (needs `dtc` to bake the pin into a DTB) — two blank
+    `make volume-root-uuid-test` (needs `dtc` to bake the pin into a DTB) — two blank
     unlabeled disks; boot 1 (order A,B) formats the pinned root + writes an anchor
     file; boot 2 SWAPS the disk order and the pinned disk is still `/data` (same
     UUID, anchor file present), proving the anchor beats scan order. D0–D3 + V1 +
@@ -1168,16 +1168,16 @@ test, committed, review before the next):
     like `device_claim`; runtime graft of an enumerated-but-unmounted SWDATAFS volume
     by label/UUID selector into a free datafs slot; subtree teardown + slot release on
     unmount; busy (open fd / cwd in the subtree) → `EBUSY`, computed on demand;
-    RO/RW + `FORMAT_IF_BLANK` flags. `/bin/mountprobe` + `make v3-mount-test`. D0–D3 +
+    RO/RW + `FORMAT_IF_BLANK` flags. `/bin/mountprobe` + `make mount-runtime-test`. D0–D3 +
     V1 + V2a + V2b + V2c stay green. See `docs/NOTES.md` (V3a).
   - **V3b** (DONE, 2026-06-28): the `PERSIST` flag writes the `<label> /mnt/<name>` entry
     through to `/data/.system/mounts` (`persistMountEntry`, label-keyed + idempotent), so
     the V2b authoritative-manifest path re-mounts it on reboot. Needs a labeled volume.
-    `/bin/mountprobe ... persist` + `make v3-persist-test`. See `docs/NOTES.md` (V3b).
+    `/bin/mountprobe ... persist` + `make mount-persist-test`. See `docs/NOTES.md` (V3b).
   - **V3c** (DONE, 2026-06-28): the unprivileged-principal `EACCES` acceptance — both
     `mount` and `unmount` are `capConsole`-gated (the gate sits before any mount work,
     so a denied mount creates nothing), while a still-privileged caller mounts the same
-    volume. `/bin/mountprobe denytest` (drops `capConsole` via `login`) + `make v3-deny-test`.
+    volume. `/bin/mountprobe denytest` (drops `capConsole` via `login`) + `make mount-deny-test`.
   - **V3 complete (V3a–V3c).** Runtime mount/unmount converges on the same
     `/data/.system/mounts` table the V2b boot path reads (PERSIST writes through);
     busy mounts are refused; the surface is capability-gated. Next: **V4** (real
@@ -1196,7 +1196,7 @@ test, committed, review before the next):
     registers each with `isPci` + its stored transport, and classifies `SWDATAFS` disks
     into `blkDataDevices[]` exactly like the mmio scan; device-selection guards became
     transport-aware (`blkActiveUsable` replaces the `blkMmio == 0` sentinel). `make
-    v4-pci-test` boots a `virtio-blk-pci` data volume, mounts it, reads/writes it, and
+    volume-pci-test` boots a `virtio-blk-pci` data volume, mounts it, reads/writes it, and
     it survives reboot — while `/data` stays on virtio-mmio. Full D0–D3 + V1–V3 + the H2
     `virtio-pci-test` stay green. See `docs/NOTES.md` (V4b).
   - **V4 complete (V4a + V4b).** A Hetzner Cloud Volume (virtio-blk-pci) mounts through

@@ -13,7 +13,7 @@
 //   4. an UNCAPPED (global) member — the supervisor itself — grows well past `cap`
 //      pages unaffected, so the guard is a no-op for the common case.
 // Then it releases the grower, reaps it, and destroys the cell. The boot test
-// (tests/c7_cell_pagecap_test.sh) asserts on the "cellgrowprobe: OK" marker.
+// (tests/cell_page_cap_test.sh) asserts on the "cellgrowprobe: OK" marker.
 //
 // pageCap sizing: every process's base resident charge is ELF load pages plus
 // userStackPages (currently 512 = 2 MiB; raised for npm deep call stacks). The

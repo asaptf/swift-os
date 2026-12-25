@@ -99,8 +99,8 @@ guarantee from roadmap language.
 | Explicit handle inheritance is attenuated | Run the spawn demo path or acceptance test | Child receives only listed handles and requested rights | `./tests/spawn_self_exec_test.sh` |
 | IPC handle transfer moves ownership | Run the socket-transfer acceptance test | Sender fd is cleared and receiver gets the transferred handle | `./tests/ipc_socket_transfer_test.sh` |
 | Device authority minting is capability-gated | Log in as `guest`, then run `/bin/deviceauthdemo` | Discovery and claim both fail with access denied | `make device-authority-cap-test` |
-| Metadata-only grants stay metadata-only | Run the C5 device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make c5-device-authority-test` |
-| Mappable grants reach a userland driver | Run the MMIO grant and userland driver gates | The driver maps its device window, and the kernel stops driving the keyboard | `make c5-mmio-grant-test`, `make c5-userland-driver-test` |
+| Metadata-only grants stay metadata-only | Run the C5 device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make driver-service-test` |
+| Mappable grants reach a userland driver | Run the MMIO grant and userland driver gates | The driver maps its device window, and the kernel stops driving the keyboard | `make mmio-grant-test`, `make userland-driver-test` |
 | W^X memory policy is enforced | Run `/bin/mmapdemo` or the acceptance test | RW mapping can become RX, but RWX is rejected | `./tests/mmap_test.sh` |
 | Package content remains read-only and verified | Install or mount package fixtures, then run the package smoke | Payloads execute from read-only `/usr` paths and repository metadata is verified | `make package-overlay-test`, `make package-repo-install-test` |
 
@@ -447,12 +447,12 @@ Security properties:
 Acceptance evidence:
 
 ```sh
-make c5-device-metadata-test
-make c5-mmio-grant-test
-make c5-userland-driver-test
+make driver-service-test
+make mmio-grant-test
+make userland-driver-test
 ```
 
-`make c5-device-discovery-test` and `make c5-device-handle-test` remain
+`make driver-service-test` and `make driver-service-test` remain
 compatible aliases through the same driver-service harness.
 
 ## Sudo And Setuid
@@ -618,7 +618,7 @@ make build
 ./tests/swift_chmodown_test.sh
 ./tests/spawn_self_exec_test.sh
 ./tests/ipc_socket_transfer_test.sh
-make c5-device-metadata-test
+make driver-service-test
 ./tests/mmap_test.sh
 make package-overlay-test
 ```

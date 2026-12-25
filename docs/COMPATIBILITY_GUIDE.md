@@ -108,7 +108,7 @@ Workload:
 | QEMU `virt`, `-smp 4` | Acceptance-tested hardening profile | Covers CPU bring-up, per-CPU telemetry, and processes and threads on every CPU |
 | QEMU `virt`, framebuffer/input | Smoke-tested | Used by graphical and busybox `vi` smoke paths |
 | VirtualBox ARM | Best effort | Board profile exists; see [VIRTUALBOX.md](VIRTUALBOX.md) |
-| ACPI-only ARM VM (Hetzner Cloud CAX topology: GICv3, PCIe ECAM, virtio-pci/scsi) | Deploy-tested | `make h5-acpi-test`, `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
+| ACPI-only ARM VM (Hetzner Cloud CAX topology: GICv3, PCIe ECAM, virtio-pci/scsi) | Deploy-tested | `make acpi-boot-test`, `make hetzner-deploy-test`; see [HETZNER_DEPLOYMENT.md](HETZNER_DEPLOYMENT.md) |
 
 ### Not Supported Now
 
@@ -510,8 +510,8 @@ Partly. C5h grants a supervised userland driver real MMIO authority through
 keystrokes into the tty; it is a default boot service. NS2 runs a userland
 virtio-net driver on a secondary NIC. IRQ endpoints and DMA windows are not
 granted yet, and the main NIC, block devices, and TCP/IP stack stay in the
-kernel. Proofs: `make c5-mmio-grant-test`, `make c5-userland-driver-test`,
-`make c5-tty-inject-test`, `make ns2-net-driver-test`.
+kernel. Proofs: `make mmio-grant-test`, `make userland-driver-test`,
+`make tty-inject-test`, `make net-driver-test`.
 
 ### Can I use TLS for production trust decisions?
 
@@ -548,7 +548,7 @@ Use the narrowest test that proves the compatibility path you changed.
 | Package overlay/store/repository | `make package-overlay-test`; `make package-store-test`; `make package-repo-install-test`; `make package-static-host-repo-install-test`; `make package-static-host-dns-repo-install-test` |
 | Login or capabilities | `./tests/console_login_test.sh`, `./tests/cap_enforce_test.sh` |
 | Network service | Service-specific network test plus `./tests/virtio_net_test.sh` |
-| Driver-service/device-authority smoke | `make c5-device-authority-test` |
+| Driver-service/device-authority smoke | `make driver-service-test` |
 | LLM serving | `./tests/llm_serve_test.sh` |
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | SMP scheduling | `make smp-test` |

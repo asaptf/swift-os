@@ -13,7 +13,7 @@
 //   4. closes the pipe so the children hit EOF and exit, reaps them;
 //   5. re-reads cell_stat and asserts the process count is back to baseline —
 //      a reaped process's charge is removed from the domain.
-// The boot test (tests/c6_cell_accounting_test.sh) asserts on the "cellstatprobe: OK" marker.
+// The boot test (tests/cell_accounting_test.sh) asserts on the "cellstatprobe: OK" marker.
 
 private let globalCellRaw: UInt32 = 1   // matches kernel globalCell = CellId(raw: 1)
 private let childCount = 3

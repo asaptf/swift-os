@@ -3,7 +3,7 @@
 # el0_fault_backtrace_test.sh — EL0 stack-overflow fault report with backtrace.
 #
 # Boots a dedicated base image with /bin/stackovf as root's login shell (same
-# pattern as tests/s4_resource_stress_test.sh). That avoids the interactive
+# pattern as tests/resource_stress_test.sh). That avoids the interactive
 # busybox ash path: this checkout's build/busybox.elf is a deliberate CI binary
 # used to reproduce a separate recursion bug and may fault on launch.
 #

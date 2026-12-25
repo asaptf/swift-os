@@ -36,7 +36,7 @@ LOG="$WORK/serial.log"
 MONITOR="$WORK/monitor.log"
 : > "$LOG"
 cp "$FIXTURE" "$WORK/system.img"
-cp "$ROOT/fixtures/ssh/sshd_hc5_ed25519" "$WORK/login-key"
+cp "$ROOT/fixtures/ssh/sshd_login_ed25519" "$WORK/login-key"
 chmod 600 "$WORK/login-key"
 "$ROOT/build/sshkey" known-host --host "[127.0.0.1]:$SSH_PORT" \
   --seed-file "$ROOT/base/etc/ssh/ssh_host_ed25519_seed" > "$WORK/known_hosts"

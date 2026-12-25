@@ -30,7 +30,7 @@ Use this guide with:
 
 | Area | Current behavior |
 | --- | --- |
-| Hardware profile | QEMU `virt` with `virtio-net-device` over virtio-mmio; `virtio-net-pci` in the Hetzner-shaped PCI profile (`./tests/h4_ssh_pci_test.sh`) |
+| Hardware profile | QEMU `virt` with `virtio-net-device` over virtio-mmio; `virtio-net-pci` in the Hetzner-shaped PCI profile (`./tests/ssh_pci_test.sh`) |
 | Link mode | QEMU user networking, also called slirp; cloud virtio-net DHCP is the first deployment target |
 | Guest IPv4 | DHCPv4 lease when offered; fallback `10.0.2.15` for QEMU slirp |
 | Host/gateway alias | DHCP router option when offered; fallback `10.0.2.2` |
@@ -86,7 +86,7 @@ need a login context with `capNet`, so the examples below assume `root`.
 | Inspect guest network status | Outbound-only profile | `/bin/netinfo` | None | `make netinfo-test` |
 | Exercise TLS runtime path | Outbound-only profile | `/bin/tlsget 10.0.2.2 44310 localhost` | Start the host TLS 1.3 test server | `./tests/tls_test.sh` |
 | Exercise SSH client transport | Outbound-only profile | `/bin/ssh 10.0.2.2 <port>` | Start a host OpenSSH `sshd`; attach virtio-rng for runtime entropy proof | `./tests/ssh_transport_test.sh`, `./tests/ssh_runtime_entropy_test.sh` |
-| Exercise SSHD remote command | SSHD profile | Autostart from `/etc/swos/services`; manual `/bin/sshd` for custom ports | `ssh -i fixtures/ssh/sshd_hc5_ed25519 -p <host-port> root@127.0.0.1 /bin/id` | `./tests/sshd_transport_test.sh` |
+| Exercise SSHD remote command | SSHD profile | Autostart from `/etc/swos/services`; manual `/bin/sshd` for custom ports | `ssh -i fixtures/ssh/sshd_login_ed25519 -p <host-port> root@127.0.0.1 /bin/id` | `./tests/sshd_transport_test.sh` |
 | Exercise SSHD IPv6 listener | SSHD IPv6 profile | Custom `/etc/swos/services` containing `sshd6`; manual `/bin/sshd -6` | Host OpenSSH over `::1` when QEMU IPv6 hostfwd is available | `make sshd-ipv6-listener-test` |
 | Exercise SSHD deploy candidate | SSHD deploy profile | Temporary image with static IPv6, deploy SSHD seeds, deploy `authorized_keys`, `sshd6`, and virtio-rng | Host OpenSSH over `::1` when QEMU IPv6 hostfwd is available; serial `/bin/netinfo` always runs | `make sshd-deploy-preflight-test` |
 | Exercise Hetzner deploy handoff bundle | SSHD deploy profile | Same temporary static-IPv6 SSHD image with evidence capture enabled | Verify manifest, hashes, serial log, public key material, and omitted private seeds | `make hetzner-deploy-bundle-test` |
@@ -523,7 +523,7 @@ build/sshkey known-host \
   > build/swift-os-sshd-known-hosts
 
 ssh -F /dev/null -vvv -p 2222 \
-  -i fixtures/ssh/sshd_hc5_ed25519 \
+  -i fixtures/ssh/sshd_login_ed25519 \
   -o BatchMode=yes \
   -o IdentitiesOnly=yes \
   -o PasswordAuthentication=no \
@@ -729,7 +729,7 @@ Run the narrowest proof for the path you changed:
 | Listener restart and rebind | `./tests/tcp_relisten_test.sh` |
 | Closing with unacknowledged data (loss, small windows, silent peers), connecting when the handshake loses segments | `make tcp-close-loss-test` |
 | Guest-to-host TCP by DNS name | `./tests/tcpget_by_name_test.sh` |
-| SSH over virtio-net-pci (Hetzner profile) | `./tests/h4_ssh_pci_test.sh` |
+| SSH over virtio-net-pci (Hetzner profile) | `./tests/ssh_pci_test.sh` |
 | IPv6 link-local/NDP | `./tests/ipv6_smoke_test.sh` |
 | IPv6 TCP path | `./tests/ipv6_tcp_echo_test.sh` |
 | IPv6 UDP path | `./tests/ipv6_udp_echo_test.sh` |

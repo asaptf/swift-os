@@ -71,8 +71,8 @@ let notes = read("docs/NOTES.md")
 
 let docsTestBody = targetBody("docs-test", in: makefile)
 let fullTestBody = targetBody("test", in: makefile)
-let c5Body = targetBody("c5-test", in: makefile)
-let s5Body = targetBody("s5-test", in: makefile)
+let c5Body = targetBody("device-authority-test", in: makefile)
+let s5Body = targetBody("smp-readiness-test", in: makefile)
 
 require(docsTestBody, "$(MAKE) stability-coverage-test", "docs-test")
 require(makefile, "stability-coverage-test:", "Makefile")
@@ -83,7 +83,7 @@ private let fullGateGroups = [
         needles: [
             "tests/page_allocator_test.swift",
             "$(MAKE) page-allocator-refcount-lifecycle-test",
-            "./tests/s4_resource_stress_test.sh",
+            "./tests/resource_stress_test.sh",
             "./tests/smp_resource_stress_test.sh",
             "./tests/threads_test.sh",
             "./tests/mmap_test.sh"
@@ -114,7 +114,7 @@ private let fullGateGroups = [
             "./tests/signed_image_test.sh",
             "./tests/ab_rollback_test.sh",
             "./tests/uefi_krollback_test.sh",
-            "$(MAKE) c5-test"
+            "$(MAKE) device-authority-test"
         ]
     ),
     CoverageGroup(
@@ -178,26 +178,26 @@ for group in fullGateGroups {
     requireGroup(group, in: fullTestBody, label: "make test")
 }
 
-require(c5Body, "c5-driver-service-test", "c5 aggregate")
-require(c5Body, "c5-device-authority-test", "c5 aggregate")
-require(c5Body, "c5-device-rights-test", "c5 aggregate")
+require(c5Body, "driver-service-test", "c5 aggregate")
+require(c5Body, "driver-service-test", "c5 aggregate")
+require(c5Body, "device-rights-test", "c5 aggregate")
 require(c5Body, "device-authority-cap-test", "c5 aggregate")
 require(s5Body, "smp-test", "s5 aggregate")
 require(makefile, "qemu-virt-hardware-map-test:", "Makefile focused hardware map")
 require(makefile, "page-allocator-refcount-lifecycle-test:", "Makefile focused page allocator lifecycle")
 require(makefile, "tests/page_allocator_refcount_lifecycle_test.swift", "Makefile focused page allocator lifecycle")
 require(makefile, "smp-resource-stress-test:", "Makefile focused resource stress")
-require(makefile, "s4-resource-stress-test:", "Makefile focused resource stress")
-require(makefile, "c5-device-authority-test:", "Makefile focused device authority")
+require(makefile, "resource-stress-test:", "Makefile focused resource stress")
+require(makefile, "driver-service-test:", "Makefile focused device authority")
 require(makefile, "device-authority-cap-test:", "Makefile focused device authority capability")
 require(makefile, "tests/device_authority_cap_test.sh", "Makefile focused device authority capability")
 require(makefile, "swpkg-header-integrity-test:", "Makefile focused package integrity")
 
 for doc in [testingGuide, configReference] {
     require(doc, "make test", "testing/config docs")
-    require(doc, "make c5-test", "testing/config docs")
-    require(doc, "make s5-test", "testing/config docs")
-    require(doc, "make s4-resource-stress-test", "testing/config docs")
+    require(doc, "make device-authority-test", "testing/config docs")
+    require(doc, "make smp-readiness-test", "testing/config docs")
+    require(doc, "make resource-stress-test", "testing/config docs")
     require(doc, "make qemu-virt-hardware-map-test", "testing/config docs")
     require(doc, "make swpkg-header-integrity-test", "testing/config docs")
 }

@@ -10,7 +10,7 @@
 //      accounting domain and NOT to globalCell (the child blocks on a pipe barrier,
 //      so the measurement is race-free);
 //   4. releasing the barrier + reaping the child reclaims the new cell's charge.
-// The boot test (tests/c6_cell_create_test.sh) asserts on the "cellcreateprobe: OK" marker.
+// The boot test (tests/cell_create_test.sh) asserts on the "cellcreateprobe: OK" marker.
 
 private let globalCellRaw: UInt32 = 1
 private let rightRead: UInt32 = 1 << 0

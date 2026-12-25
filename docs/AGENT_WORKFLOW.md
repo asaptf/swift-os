@@ -56,7 +56,7 @@ no amount of parallelism recovers.
 | Property | Why an agent needs it | Mechanism in SwiftOS | Status |
 | --- | --- | --- | --- |
 | **Deterministic** | The agent must attribute a failure to its own change, not to environment drift. Provenance must be checkable, not assumed. | Immutable signed base image, hash-identified and content-addressed; no mutable root updates | [Base Image](BASE_IMAGE.md), [Update Store](UPDATE_STORE.md) — exists |
-| **Disposable** | Cheap create/destroy makes "one fresh environment per test" affordable, which is what removes shared-state flakiness. | Cell = read-only base + private tmpfs scratch + resource domain; explicit teardown | [Capabilities](CAPABILITIES.md) §5–§6 — kernel side exists (`make c6-cell-create-test`) |
+| **Disposable** | Cheap create/destroy makes "one fresh environment per test" affordable, which is what removes shared-state flakiness. | Cell = read-only base + private tmpfs scratch + resource domain; explicit teardown | [Capabilities](CAPABILITIES.md) §5–§6 — kernel side exists (`make cell-create-test`) |
 | **Safely isolated** | An agent executes code it just generated. Confinement must not rest on "root inside the sandbox." | One address space per process, capability/principal authorization, namespace-root confinement | [Security Guide](SECURITY_GUIDE.md), [Architecture](ARCHITECTURE.md) — exists |
 | **Machine-legible** | The agent is the reader. It needs an oracle ("is it ready, is it healthy, what changed"), not screen-scraping and sleeps. | Readiness/liveness probes, endpoints loop, kernel counters, structured log markers | [Observability Guide](OBSERVABILITY_GUIDE.md), [SwiftCube Design](SWIFTCUBE_DESIGN.md) §5, §8 — partial; see §5 |
 

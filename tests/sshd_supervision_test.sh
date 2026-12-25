@@ -20,7 +20,7 @@ QEMU="${QEMU:-qemu-system-aarch64}"
 SSH="${SSH:-ssh}"
 SSHKEY="${SSHKEY:-$ROOT/build/sshkey}"
 HOST_PORT="${SSHD_HOST_PORT:-$((30000 + ($$ % 14000)))}"
-KEY_SRC="$ROOT/fixtures/ssh/sshd_hc5_ed25519"
+KEY_SRC="$ROOT/fixtures/ssh/sshd_login_ed25519"
 HOST_SEED_SRC="$ROOT/base/etc/ssh/ssh_host_ed25519_seed"
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }

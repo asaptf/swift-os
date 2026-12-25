@@ -57,9 +57,9 @@ source, then follow its Makefile rule and acceptance test.
 | Security context and confinement | `userland/securitydemo.c`, `userland/identitydemo.c` | `security_info`, `login`, `confine`, capability bits | `./tests/fs_syscalls_test.sh`, `make boot-test`, `./tests/cap_enforce_test.sh`, `./tests/console_login_test.sh` |
 | IPC endpoint and handle transfer | `userland/ipc_sockxfer.c` | `endpoint_create`, `ipc_send`, `ipc_recv`, transfer rights | `./tests/ipc_socket_transfer_test.sh` |
 | Synchronous request/reply IPC | `userland/ipc_call_test.c` | `ipc_call`, `ipc_reply_recv`, reply-port correlation | `make ipc-call-test` |
-| Endpoint badges (client tagging) | `userland/ipc_badge.c` | `ipc_badge`, `ipc_recv_badged`, send-capability badge | `make qw4-badge-test` |
-| Opaque device discovery and grants | `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `device_discover`, `device_claim`, `device_info`, endpoint handle transfer | `make c5-device-authority-test` |
-| Cells: isolate + supervise a service | `userland/cell-supervisor.swift`, `userland/cell-kv-supervisor.swift` | `cell_create` (root + page/handle caps), `cell_spawn`, `cell_stat`, `cell_pids`, `cell_destroy` | `make c6-cell-service-test`, `make c7-cell-supervisor-test`, `make c7-cell-realservice-test` |
+| Endpoint badges (client tagging) | `userland/ipc_badge.c` | `ipc_badge`, `ipc_recv_badged`, send-capability badge | `make ipc-badge-test` |
+| Opaque device discovery and grants | `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `device_discover`, `device_claim`, `device_info`, endpoint handle transfer | `make driver-service-test` |
+| Cells: isolate + supervise a service | `userland/cell-supervisor.swift`, `userland/cell-kv-supervisor.swift` | `cell_create` (root + page/handle caps), `cell_spawn`, `cell_stat`, `cell_pids`, `cell_destroy` | `make cell-service-test`, `make cell-supervisor-test`, `make cell-kv-supervisor-test` |
 | UDP or TCP service | `userland/udpecho.swift`, `userland/tcpecho.swift`, `userland/httpd.swift` | socket helpers, `swiftos_bind`, `swiftos_accept`, `swiftos_poll` | `./tests/udp_echo_test.sh`, `./tests/tcp_echo_test.sh`, `./tests/httpd_test.sh` |
 | Network status preflight | `userland/netinfo.swift` | `netinfo`, `swiftos_netinfo_refresh`, `swiftos_net_*` | `make netinfo-test` |
 | DNS, TCP, or TLS client | `userland/nslookup.swift`, `userland/tcpget.swift`, `userland/tlsget.swift` | `swiftos_resolve`, `swiftos_connect`, `swiftos_read`, `swiftos_write` | `./tests/dns_test.sh`, `./tests/tcp_connect_test.sh`, `./tests/tls_test.sh` |
@@ -605,8 +605,8 @@ heap bridge `swiftos_sbrk` (the previous-break primitive alongside
 The persistent restart/FDIR pattern (C7c) and a real in-tree service hosted in a
 cell (C7d, `/bin/kv` over pipes) are shown in `userland/cell-supervisor.swift` and
 `userland/cell-kv-supervisor.swift`; assembly + one-service-per-cell is
-`userland/cellsvcprobe.swift`. Acceptance: `make c6-cell-service-test`,
-`make c7-cell-supervisor-test`, `make c7-cell-realservice-test`.
+`userland/cellsvcprobe.swift`. Acceptance: `make cell-service-test`,
+`make cell-supervisor-test`, `make cell-kv-supervisor-test`.
 
 ## Device Grants
 
@@ -756,11 +756,11 @@ if (n == 4 && received_fd >= 0) {
 The complete checked-in example is `userland/drvsvcdemo.c` supervising
 `userland/drvinputd.c`. For the mappable path (`device_mmap`, `virt_to_phys`,
 `tty_inject`) see `userland/svc-input.swift` and `userland/inputd.swift`, gated
-by `make c5-mmio-grant-test`, `make c5-userland-driver-test`, and
-`make c5-tty-inject-test`. `make c5-device-authority-test` validates the discovery
+by `make mmio-grant-test`, `make userland-driver-test`, and
+`make tty-inject-test`. `make driver-service-test` validates the discovery
 metadata, withheld-authority envelope, handoff, busy-claim, and release markers
 under `-smp 4`.
-`make c5-device-discovery-test` and `make c5-device-handle-test` remain
+`make driver-service-test` and `make driver-service-test` remain
 compatible aliases for the same harness.
 
 ## Terminal API
@@ -2009,7 +2009,7 @@ one booting acceptance path:
 | Filesystem and native Swift file tools | `kernel/vfs/vfs.swift`, `userland/lib/fs.h`, `userland/lib/swift_user.h` | `./tests/swift_fileops_test.sh`, `./tests/swift_ls_test.sh`, `make boot-test` |
 | Terminal and signals | `userland/lib/termios.h`, `kernel/tty/tty.swift`, `kernel/signal/signal.swift` | `make boot-test`, focused interactive smoke where needed |
 | IPC endpoint transfer | `kernel/vfs/handle.swift`, `kernel/vfs/vfs.swift`, `userland/lib/syscall.h` | `./tests/ipc_socket_transfer_test.sh`, `make boot-test` |
-| Device discovery and grants | `kernel/vfs/vfs.swift`, `userland/lib/syscall.h`, `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `make c5-device-authority-test` |
+| Device discovery and grants | `kernel/vfs/vfs.swift`, `userland/lib/syscall.h`, `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `make driver-service-test` |
 | Threads and futexes | `kernel/sched/futex.swift`, `userland/lib/swift_user.h` | `./tests/threads_test.sh`, `make boot-test` |
 | C compat pthreads | `userland/compat/pthread.h`, `userland/compat/stubs.c`, `userland/pthreadprobe.c` | `make pthread-test`, `make boot-test` |
 | C compat semaphores and rwlocks | `userland/compat/pthread.h`, `userland/compat/semaphore.h`, `userland/compat/stubs.c`, `userland/threadsyncprobe.c` | `make threadsync-test`, `make boot-test` |

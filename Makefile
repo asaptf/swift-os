@@ -864,12 +864,12 @@ BASE_EXEC_ELFS := \
 
 .PHONY: ncurses ncurses-test glib glib-test mc mc-test bash bash-test zsh zsh-test ports-test
 .PHONY: ports-mc-stack-test ports-bash-test ports-zsh-test
-.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test h3-ramdisk-test h4-ssh-pci-test h5-acpi-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test uefi-kinstall-test uefi-os-install-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test v1-volume-test v2-label-test v2-manifest-test v2-anchor-test v3-mount-test v3-persist-test v3-deny-test v4-pci-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test qw4-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-s1-preflight smp-test smp-resource-stress-test smp-headroom-test smp-uefi-test s4-resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test s5-test c5-test c5-mmio-grant-test c5-userland-driver-test c5-tty-inject-test ns1-net-grant-test ns2-net-driver-test ns3-net-service-test c5-driver-service-test la1-service-test c5-device-handle-test c5-device-discovery-test c5-device-metadata-test c5-device-authority-test c5-device-rights-test device-authority-cap-test s0-test s0c-test s1-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
-.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test h3-ramdisk-test h4-ssh-pci-test h5-acpi-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test v1-volume-test v2-label-test v2-manifest-test v2-anchor-test v3-mount-test v3-persist-test v3-deny-test v4-pci-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test qw4-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-s1-preflight smp-test smp-resource-stress-test smp-headroom-test smp-uefi-test s4-resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test s5-test c5-test c5-mmio-grant-test c5-userland-driver-test c5-tty-inject-test c6-cell-accounting-test c6-cell-create-test c6-cell-namespace-test c6-cell-lifecycle-test c6-cell-service-test c7-cell-pagecap-test c7-cell-handlecap-test c7-cell-supervisor-test c7-cell-realservice-test ns1-net-grant-test ns2-net-driver-test ns3-net-service-test c5-driver-service-test la1-service-test c5-device-handle-test c5-device-discovery-test c5-device-metadata-test c5-device-authority-test c5-device-rights-test device-authority-cap-test s0-test s0c-test s1-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
-.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test h3-ramdisk-test h4-ssh-pci-test h5-acpi-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test uefi-kinstall-test uefi-os-install-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test qw4-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-s1-preflight smp-test fs-syscalls-test procmax-test smp-resource-stress-test smp-headroom-test smp-uefi-test s4-resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test s5-test c5-test c5-mmio-grant-test c5-userland-driver-test c5-tty-inject-test ns1-net-grant-test ns2-net-driver-test ns3-net-service-test c5-driver-service-test la1-service-test c5-device-handle-test c5-device-discovery-test c5-device-metadata-test c5-device-authority-test c5-device-rights-test device-authority-cap-test s0-test s0c-test s1-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
-.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test h3-ramdisk-test h4-ssh-pci-test h5-acpi-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test qw4-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-s1-preflight smp-test procmax-test smp-resource-stress-test smp-headroom-test smp-uefi-test s4-resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test s5-test c5-test c5-mmio-grant-test c5-userland-driver-test c5-tty-inject-test c6-cell-accounting-test c6-cell-create-test c6-cell-namespace-test c6-cell-lifecycle-test c6-cell-service-test c7-cell-pagecap-test c7-cell-handlecap-test c7-cell-supervisor-test c7-cell-realservice-test ns1-net-grant-test ns2-net-driver-test ns3-net-service-test c5-driver-service-test la1-service-test c5-device-handle-test c5-device-discovery-test c5-device-metadata-test c5-device-authority-test c5-device-rights-test device-authority-cap-test s0-test s0c-test s1-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
+.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test uefi-ramdisk-test ssh-pci-test acpi-boot-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test uefi-kinstall-test uefi-os-install-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test volume-mount-test volume-label-test volume-manifest-test volume-root-uuid-test mount-runtime-test mount-persist-test mount-deny-test volume-pci-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test ipc-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-preflight smp-test smp-resource-stress-test smp-headroom-test smp-uefi-test resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test smp-readiness-test device-authority-test mmio-grant-test userland-driver-test tty-inject-test net-grant-test net-driver-test net-service-test driver-service-test userland-service-test device-rights-test device-authority-cap-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
+.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test uefi-ramdisk-test ssh-pci-test acpi-boot-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test volume-mount-test volume-label-test volume-manifest-test volume-root-uuid-test mount-runtime-test mount-persist-test mount-deny-test volume-pci-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test ipc-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-preflight smp-test smp-resource-stress-test smp-headroom-test smp-uefi-test resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test smp-readiness-test device-authority-test mmio-grant-test userland-driver-test tty-inject-test cell-accounting-test cell-create-test cell-namespace-test cell-lifecycle-test cell-service-test cell-page-cap-test cell-handle-cap-test cell-supervisor-test cell-kv-supervisor-test net-grant-test net-driver-test net-service-test driver-service-test userland-service-test device-rights-test device-authority-cap-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
+.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test uefi-ramdisk-test ssh-pci-test acpi-boot-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test uefi-kinstall-test uefi-os-install-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test ipc-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-preflight smp-test fs-syscalls-test procmax-test smp-resource-stress-test smp-headroom-test smp-uefi-test resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test smp-readiness-test device-authority-test mmio-grant-test userland-driver-test tty-inject-test net-grant-test net-driver-test net-service-test driver-service-test userland-service-test device-rights-test device-authority-cap-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
+.PHONY: build run debug gdb test docs-test host-test ci-fast release-manifest ci-test errno-test cubestore-test swiftcube-test phase1-roadmap-test api-complete-examples-test examples-verification-test stability-coverage-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test signed-image-test panic-loop-test spinlock-misuse-test qemu-virt-hardware-map-test log-export-test clock-test gicv3-test virtio-pci-test uefi-ramdisk-test ssh-pci-test acpi-boot-test hetzner-data-pci-test hetzner-deploy-test crond-test reboot-test os-stage-test os-update-test os-confirm-test os-coordinate-test os-coordinate-activate-test datafs-test datafs-fsync-test datafs-write-error-test datafs-sqlite-test nginx-test nginx-data-test nginx-tls-test site-seed-test site-bundle-test site-update-test acme-mock-test acme-persist-test acme-verify-test tls-verify-test tls-truststore-test mprotect-test largemmap-test mmapreserve-test mapfixed-test pthread-test futex-test threadsync-test select-test eventfd-test ipc-badge-test pty-test ptysig-test console-ctrlc-test shell-background-test epoll-test uvwake-test uvsem-test uvmutex-test uvthreadname-test uvthreadstack-test uvbarrier-test uvcond-test uvsocketpair-test uvsignal-test uvatfork-test signal-test socket-test usb-xhci-test smp-state-audit smp-mailbox-layout smp-release-guard smp-release-contract smp-preflight smp-test procmax-test smp-resource-stress-test smp-headroom-test smp-uefi-test resource-stress-test saturation-test saturation-smp-test edge-stress-test el0-fault-backtrace-test httpd-load-test smp-cpu-utilization-test llm-smp-test smp-readiness-test device-authority-test mmio-grant-test userland-driver-test tty-inject-test cell-accounting-test cell-create-test cell-namespace-test cell-lifecycle-test cell-service-test cell-page-cap-test cell-handle-cap-test cell-supervisor-test cell-kv-supervisor-test net-grant-test net-driver-test net-service-test driver-service-test userland-service-test device-rights-test device-authority-cap-test sshkey ssh-transport-test sshd-transport-test sshd-usr-bin-exec-test sshd-sftp-test sshd-sftp-write-test sshd-interactive-test sshd-host-key-rotation-test sshd-kex-seed-test sshd-authorized-keys-test sshd-supervision-test init-restart-rate-test sshd-runtime-entropy-test net-static-ipv6-test model clean tools-check newlib busybox busybox-check uefi uefi-run disk disk-run hetzner-run base-image syspack syspack-test swpkg swpkg-header-integrity-test sitepack sitepack-test swsite-test pkgstore pkgrepo swport ports-catalog-test ports-recipe-test ports-lua-repo-fixture ports-zlib-repo-fixture ports-bzip2-repo-fixture ports-zstd-repo-fixture ports-xz-repo-fixture ports-libarchive-repo-fixture ports-ca-certificates-repo-fixture ports-openssl-repo-fixture ports-pcre2-repo-fixture ports-tzdata-repo-fixture ports-curl-repo-fixture ports-rsync-repo-fixture rsync-test ports-nginx-repo-fixture ports-sqlite-repo-fixture node-configure-probe ports-seed-repo-fixture ports-static-host-publish ports-hosted-url-verify ports-hosted-url-verify-test package-fixture package-store-fixture package-repo-fixture package-overlay-test package-store-test package-local-install-fixture package-lua-install-fixture package-local-install-test package-remove-test package-repo-install-test package-lua-repo-install-test package-ports-seed-repo-install-test package-static-host-repo-install-test package-static-host-dns-repo-install-test package-hosted-url-install-test
 .PHONY: efi-memmap-test
-.PHONY: uvrwlock-test qw2-blocking-ipc-test ipc-call-test qw5-rights-intersection-test
+.PHONY: uvrwlock-test ipc-blocking-test ipc-call-test ipc-rights-test
 .PHONY: uvspawn-test
 .PHONY: virtio-transport-test
 .PHONY: uvkeyonce-test
@@ -1105,7 +1105,7 @@ $(BUILD)/user_datafsfaultprobe.o: userland/datafsfaultprobe.swift userland/lib/s
 $(BUILD)/user_datafsunlinkprobe.o: userland/datafsunlinkprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/datafsunlinkprobe.swift -o $@
 
-# V3: runtime mount/unmount driver (invokes SYS_mount/SYS_unmount for v3-mount-test).
+# V3: runtime mount/unmount driver (invokes SYS_mount/SYS_unmount for mount-runtime-test).
 $(BUILD)/user_mountprobe.o: userland/mountprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/mountprobe.swift -o $@
 
@@ -2278,7 +2278,7 @@ cubestore-test: | $(BUILD)/.dir
 # message bus, driving a trivial replicated state machine. The Raft core reuses
 # cubestore's Foundation-free seams (Bytes/ByteIO/Crc32, AppendLog/SnapshotStore);
 # only the simulator + test harness use Foundation. Covers cases 1,4-8,11.
-.PHONY: raft-test store-test control-test slet-test scheduler-test probe-test endpoints-test lb-test proxy-test volume-test sc2-join-test
+.PHONY: raft-test store-test control-test slet-test scheduler-test probe-test endpoints-test lb-test proxy-test volume-test swiftcube-join-test
 # Seams shared with cubestore (compiled once per test target to avoid duplicate
 # symbols when both cores are linked together).
 CUBESTORE_SEAMS = \
@@ -2688,7 +2688,7 @@ ci-fast: docs-test build selftest-kernel $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/boot_test.sh
 	./tests/selftest_kernel_test.sh
 	$(RUNTEST) ./tests/fs_syscalls_test.sh
-	C5_INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
+	INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
 	$(RUNTEST) ./tests/log_export_test.sh
 	@$(RUNTEST) --print-summary
 
@@ -2745,7 +2745,7 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	$(HOST_SWIFTC) tests/fdt_test.swift kernel/arch/aarch64/fdt.swift -o $(BUILD)/fdt_test
 	$(BUILD)/fdt_test $(QEMU_DTB) 1
 	$(BUILD)/fdt_test $(QEMU_DTB_SMP4) 4
-	FDT_TEST=$(BUILD)/fdt_test ./tests/smp_s1_preflight_test.sh
+	FDT_TEST=$(BUILD)/fdt_test ./tests/smp_preflight_test.sh
 	FDT_TEST=$(BUILD)/fdt_test ./tests/qemu_virt_hardware_map_test.sh
 	$(HOST_SWIFTC) tests/net_test.swift kernel/net/packet.swift kernel/net/ethernet.swift kernel/net/arp.swift kernel/net/ipv4.swift kernel/net/ipv6.swift kernel/net/icmp.swift kernel/net/icmp6.swift kernel/net/udp.swift kernel/net/dhcp.swift kernel/net/tcp.swift kernel/net/dns.swift kernel/net/stack.swift -o $(BUILD)/net_test
 	$(BUILD)/net_test
@@ -2806,7 +2806,7 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	./tests/selftest_kernel_test.sh
 	$(RUNTEST) ./tests/log_export_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_boot_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/resource_stress_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_resource_stress_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/malloc_lock_tls_test.sh
 	$(RUNTEST) ./tests/pthread_test.sh
@@ -2836,9 +2836,9 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	$(RUNTEST) ./tests/ipv6_tcp_echo_test.sh
 	$(RUNTEST) ./tests/udp_echo_test.sh
 	$(RUNTEST) ./tests/ipc_socket_transfer_test.sh
-	$(RUNTEST) ./tests/qw5_rights_intersection_test.sh
+	$(RUNTEST) ./tests/ipc_rights_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ipc_call_test.sh
-	$(RUNTEST) ./tests/qw4_badge_test.sh
+	$(RUNTEST) ./tests/ipc_badge_test.sh
 	$(RUNTEST) ./tests/tcp_echo_test.sh
 	$(RUNTEST) ./tests/tcp_relisten_test.sh
 	$(RUNTEST) ./tests/tcp_close_loss_test.sh
@@ -2867,11 +2867,11 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	$(RUNTEST) ./tests/disk_exec_test.sh
 	$(RUNTEST) ./tests/gicv3_test.sh
 	$(RUNTEST) ./tests/virtio_pci_test.sh
-	$(RUNTEST) ./tests/h3_ramdisk_test.sh
-	MEM=1G $(RUNTEST) ./tests/h3_ramdisk_test.sh
-	$(RUNTEST) ./tests/h4_ssh_pci_test.sh
-	$(RUNTEST) ./tests/h5_acpi_test.sh
-	SMP_CPUS=1 $(RUNTEST) ./tests/h5_acpi_test.sh
+	$(RUNTEST) ./tests/uefi_ramdisk_test.sh
+	MEM=1G $(RUNTEST) ./tests/uefi_ramdisk_test.sh
+	$(RUNTEST) ./tests/ssh_pci_test.sh
+	$(RUNTEST) ./tests/acpi_boot_test.sh
+	SMP_CPUS=1 $(RUNTEST) ./tests/acpi_boot_test.sh
 	rm -f $(BASE_IMG) $(DISK_IMG); $(MAKE) disk BASE_PROFILE=prod
 	$(RUNTEST) ./tests/hetzner_data_pci_test.sh
 	$(RUNTEST) ./tests/datafs_test.sh
@@ -2937,25 +2937,25 @@ test: docs-test build selftest-kernel $(QEMU_DTB) $(QEMU_DTB_SMP4) disk base-ima
 	$(MAKE) model-mount-test
 	$(MAKE) llm-serve-disk-test
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/top_test.sh
-	$(MAKE) c5-test
+	$(MAKE) device-authority-test
 	$(MAKE) device-mmio-map-test
-	$(MAKE) c5-mmio-grant-test
-	$(MAKE) c5-userland-driver-test
-	$(MAKE) c5-tty-inject-test
-	$(MAKE) ns1-net-grant-test
-	$(MAKE) ns2-net-driver-test
-	$(MAKE) ns3-net-service-test
+	$(MAKE) mmio-grant-test
+	$(MAKE) userland-driver-test
+	$(MAKE) tty-inject-test
+	$(MAKE) net-grant-test
+	$(MAKE) net-driver-test
+	$(MAKE) net-service-test
 	$(MAKE) fs-syscalls-test
 	$(MAKE) procmax-test
-	$(MAKE) c6-cell-accounting-test
-	$(MAKE) c6-cell-create-test
-	$(MAKE) c6-cell-namespace-test
-	$(MAKE) c6-cell-lifecycle-test
-	$(MAKE) c6-cell-service-test
-	$(MAKE) c7-cell-pagecap-test
-	$(MAKE) c7-cell-handlecap-test
-	$(MAKE) c7-cell-supervisor-test
-	$(MAKE) c7-cell-realservice-test
+	$(MAKE) cell-accounting-test
+	$(MAKE) cell-create-test
+	$(MAKE) cell-namespace-test
+	$(MAKE) cell-lifecycle-test
+	$(MAKE) cell-service-test
+	$(MAKE) cell-page-cap-test
+	$(MAKE) cell-handle-cap-test
+	$(MAKE) cell-supervisor-test
+	$(MAKE) cell-kv-supervisor-test
 	$(RUNTEST) ./tests/busybox_test.sh
 	$(RUNTEST) ./tests/threads_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/threads_test.sh
@@ -2994,9 +2994,9 @@ smp-release-guard: build
 
 smp-release-contract: smp-release-guard
 
-smp-s1-preflight: | $(BUILD)/.dir
+smp-preflight: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/fdt_test.swift kernel/arch/aarch64/fdt.swift -o $(BUILD)/fdt_test
-	FDT_TEST=$(BUILD)/fdt_test ./tests/smp_s1_preflight_test.sh
+	FDT_TEST=$(BUILD)/fdt_test ./tests/smp_preflight_test.sh
 
 qemu-virt-hardware-map-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/fdt_test.swift kernel/arch/aarch64/fdt.swift -o $(BUILD)/fdt_test
@@ -3017,8 +3017,8 @@ smp-test: selftest-kernel base-image
 # empty endpoint and must park (not busy-spin) until ipc_send wakes it. The
 # EOF wake (last sender closes) is also tested. Runs at -smp 4 so a lost
 # cross-CPU wakeup causes the child to hang and the await to time out.
-qw2-blocking-ipc-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/qw2_blocking_ipc_test.sh
+ipc-blocking-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ipc_blocking_test.sh
 
 # QW1: synchronous request/reply IPC over a transient kernel reply port
 # (ipc_call / ipc_reply_recv). A server child runs the one-syscall-per-request hot
@@ -3033,8 +3033,8 @@ ipc-call-test: build $(QEMU_DTB_SMP4) base-image
 # /dev/zero handle (READ|WRITE|TRANSFER) over an endpoint requesting only
 # READ|TRANSFER; the child proves read still works, write is denied (WRITE was
 # attenuated away), and the parent's source fd was invalidated (move semantics).
-qw5-rights-intersection-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/qw5_rights_intersection_test.sh
+ipc-rights-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/ipc_rights_test.sh
 
 clock-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/clock_test.sh
@@ -3061,25 +3061,25 @@ virtio-pci-test: build $(QEMU_DTB_GICV3)
 # which the kernel does not drive); the loader reads base.img from the ESP into
 # RAM and the kernel mounts the read-only base FS from RAM. Needs the full base
 # image, so it depends on `disk` (which builds base-image + the GPT).
-h3-ramdisk-test: disk
-	$(RUNTEST) ./tests/h3_ramdisk_test.sh
-	MEM=1G $(RUNTEST) ./tests/h3_ramdisk_test.sh
+uefi-ramdisk-test: disk
+	$(RUNTEST) ./tests/uefi_ramdisk_test.sh
+	MEM=1G $(RUNTEST) ./tests/uefi_ramdisk_test.sh
 
 # H4: a bounded SSH command succeeds end-to-end over virtio-net on the PCI
 # transport. Boots GICv3 with the NIC + RNG on PCIe (the Hetzner network/IRQ
 # model), the guest gets a DHCP lease over virtio-net-pci, autostarts /bin/sshd,
 # and a host OpenSSH client runs /bin/id over the network (QEMU hostfwd).
-h4-ssh-pci-test: build base-image $(SSHKEY)
-	$(RUNTEST) ./tests/h4_ssh_pci_test.sh
+ssh-pci-test: build base-image $(SSHKEY)
+	$(RUNTEST) ./tests/ssh_pci_test.sh
 
 # H5: the kernel derives its platform map (GIC/ECAM/UART/CPU/PSCI) from ACPI with
 # no device tree. Boots the GPT disk under UEFI on the Hetzner device model (ACPI
 # firmware, GICv3, virtio-PCI); the loader forwards the RSDP and the kernel walks
 # RSDP->XSDT->MADT/MCFG/SPCR/FADT, then the whole stack comes up on those values.
 # Runs with two CPUs (the VM's topology) and with one.
-h5-acpi-test: disk
-	$(RUNTEST) ./tests/h5_acpi_test.sh
-	SMP_CPUS=1 $(RUNTEST) ./tests/h5_acpi_test.sh
+acpi-boot-test: disk
+	$(RUNTEST) ./tests/acpi_boot_test.sh
+	SMP_CPUS=1 $(RUNTEST) ./tests/acpi_boot_test.sh
 
 # H7: /data (datafs) on virtio-blk-pci survives reboot on the Hetzner device
 # model. Boots the GPT disk under UEFI with virtio-scsi boot, GICv3, -smp 2,
@@ -3276,54 +3276,54 @@ datafs-sqlite-autocommit-test: build $(QEMU_DTB) base-image
 # V1: a second SWDATAFS disk mounts at /mnt/data1 as a distinct datafs volume,
 # isolated from /data, and both survive reboot. Boots with TWO data disks (the
 # test stamps them); the kernel mounts volume 0 = /data, volume 1 = /mnt/data1.
-v1-volume-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v1_volume_test.sh
+volume-mount-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/volume_mount_test.sh
 
 # V2a: a datafs volume carries a stable on-disk identity (128-bit UUID + label).
 # The second disk is provisioned with the label "media"; the kernel mounts it by
 # LABEL at /mnt/media (not by scan order) and the UUID is stable across reboot.
-v2-label-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v2_label_test.sh
+volume-label-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/volume_label_test.sh
 
 # V2b: the declarative mount manifest /data/.system/mounts drives where labeled
 # volumes mount (by label), with the /mnt-only + empty-dir + no-format-non-magic
 # guardrails. Three boots: auto-mount, manifest remap, guardrail refusal.
-v2-manifest-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v2_manifest_test.sh
+volume-manifest-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/volume_manifest_test.sh
 
 # V2c: the root /data volume is anchored by a UUID pinned in the kernel cmdline
 # (FDT /chosen/bootargs datafs.root=<hex>) — /data follows that disk regardless of
 # scan order; a blank disk is formatted as root stamping the pin on first boot.
 # Needs dtc to bake the cmdline UUID into a DTB.
-v2-anchor-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v2_anchor_test.sh
+volume-root-uuid-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/volume_root_uuid_test.sh
 
 # V3a: runtime, capability-gated mount()/unmount(). Boots a labeled "media" disk
 # UNMOUNTED (no manifest, not auto-mounted because the root /data manifest lists
 # nothing for it), then drives /bin/mountprobe: mount it at /mnt/store, read/write
 # it, refuse a busy unmount (cwd inside) with EBUSY, then unmount once idle.
-v3-mount-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v3_mount_test.sh
+mount-runtime-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/mount_runtime_test.sh
 
 # V3b: a PERSIST runtime mount writes its entry through to /data/.system/mounts so
 # it re-mounts on reboot. 3 boots: seed a comment-only manifest, PERSIST-mount media
 # at /mnt/store (manifest gets `media /mnt/store`), then reboot and confirm media
 # re-mounts at /mnt/store with the file intact — no mountprobe on the last boot.
-v3-persist-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v3_persist_test.sh
+mount-persist-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/mount_persist_test.sh
 
 # V3c: mount()/unmount() are capConsole-gated. An unprivileged principal (caps
 # dropped via login) is denied with EACCES and creates nothing; a still-privileged
 # process mounts the same volume — proving the denial was purely the capability gate.
-v3-deny-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v3_deny_test.sh
+mount-deny-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/mount_deny_test.sh
 
 # V4b: a SWDATAFS data volume attached over virtio-blk-PCI (the Hetzner Cloud
 # Volume transport) is enumerated, mounted at /mnt, read/written, and survives
 # reboot — while /data stays on virtio-mmio. Proves the block driver drives both
 # transports (V4a) and the PCI scan finds the disk (V4b).
-v4-pci-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/v4_pci_test.sh
+volume-pci-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/volume_pci_test.sh
 
 # W1: nginx runs and serves a static page over HTTP on SwiftOS. Needs the base
 # image (bakes /sbin/nginx + config) and host curl.
@@ -3460,8 +3460,8 @@ tls-truststore-test: build $(QEMU_DTB) base-image
 # SC2: on-device node-join + lease-expiry acceptance (case 8). Boots /bin/sctld +
 # /bin/slet under Embedded Swift in QEMU and asserts the join → register →
 # heartbeat → reaper-expiry → watch lifecycle markers on the serial console.
-sc2-join-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/sc2_join_test.sh
+swiftcube-join-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/swiftcube_join_test.sh
 
 mprotect-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/mprotect_test.sh
@@ -3527,8 +3527,8 @@ eventfd-test: build $(QEMU_DTB) base-image
 # clients' send handles on otherwise-identical endpoints, sends on each, and
 # proves ipc_recv_badged reports the right badge per client — and 0 for an
 # unbadged send. No network needed.
-qw4-badge-test: build $(QEMU_DTB) base-image
-	$(RUNTEST) ./tests/qw4_badge_test.sh
+ipc-badge-test: build $(QEMU_DTB) base-image
+	$(RUNTEST) ./tests/ipc_badge_test.sh
 
 # I8 signed-base negative acceptance: tampered metadata + tampered payload +
 # (TH5) a valid signature by the WRONG key — all refused. base-image provides the
@@ -3638,8 +3638,8 @@ smp-headroom-test: selftest-kernel base-image
 smp-uefi-test: disk base-image
 	SMP_CPUS=4 UEFI_BOOT=disk $(RUNTEST) ./tests/uefi_boot_test.sh
 
-s4-resource-stress-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh
+resource-stress-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/resource_stress_test.sh
 
 # Fixed-size kernel-pool saturation: every bounded pool must refuse gracefully
 # at its ceiling (clean errno, no panic) and recover afterwards (no slot leak).
@@ -3677,34 +3677,24 @@ el0-fault-backtrace-test: build $(QEMU_DTB) base-image
 # Network overload + recovery: drive /bin/httpd past maxConns from the host over
 # slirp (20-way burst + a slow reader), asserting graceful degradation and that
 # the server recovers (200) afterwards. The netsvc kill+restart-under-traffic
-# recovery angle is covered by ns3-net-service-test.
+# recovery angle is covered by net-service-test.
 httpd-load-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/httpd_load_test.sh
 
 smp-cpu-utilization-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/top_test.sh
 
-s5-test: smp-cpu-utilization-test smp-test
-
 # C5: /bin/drvsvcdemo with the virtio-input device, and without one (pseudo device).
-c5-driver-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	C5_INPUT_DEVICE=1 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/driver_service_test.sh
-	C5_INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
+driver-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	INPUT_DEVICE=1 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/driver_service_test.sh
+	INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
 
 # LA1: persistent Swift supervisor + UserlandService over the name-registry grant,
-# under -smp 4 with the virtio-input device present (like c5-device-metadata-test).
-la1-service-test: build $(QEMU_DTB_SMP4) base-image
+# under -smp 4 with the virtio-input device present (like driver-service-test).
+userland-service-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/userland_service_test.sh
 
-c5-device-handle-test: c5-driver-service-test
-
-c5-device-discovery-test: c5-driver-service-test
-
-c5-device-metadata-test: c5-driver-service-test
-
-c5-device-authority-test: c5-driver-service-test
-
-c5-device-rights-test: $(BUILD)/.dir
+device-rights-test: $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/handle_test.swift kernel/vfs/handle.swift -o $(BUILD)/handle_test
 	$(BUILD)/handle_test
 	./tests/device_authority_guard_test.sh
@@ -3712,7 +3702,7 @@ c5-device-rights-test: $(BUILD)/.dir
 device-authority-cap-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/device_authority_cap_test.sh
 
-c5-test: c5-driver-service-test c5-device-handle-test c5-device-discovery-test c5-device-metadata-test c5-device-authority-test c5-device-rights-test device-authority-cap-test
+device-authority-test: driver-service-test device-rights-test device-authority-cap-test
 
 # LA2: device-MMIO-map authority. Boots the base image with a virtio-input window
 # present and asserts the capConsole probe maps it and reads its registers, plus
@@ -3725,40 +3715,40 @@ device-mmio-map-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 # supervisor claims the now-mappable virtio-input.0 grant and transfers it over IPC
 # to /bin/svc-input, which sys_device_mmap's the window and verifies the virtio magic
 # through the userland mapping. Runs under -smp 4 with the virtio-input device.
-c5-mmio-grant-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c5_mmio_grant_test.sh
+mmio-grant-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmio_grant_test.sh
 
 # C5i: the virtio-input driver runs entirely in userland. The kernel skips its
 # in-kernel polled driver; /bin/svc-input maps the MMIO window, resolves the
 # virtqueue's physical address via virt_to_phys, brings the queue up, and recovers
 # across a supervisor-driven kill+restart. Runs under -smp 4.
-c5-userland-driver-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c5_userland_driver_test.sh
+userland-driver-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/userland_driver_test.sh
 
 # NS1: virtio-net MMIO grant reaches userland alongside the live in-kernel net
 # stack. Boots with a virtio-net (slirp) device; the capConsole probe maps the NIC
 # window, reads the identity + config MAC, and the kernel net stack stays up
 # (ICMP echo reply). Runs under -smp 4.
-ns1-net-grant-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ns1_net_grant_test.sh
+net-grant-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/net_grant_test.sh
 
 # netdriverprobe: a userland virtio-net driver does real TX/RX on a SECONDARY NIC (two
 # virtio-net devices; the kernel keeps the first) via an ARP round-trip against
 # slirp, without disturbing the primary kernel NIC. Runs under -smp 4.
-ns2-net-driver-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ns2_net_driver_test.sh
+net-driver-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/net_driver_test.sh
 
 # NS3: a restartable userland net service relays frames over an shmring data plane,
 # driving a secondary NIC from EL0; kill+restart recovery across two generations.
-ns3-net-service-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ns3_net_service_test.sh
+net-service-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/net_service_test.sh
 
 # C5j: the persistent userland driver (/bin/inputd, launched by swos-init) injects
 # decoded virtio-input keystrokes into the kernel tty (SYS_tty_inject), restoring
 # interactive keyboard. The test QMP send-key's a character into the virtio device
 # and asserts it reaches the login prompt via the userland driver. Runs under -smp 4.
-c5-tty-inject-test: build $(QEMU_DTB_SMP4) base-image
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c5_tty_inject_test.sh
+tty-inject-test: build $(QEMU_DTB_SMP4) base-image
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/tty_inject_test.sh
 
 # File and directory syscalls, path confinement, and rejected syscall abuse
 # (/bin/fsdemo, /bin/securitydemo). Runs single-core and under -smp 4.
@@ -3779,74 +3769,74 @@ procmax-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 # globalCell, reads SYS_cell_stat, and asserts the aggregate {processes,
 # residentPages, handles} grows with the live children and that a reaped process's
 # charge is reclaimed. Runs single-core and under -smp 4.
-c6-cell-accounting-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c6_cell_accounting_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c6_cell_accounting_test.sh
+cell-accounting-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_accounting_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_accounting_test.sh
 
 # C6b: cell creation + spawn-into-cell. /bin/cellcreateprobe creates a cell, refuses
 # a spawn without the cell handle, launches /bin/cellchild into the cell, and
 # asserts the child is charged to the new cell (not globalCell) and reclaimed on
 # reap. Runs single-core and under -smp 4.
-c6-cell-create-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c6_cell_create_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c6_cell_create_test.sh
+cell-create-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_create_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_create_test.sh
 
 # C6c: per-cell namespace root. /bin/cellnsprobe creates a cell rooted at /www and
 # launches /bin/cellnschild into it; the child must resolve a file inside the root
 # but be refused /etc and the global root, while the default cell stays unconfined.
 # Runs single-core and under -smp 4.
-c6-cell-namespace-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c6_cell_namespace_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c6_cell_namespace_test.sh
+cell-namespace-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_namespace_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_namespace_test.sh
 
 # C6d: cell lifecycle — resident-page cap, enumerate-by-cell, and teardown.
 # /bin/cellcapprobe caps a cell, spawns members until the cap refuses, walks the
 # members via cell_pids, proves destroy is refused while live, then reaps + frees
 # the CellId and reuses it. Runs single-core and under -smp 4.
-c6-cell-lifecycle-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c6_cell_lifecycle_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c6_cell_lifecycle_test.sh
+cell-lifecycle-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_lifecycle_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_lifecycle_test.sh
 
 # C6e: end-to-end one-service-per-cell. /bin/cellsvcprobe assembles a cell { /www
 # root + restricted handles + page cap }, launches /bin/cellhello inside it, drives
 # a ping/pong round-trip, confirms isolation + accounting, then tears it down. Runs
 # single-core and under -smp 4.
-c6-cell-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c6_cell_service_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c6_cell_service_test.sh
+cell-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_service_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_service_test.sh
 
 # C7a: intra-member resident-page cap. /bin/cellgrowprobe launches /bin/cellgrower
 # into a capped cell; the grower cannot grow its own heap (sbrk/mmap) past the cap
 # (the aggregate never exceeds it), while an uncapped global member is unaffected.
 # Runs single-core and under -smp 4.
-c7-cell-pagecap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c7_cell_pagecap_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c7_cell_pagecap_test.sh
+cell-page-cap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_page_cap_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_page_cap_test.sh
 
 # C7b: per-cell handle cap (folded into cell_create). /bin/cellhandleprobe launches
 # /bin/cellopener into a handle-capped cell; the opener cannot open() fds past the
 # cap (refused EMFILE, aggregate never exceeds it), while an uncapped global member
 # is unaffected. Runs single-core and under -smp 4.
-c7-cell-handlecap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c7_cell_handlecap_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c7_cell_handlecap_test.sh
+cell-handle-cap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_handle_cap_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_handle_cap_test.sh
 
 # C7c: persistent restart/FDIR cell supervisor. /bin/cell-supervisor hosts
 # /bin/cell-svc in a cell, detects its exit/crash, restarts it in a FRESH cell (new
 # CellId) with accounting reclaimed across generations, and bounds restarts so a
 # crash loop halts instead of fork-storming. Runs single-core and under -smp 4.
-c7-cell-supervisor-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c7_cell_supervisor_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c7_cell_supervisor_test.sh
+cell-supervisor-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_supervisor_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_supervisor_test.sh
 
 # C7d: a REAL in-tree service (/bin/kv) lifted into a supervised cell.
 # /bin/cell-kv-supervisor runs the real key-value store inside a cell with a
 # restricted handle set + caps, drives a live SET/GET round-trip over pipes, faults
 # + restarts it in a fresh cell (fresh state), and tears down cleanly. Runs
 # single-core and under -smp 4.
-c7-cell-realservice-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
-	$(RUNTEST) ./tests/c7_cell_realservice_test.sh
-	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/c7_cell_realservice_test.sh
+cell-kv-supervisor-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
+	$(RUNTEST) ./tests/cell_kv_supervisor_test.sh
+	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_kv_supervisor_test.sh
 
 ssh-transport-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/ssh_transport_test.sh
@@ -3906,9 +3896,8 @@ netinfo-test: build $(QEMU_DTB) base-image
 net-static-ipv6-test: build $(QEMU_DTB)
 	$(RUNTEST) ./tests/net_static_ipv6_test.sh
 
-s0-test: smp-state-audit smp-mailbox-layout smp-s1-preflight smp-test smp-headroom-test smp-uefi-test
-s0c-test: smp-state-audit
-s1-test: smp-state-audit smp-mailbox-layout smp-release-contract smp-s1-preflight smp-test smp-headroom-test smp-uefi-test
+# Everything that shows the kernel runs on several CPUs.
+smp-readiness-test: smp-state-audit smp-mailbox-layout smp-release-contract smp-preflight smp-test smp-headroom-test smp-uefi-test smp-cpu-utilization-test
 
 # ---- UEFI loader build + boot ----------------------------------------------
 # The loader embeds the flat kernel image (no FS driver) and copies it to the

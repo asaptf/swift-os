@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// mountprobe.swift — runtime mount/unmount driver for the v3-mount-test gate.
+// mountprobe.swift — runtime mount/unmount driver for the mount-runtime-test gate.
 //
 // Invokes the capability-gated SYS_mount / SYS_unmount via the userland bridge and
 // prints the raw return code so the boot test can assert on it. Usage:

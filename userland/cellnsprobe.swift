@@ -8,7 +8,7 @@
 //   3. a child launched into that cell (/bin/cellnschild) is confined: a file
 //      inside /www resolves, but /etc and the global root are refused — the child
 //      exits 0 only if every namespace check held.
-// The boot test (tests/c6_cell_namespace_test.sh) asserts on the "cellnsprobe: OK" marker.
+// The boot test (tests/cell_namespace_test.sh) asserts on the "cellnsprobe: OK" marker.
 
 private let rightWrite: UInt32 = 1 << 1
 

@@ -758,7 +758,7 @@ path, not as a throughput target.
 
 ## Driver-Service Smoke Problems
 
-### `make c5-device-authority-test` Fails
+### `make driver-service-test` Fails
 
 The C5 gate boots QEMU with `SMP_CPUS=4` and `virtio-keyboard-device`, starts
 `/bin/drvsvcdemo`, expects `/bin/drvinputd` to recover across two generations,
@@ -770,7 +770,7 @@ demo from a root shell. Rebuild the normal prerequisites and run the focused gat
 
 ```sh
 make build build/virt-smp4.dtb base-image
-make c5-device-authority-test
+make driver-service-test
 ```
 
 Expected serial markers include:
@@ -810,8 +810,8 @@ args`, `drvsvc: ready message mismatch`, or `drvsvc: service wait failed`
 usually points at endpoint inheritance, IPC transfer, or process wait behavior
 rather than at real hardware. This gate checks only the metadata-only path.
 The real MMIO handoff and the userland keyboard driver have their own gates:
-`make c5-mmio-grant-test`, `make c5-userland-driver-test`, and
-`make c5-tty-inject-test`. There are no IRQ or DMA grants.
+`make mmio-grant-test`, `make userland-driver-test`, and
+`make tty-inject-test`. There are no IRQ or DMA grants.
 
 ## Test Driver Problems
 

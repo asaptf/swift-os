@@ -82,7 +82,7 @@ make test             # host unit tests + QEMU boot assertions pass
 
 Also run the focused gate that covers your area, when there is one — for
 example `make smp-test`, `make datafs-sqlite-test`, `make nginx-test`,
-`make node-test`, `make c5-test`. [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md)
+`make node-test`, `make device-authority-test`. [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md)
 maps areas to gates.
 
 Then:

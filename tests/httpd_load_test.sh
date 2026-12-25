@@ -17,7 +17,7 @@
 #     server survived the burst.
 #
 # The kill+restart-under-traffic recovery angle is already covered separately by
-# tests/ns3_net_service_test.sh (netsvc relays frames across two generations over
+# tests/net_service_test.sh (netsvc relays frames across two generations over
 # an shmring data plane); this test owns the in-kernel-stack httpd overload path.
 
 set -u

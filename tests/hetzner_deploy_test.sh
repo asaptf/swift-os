@@ -25,7 +25,7 @@ SSH="${SSH:-ssh}"
 AAVMF_CODE="$(host_aavmf_code)" || true
 DISK_IMG="$ROOT/build/swift-os.img"
 SSHKEY="${SSHKEY:-$ROOT/build/sshkey}"
-LOGINKEY="${LOGINKEY:-$ROOT/fixtures/ssh/sshd_hc5_ed25519}"          # base authorizes its pubkey
+LOGINKEY="${LOGINKEY:-$ROOT/fixtures/ssh/sshd_login_ed25519}"          # base authorizes its pubkey
 HOST_SEED="${HOST_SEED:-$ROOT/base/etc/ssh/ssh_host_ed25519_seed}"  # base sshd host identity
 HOST_PORT="${SSHD_HOST_PORT:-$((34000 + ($$ % 8000)))}"
 

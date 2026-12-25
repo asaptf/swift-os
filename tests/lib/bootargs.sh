@@ -5,7 +5,7 @@
 # Our harness injects the DTB via `-device loader,file=...,addr=0x4FF00000`, not
 # QEMU `-dtb`. With that path, QEMU `-append` does not reach the kernel's
 # /chosen/bootargs parser (verified empirically). Follow the existing precedent
-# in tests/v2_anchor_test.sh / tests/passwd_recovery_test.sh: decompile, insert
+# in tests/volume_root_uuid_test.sh / tests/passwd_recovery_test.sh: decompile, insert
 # bootargs under /chosen, recompile.
 #
 # Usage (after ROOT is set):

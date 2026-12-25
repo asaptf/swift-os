@@ -635,10 +635,10 @@ Run the narrowest test that proves the path you touched:
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | SMP smoke | `SMP_CPUS=4 ./tests/smp_boot_test.sh` |
 | SMP CPU utilization | `make smp-cpu-utilization-test` |
-| SMP utilization and self-tests | `make s5-test` |
-| C5a-C5f driver-service/device-authority smoke (`-smp 4`) | `make c5-device-authority-test` |
-| C5h-C5j MMIO grant and userland virtio-input driver | `make c5-mmio-grant-test`, `make c5-userland-driver-test`, `make c5-tty-inject-test` |
-| Aggregate C5 driver-service readiness | `make c5-test` |
+| SMP utilization and self-tests | `make smp-readiness-test` |
+| C5a-C5f driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` |
+| C5h-C5j MMIO grant and userland virtio-input driver | `make mmio-grant-test`, `make userland-driver-test`, `make tty-inject-test` |
+| Aggregate C5 driver-service readiness | `make device-authority-test` |
 | VFS from disk | `./tests/vfs_disk_test.sh` |
 | Package overlay | `make package-overlay-test` |
 | Package store activation | `make package-store-test` |

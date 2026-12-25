@@ -212,20 +212,20 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make qemu-virt-hardware-map-test` | Validate QEMU `virt` PL011, GIC, timer, PSCI, CPU topology, and virtio-mmio DTB facts for the supported SMP profiles. |
 | `make uart-rx-test` | Boot QEMU, send a serial byte before the kernel enables receive and then a 61 KB burst, and require every byte to arrive. |
 | `make tcp-close-loss-test` | Boot QEMU (one and four CPUs) against a scripted TCP peer that loses segments, shuts its window, never ACKs or never closes, and require closed connections to finish delivery and stay bounded, and `/bin/tcpget` to connect although handshake segments are lost. |
-| `make s4-resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
+| `make resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
 | `make smp-cpu-utilization-test` | Run the per-CPU utilization `top` gate under `-smp 4`. |
-| `make s5-test` | Run `smp-cpu-utilization-test` and `smp-test`. |
-| `make c5-driver-service-test` | Run the C5 driver-service/device-discovery smoke under `-smp 4`. |
-| `make c5-device-handle-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
-| `make c5-device-discovery-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
-| `make c5-device-metadata-test` | Run the focused C5d virtio-input discovery metadata gate under `-smp 4`. |
-| `make c5-device-authority-test` | Run the focused C5e device authority envelope gate under `-smp 4`. |
-| `make c5-device-rights-test` | Run the C5f metadata-only device-grant rights guard. |
+| `make smp-readiness-test` | Run `smp-cpu-utilization-test` and `smp-test`. |
+| `make driver-service-test` | Run the C5 driver-service/device-discovery smoke under `-smp 4`. |
+| `make driver-service-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
+| `make driver-service-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
+| `make driver-service-test` | Run the focused C5d virtio-input discovery metadata gate under `-smp 4`. |
+| `make driver-service-test` | Run the focused C5e device authority envelope gate under `-smp 4`. |
+| `make device-rights-test` | Run the C5f metadata-only device-grant rights guard. |
 | `make device-authority-cap-test` | Run the C5g guest denial gate for device discovery and claim authority. |
-| `make c5-test` | Run the aggregate C5 driver-service/device-authority readiness gate (`C5a` through `C5g`). |
-| `make s0c-test` | Run only the SMP state-audit target. |
-| `make s0-test` | Run the S0 SMP readiness gate. |
-| `make s1-test` | Run the Phase 1 SMP readiness gate. |
+| `make device-authority-test` | Run the aggregate C5 driver-service/device-authority readiness gate (`C5a` through `C5g`). |
+| `make smp-state-audit` | Run only the SMP state-audit target. |
+| `make smp-readiness-test` | Run the S0 SMP readiness gate. |
+| `make smp-readiness-test` | Run the Phase 1 SMP readiness gate. |
 | `make newlib` | Build the local newlib sysroot. |
 | `make busybox` | Build the static busybox binary used as the shell. |
 | `make busybox-check` | Validate the busybox configuration. |
@@ -635,8 +635,8 @@ make package-overlay-test
 | Package artifact integrity | `make swpkg-header-integrity-test` |
 | Static-host or hosted package repository | `make package-static-host-repo-install-test`, `make ports-hosted-url-verify-test`, or `make package-static-host-dns-repo-install-test` |
 | UEFI loader or disk | `make disk`, `./tests/uefi_boot_test.sh` |
-| SMP boot parameters | `make s1-test`, `make s4-resource-stress-test`, `make qemu-virt-hardware-map-test`, or the milestone-specific SMP target |
-| C5 driver-service/device-authority path | `make c5-device-authority-test` |
+| SMP boot parameters | `make smp-readiness-test`, `make resource-stress-test`, `make qemu-virt-hardware-map-test`, or the milestone-specific SMP target |
+| C5 driver-service/device-authority path | `make driver-service-test` |
 | Documentation-only configuration update | `make docs-test`, `git diff --check`, and a build or relevant acceptance test |
 
 When in doubt, run `make test`. It is the broad acceptance gate for this

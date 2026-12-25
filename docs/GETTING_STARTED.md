@@ -325,9 +325,9 @@ Run the SMP smoke and readiness tests:
 
 ```sh
 make smp-test
-make s1-test
+make smp-readiness-test
 make smp-cpu-utilization-test
-make c5-test
+make device-authority-test
 ```
 
 Run focused package and ports fixture gates:
