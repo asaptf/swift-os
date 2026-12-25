@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# prod_boot_test.sh — P1.4 acceptance: production service manifest autostarts
+# prod_boot_test.sh — acceptance: production service manifest autostarts
 # nginx, sshd, inputd, and llmd under swos-init supervision (headless).
 set -u
 

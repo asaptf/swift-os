@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# mount_runtime_test.sh — V3a acceptance: runtime, capability-gated mount()/unmount().
+# mount_runtime_test.sh — acceptance: runtime, capability-gated mount()/unmount().
 #
 # A "media"-labeled datafs disk is present but left UNMOUNTED at boot (an
 # authoritative-but-empty manifest lists nothing for it), so it is enumerated yet
 # not grafted — exactly the state a runtime mount() operates on.
 #
-# Boot 1 (no manifest): media auto-mounts at /mnt/media (V2a default). We write a
+# Boot 1 (no manifest): media auto-mounts at /mnt/media. We write a
 #   comment-only manifest to /data so media is NOT auto-mounted next boot.
 # Boot 2 (manifest authoritative, lists nothing): media is enumerated but
-#   unmounted. /bin/mountprobe then exercises the V3 syscalls:
+#   unmounted. /bin/mountprobe then exercises the mount syscalls:
 #     * mount media at /mnt/store (rc=0), read/write a file under it;
 #     * a BUSY unmount (the shell cwd is inside /mnt/store) is refused with EBUSY;
 #     * once idle (cwd back at /), unmount succeeds (rc=0) and /mnt/store is gone.
@@ -101,8 +101,8 @@ await "mount: manifest applied" 60 || fail "boot 2: manifest not read from /data
 login
 
 # media must NOT be mounted at boot (manifest authoritative, lists nothing).
-send 'cat /mnt/media/x 2>/dev/null || echo V3-MEDIA-UNMOUNTED'
-await "V3-MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot"
+send 'cat /mnt/media/x 2>/dev/null || echo MEDIA-UNMOUNTED'
+await "MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot"
 
 # Runtime mount media at /mnt/store.
 send 'mountprobe mount media /mnt/store'
@@ -126,9 +126,9 @@ send 'cd /'
 send 'mountprobe unmount /mnt/store'
 await "MP: unmount rc=0" 30 || fail "idle unmount did not succeed"
 await "mount: unmounted at run time" 30 || fail "kernel did not report the runtime unmount"
-send 'cat /mnt/store/v3.txt 2>/dev/null || echo V3-NO-STORE'
-await "V3-NO-STORE" 30 || fail "/mnt/store still reachable after unmount"
+send 'cat /mnt/store/v3.txt 2>/dev/null || echo NO-STORE'
+await "NO-STORE" 30 || fail "/mnt/store still reachable after unmount"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: runtime mount + read/write + busy-EBUSY + idle unmount (V3a acceptance)"
+echo "PASS: runtime mount + read/write + busy-EBUSY + idle unmount"
 exit 0

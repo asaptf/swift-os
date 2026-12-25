@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// virtio_transport_test.swift — host unit test for the QW7 transport abstraction.
+// virtio_transport_test.swift — host unit test for the virtio transport abstraction.
 //
 // Compiled with the host Swift toolchain against kernel/drivers/virtio_transport_ops.swift
 // alone (the protocol + its extension + the status-bit constants), which is
 // deliberately free of `mmio_*` / VirtioPciDevice references so it links with no C
 // bridge. The two real transports do real MMIO and are not part of this test; what
-// IS tested is the abstraction QW7 introduced — that a generic `bringUpLike<T:
+// IS tested is the abstraction — that a generic `bringUpLike<T:
 // VirtioTransportOps>` drives any conformer, that the shared extension helpers
 // (reset / setFeaturesOk / negotiateVersion1) behave correctly, and that a pure
-// in-memory test double (the whole point of QW7 — host-test doubles for the
+// in-memory test double (the whole point of it — host-test doubles for the
 // transport) can stand in for hardware. Mirrors tests/handle_test.swift's style.
 
 import Foundation
@@ -29,7 +29,7 @@ final class FakeRegs {
     var acceptFeatures = true
 }
 
-// In-memory VirtioTransportOps conformer — the host-test double QW7 enables.
+// In-memory VirtioTransportOps conformer — the host-test double.
 struct FakeTransport: VirtioTransportOps {
     let regs: FakeRegs
     let pci: Bool

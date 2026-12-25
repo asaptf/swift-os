@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# pty_test.sh — HC34 pseudo-terminal kernel object acceptance.
+# pty_test.sh — pseudo-terminal kernel object acceptance.
 #
 # Boots the base image, logs into the root shell, and runs /bin/ptyprobe, which
 # allocates a PTY pair via openpty() and exercises the line discipline from

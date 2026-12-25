@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // sitepack.swift — host tool that packs a static site directory into a signed
-// "SWSITE" bundle for reflash-free updates (SU-B), and verifies one.
+// "SWSITE" bundle for reflash-free updates, and verifies one.
 //
 // Bundle file = [64-byte Ed25519 signature over body][body]. The signature is
 // the trust anchor: /bin/swupdate on the box verifies it against the baked

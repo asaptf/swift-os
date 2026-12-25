@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# threads_test.sh — rt-a acceptance: userland threads + futex.
+# threads_test.sh — acceptance: userland threads + futex.
 #
 # Boots the kernel (-kernel) with the packed base image attached,
 # logs in as root, then runs /bin/threadsdemo:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# datafs_test.sh — D1 acceptance: the persistent /data filesystem survives reboot.
+# datafs_test.sh — acceptance: the persistent /data filesystem survives reboot.
 #
 # Boots a dedicated base image (not the shared build/base.img) with a writable
 # "data" disk, logs in, and through the normal VFS syscall path (busybox `>`
@@ -143,5 +143,5 @@ send 'exit'
 sleep 0.3
 stop_qemu
 
-echo "PASS: /data datafs files and chmod persist across reboot (D1 acceptance)"
+echo "PASS: /data datafs files and chmod persist across reboot"
 exit 0

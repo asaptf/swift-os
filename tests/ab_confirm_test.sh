@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_confirm_test.sh — U1c acceptance: health-confirm marks the active A/B slot
+# ab_confirm_test.sh — acceptance: health-confirm marks the active A/B slot
 # CONFIRMED (persisted), and a confirmed slot stops accruing boot attempts.
 #
 # Boot 1: boot from store slot A, drive to a root shell, run /bin/swos-confirm —

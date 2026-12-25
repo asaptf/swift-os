@@ -10,7 +10,7 @@
 # For bounded pools the pass condition is twofold: refuse gracefully at the
 # cap (a clean negative errno, NOT a panic) AND recover afterwards (no slot
 # leak). Defaults to single-core (the cap logic is not SMP-specific); set
-# SMP_CPUS=N to also exercise the S4 pool locks while secondaries are online
+# SMP_CPUS=N to also exercise the pool locks while secondaries are online
 # and ticking.
 
 set -u

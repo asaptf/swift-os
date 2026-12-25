@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // llm_q8_engine_test.swift — host unit test for the Q8_0 quantized inference
-// path in userland/lib/llama2.swift (I4).
+// path in userland/lib/llama2.swift.
 //
 // Compiled with the host Swift toolchain against the same pure source the EL0
 // apps link, then run with no arguments. It loads the two quantized

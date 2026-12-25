@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swport_catalog_test.swift - host test for the P6a ports catalog tool.
+// swport_catalog_test.swift - host test for the ports catalog tool.
 
 import Foundation
 

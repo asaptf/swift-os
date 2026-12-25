@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# virtio_pci_test.sh — H2 acceptance: a virtio-pci device is discovered and
+# virtio_pci_test.sh — acceptance: a virtio-pci device is discovered and
 # exchanges a queue.
 #
 # Boots on a GICv3 machine with a virtio-rng attached over PCIe (`virtio-rng-pci`)

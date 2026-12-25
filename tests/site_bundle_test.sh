@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# site_bundle_test.sh — SU-B acceptance: signed-bundle apply over /data.
+# site_bundle_test.sh — acceptance: signed-bundle apply over /data.
 #
 # `/bin/swupdate apply-local <bundle.swsite>` verifies a bundle's Ed25519
 # signature (against the baked /etc/swupdate/site-root.pub) and payload SHA-256,
@@ -173,5 +173,5 @@ curl_body "$WORK/body2" || fail "nginx did not serve on boot 2"
 grep -qF "$NEWMARK" "$WORK/body2" || fail "applied bundle content did NOT survive reboot"
 echo "ok: applied bundle content survived reboot"
 
-echo "PASS: signed site-bundle apply + reject + persistence (SU-B)"
+echo "PASS: signed site-bundle apply + reject + persistence"
 exit 0

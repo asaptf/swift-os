@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# mmap_test.sh — Track B acceptance: mmap/munmap/mprotect + W^X.
+# mmap_test.sh — acceptance: mmap/munmap/mprotect + W^X.
 #
 # Boots the kernel (-kernel) with the packed base image attached,
 # logs in as root, then runs /bin/mmapdemo, which
-# exercises the whole Track B surface and prints one `mmapdemo: <TAG>` line per
+# exercises the whole mmap surface and prints one `mmapdemo: <TAG>` line per
 # check:
 #   B1 — anonymous mmap: a fresh mapping reads as 0, then a write/read pattern
 #        round-trips across a page boundary, then munmap.
@@ -119,7 +119,7 @@ grep -qF "mmapdemo: WX-OK mprotect ->RWX rejected" <<<"$clean" \
   || { echo "FAIL: W^X did not reject mprotect ->RWX" >&2; ok=0; }
 grep -qF "mmapdemo: WX-OK mmap RWX rejected" <<<"$clean" \
   || { echo "FAIL: W^X did not reject mmap RWX" >&2; ok=0; }
-# I6 — munmap of a file-backed mapping deactivates its demand-page VMA.
+# Munmap of a file-backed mapping deactivates its demand-page VMA.
 grep -qF "mmapdemo: FILE-OK file munmap drops stale VMA" <<<"$clean" \
   || { echo "FAIL: stale file VMA survived munmap (old content served)" >&2; ok=0; }
 grep -qF "mmapdemo: FILE-OK file vma slots recycled" <<<"$clean" \

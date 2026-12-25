@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nginx_tls_test.sh — W3 acceptance: nginx serves HTTPS (TLS) on SwiftOS.
+# nginx_tls_test.sh — acceptance: nginx serves HTTPS (TLS) on SwiftOS.
 #
 # Boots the base image (bakes /sbin/nginx built with the OpenSSL port +
 # nginx-tls.conf + a self-signed cert) with a slirp NIC hostfwding host TCP to
@@ -82,7 +82,7 @@ send 'exit' || true
 stop_qemu; QP=""
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: nginx served the index over HTTPS/TLS (W3 acceptance) — '$(tr -d '\r\n' < "$BODY" | head -c 60)'"
+  echo "PASS: nginx served the index over HTTPS/TLS — '$(tr -d '\r\n' < "$BODY" | head -c 60)'"
   exit 0
 fi
 fail "did not fetch the index over HTTPS from https://127.0.0.1:${HOST_PORT}/ (TLS handshake or serve failed)"

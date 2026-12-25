@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# simdprobe_test.sh — LM1b diagnostic: does the int8 NEON dot match scalar in QEMU?
+# simdprobe_test.sh — diagnostic: does the int8 NEON dot match scalar in QEMU?
 #
 # Boots, logs in, runs /bin/simdprobe (built with +neon) which computes an
 # int8 dot both forced-scalar and via SIMD16<Int8> in the SAME binary and

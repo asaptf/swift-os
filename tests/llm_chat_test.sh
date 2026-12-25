@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# llm_chat_test.sh — LM6b acceptance: the chat template + sampler served over HTTP.
+# llm_chat_test.sh — acceptance: the chat template + sampler served over HTTP.
 #
 # Boots the inference profile with the Q8 TinyLlama model disk (build/model-tinyllama.img,
 # faster per token than the GGUF path), the base disk, and a slirp NIC. Logs in,
@@ -34,7 +34,7 @@ MODEL_IMG="$ROOT/build/model-tinyllama.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 HOST_PORT="${HOST_PORT:-18093}"
 INFER_MEM="${INFER_MEM:-2048M}"
-# LM6b: exercise POST /chat (chat template + sampling). A low temperature + fixed
+# Exercise POST /chat (chat template + sampling). A low temperature + fixed
 # seed keeps a factual question reproducible and on-answer. n caps total positions
 # (chat template ~22 tokens + generated), so it must comfortably exceed the prompt.
 GEN_TOKENS="${GEN_TOKENS:-48}"

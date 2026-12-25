@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# device_mmio_map_test.sh - LA2 device-MMIO-map authority end to end.
+# device_mmio_map_test.sh - device-MMIO-map authority end to end.
 #
 # Boots with a virtio-input window present. /bin/devicemmapprobe, run as root (a
 # capConsole principal), claims the mappable grant, sys_device_mmap's the window
@@ -46,4 +46,4 @@ guest_forbid \
   "DEVMMAP-CLAIM-FAIL" \
   "DEVMMAP-NOMMIO-LEAK" \
   "DEVMMAP-NO-DEVICE"
-guest_pass "LA2 device MMIO map authority enforced end to end"
+guest_pass "device MMIO map authority enforced end to end"

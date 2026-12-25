@@ -38,4 +38,4 @@ guest_forbid \
   "netdriverprobe: tx virt_to_phys failed" \
   "netdriverprobe: FEATURES_OK rejected" \
   "netdriverprobe: no ARP reply received"
-guest_pass "NS2 userland virtio-net driver did TX/RX on a secondary NIC"
+guest_pass "userland virtio-net driver did TX/RX on a secondary NIC"

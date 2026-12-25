@@ -362,7 +362,7 @@ Add at least one test that proves the behavior from outside the kernel:
 - Host-side Swift unit test for pure logic.
 - In-QEMU serial test for user-visible behavior.
 - Network test with QEMU slirp and host tools such as `nc` or `curl`.
-- Boot acceptance marker if the program is part of a milestone.
+- Boot acceptance marker if the boot runs the program.
 
 Tests should be wired into `make test` when they are part of the standard
 acceptance suite.

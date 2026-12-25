@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# smp_preflight_test.sh - S0j: DTB preflight for the reviewed S1 bring-up.
+# smp_preflight_test.sh - DTB preflight for secondary CPU bring-up.
 #
 # This is deliberately not a secondary-release test. It dumps fresh QEMU virt
-# DTBs for the core counts S1 will care about and runs the pure host FDT parser
+# DTBs for the core counts we boot with and runs the pure host FDT parser
 # against them, proving the advertised topology/PSCI/GIC/timer facts before
 # any CPU_ON/HVC/SMC path is added.
 
@@ -16,7 +16,7 @@ FDT_TEST="${FDT_TEST:-$BUILD/fdt_test}"
 DTC="${DTC:-dtc}"
 
 mkdir -p "$BUILD"
-command -v "$DTC" >/dev/null || { echo "FAIL: dtc not found; needed for S1 timer-PPI preflight." >&2; exit 2; }
+command -v "$DTC" >/dev/null || { echo "FAIL: dtc not found; needed for the timer-PPI preflight." >&2; exit 2; }
 
 if [[ ! -x "$FDT_TEST" ]]; then
   "$HOST_SWIFTC" "$ROOT/tests/fdt_test.swift" \
@@ -24,19 +24,19 @@ if [[ ! -x "$FDT_TEST" ]]; then
     -o "$FDT_TEST"
 fi
 
-if [[ -n "${SMP_S1_PREFLIGHT_CPUS:-}" ]]; then
-  read -r -a cpus <<<"$SMP_S1_PREFLIGHT_CPUS"
+if [[ -n "${SMP_PREFLIGHT_CPUS:-}" ]]; then
+  read -r -a cpus <<<"$SMP_PREFLIGHT_CPUS"
 else
   cpus=(1 2 4 8)
 fi
 
 for cpu in "${cpus[@]}"; do
   if [[ ! "$cpu" =~ ^[0-9]+$ ]] || (( 10#$cpu < 1 || 10#$cpu > 8 )); then
-    echo "FAIL: S1 preflight CPU count must be 1..8, got '$cpu'." >&2
+    echo "FAIL: preflight CPU count must be 1..8, got '$cpu'." >&2
     exit 2
   fi
 
-  dtb="$BUILD/virt-s1-preflight-smp-${cpu}.dtb"
+  dtb="$BUILD/virt-preflight-smp-${cpu}.dtb"
   tmp="$dtb.tmp.$$"
   rm -f "$tmp"
   "$QEMU" -M "virt,dumpdtb=$tmp" -cpu cortex-a72 -smp "$cpu" -m 256M -nographic >/dev/null 2>&1
@@ -67,4 +67,4 @@ for cpu in "${cpus[@]}"; do
   fi
 done
 
-echo "PASS: S1 DTB preflight validated QEMU virt PSCI/GIC/timer/topology facts for -smp ${cpus[*]}"
+echo "PASS: DTB preflight validated QEMU virt PSCI/GIC/timer/topology facts for -smp ${cpus[*]}"

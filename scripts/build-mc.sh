@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# build-mc.sh — cross-build GNU Midnight Commander for swift-os (milestone MC1).
+# build-mc.sh — cross-build GNU Midnight Commander for swift-os.
 #
 # Produces build/mc.elf (-> /bin/mc): the static MC file manager, ncurses screen
-# backend, linked against the sysroot's libncurses.a (NC1) + libglib-2.0.a (GL1).
+# backend, linked against the sysroot's libncurses.a + libglib-2.0.a.
 #
 # Depends on `make ncurses` and `make glib` having populated the sysroot, plus
 # build/zlib-root. Uses the same swiftos-cc CC-wrapper trick as build-nginx.sh
@@ -100,7 +100,7 @@ EOF
 chmod +x "$PKGW"
 
 # --- source patches (documented) ---------------------------------------------
-# 1) Dialog drop-shadows need widec ncurses (cchar_t/getcchar); our NC1 ncurses
+# 1) Dialog drop-shadows need widec ncurses (cchar_t/getcchar); our ncurses
 #    is 8-bit. Shadows are cosmetic — disable the unconditional define.
 sed -i.bak -e 's|^#define ENABLE_SHADOWS 1|/* swift-os: dialog shadows need widec ncurses; disabled */|' \
     "$SRC/lib/tty/tty-ncurses.h" && rm -f "$SRC/lib/tty/tty-ncurses.h.bak"

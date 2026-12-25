@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ipc_rights_test.sh — QW5 rights = held ∩ requested on IPC transfer.
+# ipc_rights_test.sh — rights = held ∩ requested on IPC transfer.
 #
 # Boots the base image, logs in, and runs /bin/ipc-rights. The program moves a
-# /dev/zero handle (READ|WRITE|TRANSFER) over a C4 endpoint requesting only
+# /dev/zero handle (READ|WRITE|TRANSFER) over an endpoint requesting only
 # READ|TRANSFER; the receiver proves a read succeeds, a write is denied (WRITE was
 # attenuated away), and the sender's source fd was invalidated (move semantics).
 # Passes when "ipc-rights: PASS" appears; fails on any "ipc-rights: FAIL" marker or QEMU exit.
@@ -23,8 +23,8 @@ if [[ ! -f "$DISK" ]]; then
 fi
 
 LOG="$(mktemp -t swiftos-qw5.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-qw5-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-qw5-in.XXXXXX)"; mkfifo "$INFIFO"
+PIDFILE="$(mktemp -t swiftos-ipc-rights-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-ipc-rights-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
 stop_qemu() {
   if [[ -f "$PIDFILE" ]]; then
@@ -92,12 +92,12 @@ QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
 if grep -qF "ipc-rights: FAIL" <<<"$clean"; then
-  echo "FAIL: a QW5 assertion failed:" >&2
+  echo "FAIL: a rights assertion failed:" >&2
   grep -F "ipc-rights:" <<<"$clean" >&2
   exit 1
 fi
 if grep -qF "ipc-rights: PASS" <<<"$clean"; then
-  echo "PASS: IPC handle transfer attenuated rights to held ∩ requested (QW5 acceptance)"
+  echo "PASS: IPC handle transfer attenuated rights to held ∩ requested"
   exit 0
 fi
 

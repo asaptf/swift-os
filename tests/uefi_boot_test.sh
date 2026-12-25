@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# uefi_boot_test.sh - M10 acceptance: boot to busybox from disk via UEFI firmware.
+# uefi_boot_test.sh - acceptance: boot to busybox from disk via UEFI firmware.
 #
 # Boots QEMU `virt` with the prebuilt AAVMF/edk2 firmware (NOT `-kernel`). The
 # default path uses the real GPT disk image produced by `make disk`; set
@@ -44,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 drive_args=()
-# U1g-4: the ESP/GPT boot disk is attached on virtio-MMIO (if=none + a modern
+# The ESP/GPT boot disk is attached on virtio-MMIO (if=none + a modern
 # virtio-blk-device), not if=virtio (PCI). AAVMF boots from it, AND the kernel —
 # which only drives virtio-mmio — can reach it to read the kernel A/B manifest.
 drive_args=(-global virtio-mmio.force-legacy=false)
@@ -101,8 +101,8 @@ exec 3<>"$IN"
 if ! console_login root "$LOG" "$QP"; then
     echo "FAIL: $LOGIN_ERROR" >&2
 else
-    send_text $'echo M10\'\'-UEFI-OK\n'
-    wait_for "M10-UEFI-OK" 240 || true
+    send_text $'echo UEFI\'\'-LOGIN-OK\n'
+    wait_for "UEFI-LOGIN-OK" 240 || true
     send_text $'ls /\n'
     wait_for "readme.txt" 240 || true
     send_text $'cat /etc/motd\n'
@@ -118,13 +118,13 @@ QP=""
 ok=1
 check() { grep -qF "$1" "$LOG" || { echo "FAIL: missing '$1'" >&2; ok=0; }; }
 check "swift-os UEFI loader"            # loader ran under firmware
-check "UEFI: kernel loaded from ESP file"     # U1g: kernel read from the ESP, not the embedded blob
+check "UEFI: kernel loaded from ESP file"     # Kernel read from the ESP, not the embedded blob
 check "UEFI: kernel staged, launching"        # ExitBootServices handoff
-# U1g-4a: with the ESP/GPT disk on virtio-mmio, the kernel locates the ESP it
+# With the ESP/GPT disk on virtio-mmio, the kernel locates the ESP it
 # was booted from (only the real GPT disk has a GPT; the fat path has none).
 if [[ "$UEFI_BOOT" == "disk" ]]; then
     check "kernel-store: ESP partition found at LBA"
-    # U1g-4b: the kernel reads the signed kernel A/B manifest from FAT32 (default
+    # The kernel reads the signed kernel A/B manifest from FAT32 (default
     # disk is active slot A).
     check "kernel-store: ESP kernel A/B active slot A"
 fi
@@ -150,12 +150,12 @@ check "[I] smp: CPUs online detail=$SMP_CPU_COUNT"
 check "[I] smp: every CPU answers interrupts"
 check "[I] smp: CPUs that run processes"
 check "console-login: shell ready"                  # busybox came up
-check "M10-UEFI-OK"                           # echo applet
+check "UEFI-LOGIN-OK"                           # echo applet
 check "readme.txt"                            # ls applet
 grep -c "Welcome to swift-os." "$LOG" | grep -qvx 0 || { echo "FAIL: cat applet" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (M10, CPUs, login)"
+    echo "PASS: UEFI firmware booted swift-os to busybox from $UEFI_BOOT with -smp $SMP_CPU_COUNT (CPUs, login)"
     exit 0
 fi
 echo "--- serial log ---" >&2

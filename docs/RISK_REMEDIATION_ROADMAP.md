@@ -443,9 +443,7 @@ separate leverage track.
 
 - `make device-authority-test` is the review-facing aggregate for the C5 driver-service and
   device-authority readiness slice. It names the existing C5a-C5g focused gates
-  in order: `driver-service-test`, `driver-service-test`,
-  `driver-service-test`, `driver-service-test`,
-  `driver-service-test`, `device-rights-test`, and
+  in order: `driver-service-test`, `device-rights-test`, and
   `device-authority-cap-test`.
 - The aggregate preserves the narrow gates for targeted debugging while giving
   broader reviews a single command that covers restartable supervision, opaque

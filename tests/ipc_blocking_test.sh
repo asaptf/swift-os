@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ipc_blocking_test.sh — QW2 acceptance: ipc_recv parks on an empty
+# ipc_blocking_test.sh — acceptance: ipc_recv parks on an empty
 # endpoint and is woken by ipc_send (or by the last sender closing).
 #
 # Boots at -smp 4 so a lost cross-CPU wakeup causes the child to hang and the
@@ -30,8 +30,8 @@ TIMEOUT="${TIMEOUT:-120}"
 [[ -f "$DISK" ]]   || { echo "FAIL: $DISK missing (make base-image)" >&2; exit 2; }
 
 LOG="$(mktemp -t swiftos-qw2.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-qw2-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-qw2-in.XXXXXX)"; mkfifo "$INFIFO"
+PIDFILE="$(mktemp -t swiftos-ipc-blocking-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-ipc-blocking-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
 
 stop_qemu() {
@@ -114,7 +114,7 @@ if [[ -n "$parked_line" && -n "$recvok_line" && "$parked_line" -ge "$recvok_line
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: QW2 blocking IPC — receiver parks and is woken by sender and EOF (smp=$SMP_CPU_COUNT)"
+  echo "PASS: blocking IPC — receiver parks and is woken by sender and EOF (smp=$SMP_CPU_COUNT)"
   exit 0
 else
   exit 1

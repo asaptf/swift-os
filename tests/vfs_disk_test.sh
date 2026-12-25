@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# vfs_disk_test.sh — M11c acceptance: the read-only base FS is served from disk.
+# vfs_disk_test.sh — acceptance: the read-only base FS is served from disk.
 #
 # Packs a throwaway base image whose /etc/motd carries a UNIQUE marker that does
 # not appear anywhere in the kernel's compiled-in literals, attaches it as a
 # virtio-blk disk, and drives busybox to `cat /etc/motd` and `ls /`. Seeing the
-# marker proves the bytes came off the disk (the M11c extents path), not the
+# marker proves the bytes came off the disk (the extents path), not the
 # static fallback tree.
 
 set -u
@@ -19,8 +19,8 @@ KERNEL="$ROOT/build/kernel.elf"
 DTB="$ROOT/build/virt.dtb"
 QEMU="${QEMU:-qemu-system-aarch64}"
 PACKER="$ROOT/build/basepack"
-MARKER="swift-os-DISK-MARKER-M11c"
-# I8: the kernel embeds an image-signing trust root and refuses any base image
+MARKER="swift-os-DISK-MARKER"
+# The kernel embeds an image-signing trust root and refuses any base image
 # that is not signed v3, so this throwaway disk must be signed with the same dev
 # image key that `make base-image` mints.
 SEED="$ROOT/models/dev-image-signing.seed"
@@ -61,9 +61,9 @@ cleanup() {
 trap cleanup EXIT
 
 # Seed tree with a marker motd and an extra file absent from the static tree.
-# busybox must be on this disk too: it is the shell, and since M11d the kernel
+# busybox must be on this disk too: it is the shell, and the kernel
 # loads /bin/busybox only from the packed image (no embedded blob). /bin/ps is
-# also needed by the S2b/S2d boot guards, and /bin/coproc feeds the S2g
+# also needed by the scheduler self-tests, and /bin/coproc feeds the
 # coproc-dispatch telemetry guard before init.
 mkdir -p "$WORK/seed/etc" "$WORK/seed/bin"
 printf '%s\n' "$MARKER" > "$WORK/seed/etc/motd"
@@ -134,7 +134,7 @@ grep -qF "diskonly.txt" "$LOG"   || { echo "FAIL: disk-only file missing from ls
 grep -qF "only-on-disk" "$LOG"   || { echo "FAIL: disk-only file contents not read" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: read-only base served from disk (M11c acceptance)"
+  echo "PASS: read-only base served from disk"
   exit 0
 fi
 echo "--- serial (shell region) ---" >&2

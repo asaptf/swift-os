@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// x509_test.swift — host unit test for userland/lib/x509.swift (V0: the X.509
+// x509_test.swift — host unit test for userland/lib/x509.swift (the X.509
 // DER reader). Parses two openssl-generated fixtures (a P-256 CA and a leaf it
 // signed, with two SANs and a 2026→2126 validity window that exercises both
 // UTCTime and GeneralizedTime) and checks every extracted field against what

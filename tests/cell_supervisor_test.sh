@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_supervisor_test.sh - C7c: persistent restart/FDIR cell supervisor.
+# cell_supervisor_test.sh - persistent restart/FDIR cell supervisor.
 #
-# Logs in as root and lets /bin/cell-supervisor exercise the C7c slice: a
+# Logs in as root and lets /bin/cell-supervisor exercise supervision: a
 # long-running supervisor hosts the demo service /bin/cell-svc inside a cell,
 # detects its exit/crash via waitpid, tears the cell down (cell_pids -> reap ->
 # cell_destroy), and restarts in a FRESH cell.
@@ -35,4 +35,4 @@ guest_expect \
   "cell-supervisor: restart cap reached (3), halting crash loop" \
   "cell-supervisor: OK: supervised restart in a fresh cell, accounting reclaimed, bounded crash loop halted"
 guest_forbid "cell-supervisor: FAIL:"
-guest_pass "C7c persistent supervisor restarted the service in a fresh cell + bounded the crash loop"
+guest_pass "persistent supervisor restarted the service in a fresh cell + bounded the crash loop"

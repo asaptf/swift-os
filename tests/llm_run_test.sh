@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # llm_run_test.sh — acceptance for /bin/llm, the native Embedded Swift CPU
-# inference demo (I1 of the AI-hosting proof arc).
+# inference demo (AI hosting).
 #
 # Boots with the packed base image, logs in as root, runs /bin/llm (which reads
 # the stories260K checkpoint + tok512 tokenizer from /models in the base image
@@ -91,7 +91,7 @@ ok=1
 fail() { echo "FAIL: $1" >&2; ok=0; }
 
 grep -qF "llm: stories260K" <<<"$CLEAN"                         || fail "llm banner missing"
-# I2: weights came in via file-backed mmap, not a read-into-anonymous copy.
+# Weights came in via file-backed mmap, not a read-into-anonymous copy.
 grep -qF "file-backed" <<<"$CLEAN"                              || fail "weights not loaded via file-backed mmap"
 # I2b: demand paging engaged — the kernel serviced lazy page faults from disk.
 grep -qF "demand-paged file mmap active" <<<"$CLEAN"            || fail "demand paging (I2b) did not engage"

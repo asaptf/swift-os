@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pkgstore.swift - host-side package-store image builder (P3 bootstrap).
+// pkgstore.swift - host-side package-store image builder.
 
 import Foundation
 

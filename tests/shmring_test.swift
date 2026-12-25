@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // shmring_test.swift — host unit test for the sans-IO SPSC ring in
-// kernel/ipc/shmring.swift (LA3 step 1).
+// kernel/ipc/shmring.swift.
 //
 // The ring is the data-plane primitive a userland network service (and the
 // Node.js / AI data paths) will map and drive without a syscall per record. This

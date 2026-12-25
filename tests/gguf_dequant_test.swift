@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// gguf_dequant_test.swift — LM5b host known-answer test for the Q4_K / Q6_K
+// gguf_dequant_test.swift — host known-answer test for the Q4_K / Q6_K
 // super-block dequantizers in userland/lib/gguf.swift. It reads the real
 // TinyLlama Q4_K_M GGUF (`make tinyllama-gguf`), dequantizes the first
 // super-block of a Q4_K tensor (blk.0.ffn_gate.weight) and a Q6_K tensor

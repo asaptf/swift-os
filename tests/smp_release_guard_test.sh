@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smp_release_guard_test.sh - SMP guard: secondary release and S2 scheduling stay explicit.
+# smp_release_guard_test.sh - SMP guard: secondary release and process scheduling stay explicit.
 
 set -euo pipefail
 
@@ -45,12 +45,12 @@ kernel_disasm="$("$OBJDUMP" -d "$KERNEL")"
 boot_disasm="$("$OBJDUMP" -d "$BOOT_OBJ")"
 
 if ! grep -E '^[[:space:]]*[0-9a-f]+:.*[[:space:]](hvc|smc)([[:space:]]|$)' <<<"$kernel_disasm" >/dev/null; then
-  echo "FAIL: S1 kernel does not contain a PSCI hvc/smc call for CPU_ON." >&2
+  echo "FAIL: kernel does not contain a PSCI hvc/smc call for CPU_ON." >&2
   exit 1
 fi
 
 if ! grep -q '^smp_secondary_entry:' "$BOOT_SRC"; then
-  echo "FAIL: boot.S does not define the explicit S1 smp_secondary_entry target." >&2
+  echo "FAIL: boot.S does not define the explicit smp_secondary_entry target." >&2
   exit 1
 fi
 
@@ -62,7 +62,7 @@ fi
 if ! grep -q 'bl[[:space:]]*mmu_configure_translation' "$BOOT_SRC" ||
    ! grep -q 'bl[[:space:]]*mmu_enable_sctlr' "$BOOT_SRC" ||
    ! grep -q 'bl[[:space:]]*smp_secondary_main' "$BOOT_SRC"; then
-  echo "FAIL: S1 secondary entry must enable the kernel MMU path before Swift." >&2
+  echo "FAIL: secondary entry must enable the kernel MMU path before Swift." >&2
   exit 1
 fi
 
@@ -74,12 +74,12 @@ fi
 
 if ! grep -q 'psci_cpu_on_hvc' "$SECONDARY_SWIFT" ||
    ! grep -q 'psci_cpu_on_smc' "$SECONDARY_SWIFT"; then
-  echo "FAIL: S1 Swift release path must use the DTB-selected PSCI method." >&2
+  echo "FAIL: Swift release path must use the DTB-selected PSCI method." >&2
   exit 1
 fi
 
 if rg -n 'schedulerInit|schedYield|processInit|processRun|vfsInit|virtio|processOnTick|yieldToScheduler|cpu_switch_context|address_space_switch|smpSetCurrentProcessForCurrentCpu|smpSetProcessSchedulerContextForCurrentCpu|smpRecordEl0SwitchForCurrentCpu|smpMarkKernelSchedulerReadyForCurrentCpu|smpRecordKernelSchedulerActivityForCurrentCpu|user_thread_launch|trap_return' "$SECONDARY_SWIFT" >/dev/null; then
-  echo "FAIL: S1/S2b secondary path touched scheduler/process/VFS/driver work; leave that for S2+." >&2
+  echo "FAIL: the secondary boot path must not touch scheduler, process, VFS or driver state." >&2
   exit 1
 fi
 
@@ -87,13 +87,13 @@ for needle in \
   'smpSecondariesRemainSchedulerIdle' \
   'smpLogBringup'; do
   if ! grep -q "$needle" "$SECONDARY_SWIFT"; then
-    echo "FAIL: S2a readiness guard missing $needle in secondary bring-up contract." >&2
+    echo "FAIL: readiness guard missing $needle in secondary bring-up contract." >&2
     exit 1
   fi
 done
 
 if ! grep -q 'smpPerCpuSchedulerIdle' "$PERCPU_SWIFT"; then
-  echo "FAIL: S2a per-CPU readiness accessor missing smpPerCpuSchedulerIdle." >&2
+  echo "FAIL: per-CPU readiness accessor missing smpPerCpuSchedulerIdle." >&2
   exit 1
 fi
 
@@ -101,7 +101,7 @@ if ! grep -q 'private var currentProcByCpu = \[Int\]' "$PROCESS_SWIFT" ||
    ! grep -q 'setCurrentProcessSlot(s)' "$PROCESS_SWIFT" ||
    ! grep -q 'setCurrentProcessSlot(-1)' "$PROCESS_SWIFT" ||
    ! grep -q 'smpSetCurrentProcessForCurrentCpu(Int32(slot))' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2 requires the EL0 scheduler loop to mirror per-CPU current process state." >&2
+  echo "FAIL: SMP requires the EL0 scheduler loop to mirror per-CPU current process state." >&2
   exit 1
 fi
 
@@ -111,7 +111,7 @@ for needle in \
   'processSchedulerCpuIndex' \
   'schedulerContextForCurrentCpu'; do
   if ! grep -Fq "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S2b process scheduler context scaffold missing: $needle." >&2
+    echo "FAIL: process scheduler context scaffold missing: $needle." >&2
     exit 1
   fi
 done
@@ -119,7 +119,7 @@ done
 if grep -Fq 'schedCtx = s.bindMemory(to: CPUContext.self, capacity: 1)' "$PROCESS_SWIFT" ||
    grep -Fq 'cpu_switch_context(UnsafeMutableRawPointer(schedCtx),' "$PROCESS_SWIFT" ||
    grep -Fq 'UnsafeMutableRawPointer(schedCtx))' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2b must not keep using a singleton process scheduler context." >&2
+  echo "FAIL: the kernel must not keep using a singleton process scheduler context." >&2
   exit 1
 fi
 
@@ -127,7 +127,7 @@ for needle in \
   'smpSetProcessRunQueueForCpu' \
   'smpPerCpuProcessRunQueueIdle'; do
   if ! grep -q "$needle" "$PERCPU_SWIFT"; then
-    echo "FAIL: S2d per-CPU process run queue mirror missing $needle." >&2
+    echo "FAIL: per-CPU process run queue mirror missing $needle." >&2
     exit 1
   fi
 done
@@ -158,19 +158,19 @@ for needle in \
   'processSecondarySchedulerService' \
   'processStartSecondaryScheduler'; do
   if ! grep -q "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S2d/S2f process scheduler scaffold missing $needle." >&2
+    echo "FAIL: process scheduler scaffold missing $needle." >&2
     exit 1
   fi
 done
 
 if ! grep -q 'smpSetProcessRunQueueForCpu(cpu, head: noProcessSlot, tail: noProcessSlot)' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2e requires processInit to publish an empty run queue for each CPU." >&2
+  echo "FAIL: SMP requires processInit to publish an empty run queue for each CPU." >&2
   exit 1
 fi
 
 if grep -q 'private var rrCursor' "$PROCESS_SWIFT" ||
    grep -q 'for step in 1...maxProc' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2d must not retain the old scan/rrCursor EL0 scheduler path." >&2
+  echo "FAIL: the kernel must not retain the old scan/rrCursor EL0 scheduler path." >&2
   exit 1
 fi
 
@@ -178,14 +178,14 @@ dispatch_record_line="$(rg -n 'recordProcessDispatch\(s, on: cpu\)' "$PROCESS_SW
 el0_switch_line="$(rg -n 'smpRecordEl0SwitchForCurrentCpu\(\)' "$PROCESS_SWIFT" | head -1 | cut -d: -f1)"
 if [[ -z "$dispatch_record_line" || -z "$el0_switch_line" ||
       "$dispatch_record_line" -ge "$el0_switch_line" ]]; then
-  echo "FAIL: S2f dispatch telemetry must be recorded on the actual switch path before the EL0 switch counter." >&2
+  echo "FAIL: dispatch telemetry must be recorded on the actual switch path before the EL0 switch counter." >&2
   exit 1
 fi
 
 if ! grep -q 'EL0 process dispatched on inactive CPU' "$PROCESS_SWIFT" ||
    ! grep -q 'EL0 process dispatch CPU mismatch' "$PROCESS_SWIFT" ||
    ! grep -q 'pDispatchCpuMask\[slot\]' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2 dispatch telemetry must reject inactive CPUs and home/dispatch mismatches." >&2
+  echo "FAIL: dispatch telemetry must reject inactive CPUs and home/dispatch mismatches." >&2
   exit 1
 fi
 
@@ -194,14 +194,14 @@ as_mask_line="$(rg -n 'recordProcessAddressSpaceActivation\(s, on: cpu\)' "$PROC
 if [[ -z "$address_switch_line" || -z "$as_mask_line" || -z "$el0_switch_line" ||
       "$address_switch_line" -ge "$as_mask_line" ||
       "$as_mask_line" -ge "$el0_switch_line" ]]; then
-  echo "FAIL: S3a address-space CPU mask must be recorded after TTBR0 switch and before EL0 switch accounting." >&2
+  echo "FAIL: address-space CPU mask must be recorded after TTBR0 switch and before EL0 switch accounting." >&2
   exit 1
 fi
 
 if ! grep -q 'address space activated on inactive CPU' "$PROCESS_SWIFT" ||
    ! grep -q 'address-space CPU mask dispatch mismatch' "$PROCESS_SWIFT" ||
    ! grep -q 'processAddressSpaceActivationCount\[Int(cpu)\]' "$PROCESS_SWIFT"; then
-  echo "FAIL: S3a address-space CPU mask telemetry must keep inactive-CPU and dispatch-mismatch guards." >&2
+  echo "FAIL: address-space CPU mask telemetry must keep inactive-CPU and dispatch-mismatch guards." >&2
   exit 1
 fi
 
@@ -219,7 +219,7 @@ for needle in \
   'addressSpaceHandleCowFaultForActiveCpuMask' \
   'addressSpacePrepareWriteForActiveCpuMask'; do
   if ! grep -q "$needle" "$VM_SWIFT"; then
-    echo "FAIL: S3d VM TLB flush facade missing $needle." >&2
+    echo "FAIL: VM TLB flush facade missing $needle." >&2
     exit 1
   fi
 done
@@ -236,7 +236,7 @@ if grep -q 'address_space_mmap(pTtbr0\[me\]' "$PROCESS_SWIFT" ||
    ! grep -q 'addressSpaceFillFilePage' "$PROCESS_SWIFT" ||
    ! grep -q 'addressSpacePrepareWriteForActiveCpuMask' "$ROOT/kernel/user/user_access.swift" ||
    ! grep -q 'addressSpaceHandleCowFaultForActiveCpuMask' "$MAIN_SWIFT"; then
-  echo "FAIL: S3d process-owned VM mutations must route through active CPU mask TLB flush helpers." >&2
+  echo "FAIL: process-owned VM mutations must route through active CPU mask TLB flush helpers." >&2
   exit 1
 fi
 
@@ -263,14 +263,14 @@ for needle in \
   'pmmExerciseFewPages' \
   'pageAllocatorIsSound'; do
   if ! grep -q "$needle" "$PMM_SWIFT"; then
-    echo "FAIL: S4a PMM lock boundary missing $needle." >&2
+    echo "FAIL: PMM lock boundary missing $needle." >&2
     exit 1
   fi
 done
 
 direct_pmm_access="$(rg -n 'pmm[!?]\.' "$PMM_SWIFT" || true)"
 if [[ -n "$direct_pmm_access" ]]; then
-  echo "FAIL: S4a PMM exported operations must not access the allocator outside pmmWithAllocator." >&2
+  echo "FAIL: PMM exported operations must not access the allocator outside pmmWithAllocator." >&2
   echo "$direct_pmm_access" >&2
   exit 1
 fi
@@ -278,7 +278,7 @@ fi
 if ! grep -q 'pmm_frame_release' "$IO_HDR" ||
    ! grep -q 'pmm_frame_release(pa)' "$VM_SWIFT" ||
    grep -q 'if pmm_frame_unref(pa)' "$VM_SWIFT"; then
-  echo "FAIL: S4a VM user-frame release must use atomic pmm_frame_release instead of split unref/free." >&2
+  echo "FAIL: VM user-frame release must use atomic pmm_frame_release instead of split unref/free." >&2
   exit 1
 fi
 
@@ -286,7 +286,7 @@ ready_assignments="$(rg -n 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PR
 ready_assignment_count="$(rg -c 'pState\[[^]]+\][[:space:]]*=[[:space:]]*pReady' "$PROCESS_SWIFT" || true)"
 ready_assignment_count="${ready_assignment_count:-0}"
 if [[ "$ready_assignment_count" != "1" ]]; then
-  echo "FAIL: S2d requires pReady transitions to go through markProcessReady; found:" >&2
+  echo "FAIL: SMP requires pReady transitions to go through markProcessReady; found:" >&2
   echo "$ready_assignments" >&2
   exit 1
 fi
@@ -294,7 +294,7 @@ fi
 if ! grep -q 'cpu >= schedCtxCpuCount || !processCpuCanSchedule(cpu)' "$PROCESS_SWIFT" ||
    ! grep -q 'processOnTick entered on inactive scheduler CPU' "$PROCESS_SWIFT" ||
    ! grep -q 'processSecondarySchedulerCanTickForCurrentCpu' "$PROCESS_SWIFT"; then
-  echo "FAIL: S2 process scheduler paths must panic if entered from an inactive scheduler CPU." >&2
+  echo "FAIL: process scheduler paths must panic if entered from an inactive scheduler CPU." >&2
   exit 1
 fi
 
@@ -303,7 +303,7 @@ if [[ -z "$cpu0_timer_block" ]] ||
    ! grep -q 'schedulerTick()' <<<"$cpu0_timer_block" ||
    ! grep -q 'processOnTick(fromEL0: fromEL0)' <<<"$cpu0_timer_block" ||
    ! grep -q 'processSecondarySchedulerCanTickForCurrentCpu()' <<<"$cpu0_timer_block"; then
-  echo "FAIL: S2 requires irqHandler to keep kernel scheduler ticks on CPU0 and gate secondary EL0 ticks on active scheduler CPUs." >&2
+  echo "FAIL: SMP requires irqHandler to keep kernel scheduler ticks on CPU0 and gate secondary EL0 ticks on active scheduler CPUs." >&2
   exit 1
 fi
 
@@ -331,7 +331,7 @@ for needle in \
   'smpPerCpuKernelSchedulerReady' \
   'smpPerCpuKernelSchedulerActivityCount'; do
   if ! grep -q "$needle" "$PERCPU_SWIFT"; then
-    echo "FAIL: S2c per-CPU kernel scheduler ownership state missing $needle." >&2
+    echo "FAIL: per-CPU kernel scheduler ownership state missing $needle." >&2
     exit 1
   fi
 done
@@ -345,7 +345,7 @@ for needle in \
   'smpStoreBarrier()' \
   'mmio_write32(gicdBase + gicdSgir'; do
   if ! grep -q "$needle" "$GIC_SWIFT"; then
-    echo "FAIL: S3b GIC SGI substrate missing $needle." >&2
+    echo "FAIL: GIC SGI substrate missing $needle." >&2
     exit 1
   fi
 done
@@ -355,7 +355,7 @@ for needle in \
   'smpMarkKernelSchedulerReadyForCurrentCpu()' \
   'smpRecordKernelSchedulerActivityForCurrentCpu()'; do
   if ! grep -q "$needle" "$SCHED_SWIFT"; then
-    echo "FAIL: S2c kernel scheduler owner guard missing $needle." >&2
+    echo "FAIL: kernel scheduler owner guard missing $needle." >&2
     exit 1
   fi
 done
@@ -376,23 +376,23 @@ if [[ -z "$schedule_line" || -z "$schedule_owner_line" || -z "$schedule_ready_li
       "$sched_yield_owner_line" -ge "$sched_yield_ready_line" ||
       -z "$scheduler_tick_line" || -z "$scheduler_tick_owner_line" ||
       -z "$sched_done_line" || -z "$sched_done_owner_line" ]]; then
-  echo "FAIL: S2c scheduler APIs must check the CPU0 owner before scheduler work or readiness returns." >&2
+  echo "FAIL: scheduler APIs must check the CPU0 owner before scheduler work or readiness returns." >&2
   exit 1
 fi
 
 if ! grep -q 'cpu != 0 || cpu >= smpMaxCpuCount()' "$SCHED_SWIFT" ||
    ! grep -q 'kernel scheduler entered on non-owner CPU' "$SCHED_SWIFT"; then
-  echo "FAIL: S2c kernel scheduler paths must panic if entered from a non-owner CPU." >&2
+  echo "FAIL: kernel scheduler paths must panic if entered from a non-owner CPU." >&2
   exit 1
 fi
 
 if ! grep -q 'kernel threads ran on CPU 0 only' "$SELFTEST_SCHEDULING_SWIFT"; then
-  echo "FAIL: S2c must verify no secondary CPU ran kernel scheduler work after the scheduler demo." >&2
+  echo "FAIL: the kernel must verify no secondary CPU ran kernel scheduler work after the scheduler demo." >&2
   exit 1
 fi
 
 if ! grep -q 'every CPU answers interrupts' "$MAIN_SWIFT"; then
-  echo "FAIL: S3b must log GIC SGI/IPI readiness." >&2
+  echo "FAIL: the kernel must log GIC SGI/IPI readiness." >&2
   exit 1
 fi
 
@@ -411,7 +411,7 @@ for needle in \
   'let daif = vfsLock()' \
   'processYieldForIO()'; do
   if ! grep -q "$needle" "$VFS_SWIFT"; then
-    echo "FAIL: S4b VFS lock boundary missing $needle." >&2
+    echo "FAIL: VFS lock boundary missing $needle." >&2
     exit 1
   fi
 done
@@ -427,13 +427,13 @@ for needle in \
   'swiftos_kernel_alloc(uintptr_t byte_count, uintptr_t alignment)' \
   'bool swiftos_heap_is_sound(void)'; do
   if ! grep -q "$needle" "$RUNTIME_HEAP"; then
-    echo "FAIL: S4c kernel heap lock boundary missing $needle." >&2
+    echo "FAIL: kernel heap lock boundary missing $needle." >&2
     exit 1
   fi
 done
 
 if ! grep -q 'swiftos_heap_is_sound' "$IO_HDR"; then
-  echo "FAIL: S4c heap lock self-test prototype must be exported through io.h." >&2
+  echo "FAIL: heap lock self-test prototype must be exported through io.h." >&2
   exit 1
 fi
 
@@ -449,7 +449,7 @@ for needle in \
   'private func pkgPublishInstalledPayload' \
   'func packageStoreIsSound() -> Bool'; do
   if ! grep -q "$needle" "$PKG_SWIFT"; then
-    echo "FAIL: S4d package-store lock boundary missing $needle." >&2
+    echo "FAIL: package-store lock boundary missing $needle." >&2
     exit 1
   fi
 done
@@ -461,7 +461,7 @@ if ! grep -Eq 'if !pkgStoreBeginMutation\(\) \{ return (Errno\.again\.code|-11) 
    ! grep -q 'pkgCommitRecordNext(reserved.next)' "$PKG_SWIFT" ||
    ! grep -q 'payloadOffset = payload.offset' "$PKG_SWIFT" ||
    ! grep -q 'return virtioBlkReadPackageStoreRange(payloadOffset + byteOff, buf, len)' "$PKG_SWIFT"; then
-  echo "FAIL: S4d package-store install/read paths must use writer gating, record reservation, and unlocked payload reads." >&2
+  echo "FAIL: package-store install/read paths must use writer gating, record reservation, and unlocked payload reads." >&2
   exit 1
 fi
 
@@ -480,18 +480,18 @@ for needle in \
   'private func allocEphemeralPortLocked' \
   'func networkTablesAreSound() -> Bool'; do
   if ! grep -q "$needle" "$NET_SWIFT"; then
-    echo "FAIL: S4e network lock boundary missing $needle." >&2
+    echo "FAIL: network lock boundary missing $needle." >&2
     exit 1
   fi
 done
 
 if rg -n 'gNet|virtioNetPoll|virtioNetTxSubmit|virtioNetTxBuffer' "$MAIN_SWIFT" >/dev/null; then
-  echo "FAIL: S4e main boot probe must use network lock-boundary helpers instead of direct gNet/virtio-net access." >&2
+  echo "FAIL: main boot probe must use network lock-boundary helpers instead of direct gNet/virtio-net access." >&2
   exit 1
 fi
 
 if [[ ! -f "$SMP_RESOURCE_STRESS_TEST" ]]; then
-  echo "FAIL: S4f resource stress test script is missing." >&2
+  echo "FAIL: resource stress test script is missing." >&2
   exit 1
 fi
 for needle in \
@@ -504,13 +504,13 @@ for needle in \
   'S4F-TMPFS-CLEAN' \
   'S4F-RESOURCE-STRESS-DONE'; do
   if ! grep -Fq -- "$needle" "$SMP_RESOURCE_STRESS_TEST"; then
-    echo "FAIL: S4f resource stress test missing $needle." >&2
+    echo "FAIL: resource stress test missing $needle." >&2
     exit 1
   fi
 done
 if ! grep -Fq 'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/smp_resource_stress_test.sh' "$MAKEFILE_PATH" ||
    ! grep -q '^smp-resource-stress-test:' "$MAKEFILE_PATH"; then
-  echo "FAIL: S4f resource stress test must be wired into make test and expose a dedicated make target." >&2
+  echo "FAIL: resource stress test must be wired into make test and expose a dedicated make target." >&2
   exit 1
 fi
 
@@ -525,21 +525,21 @@ fi
 
 if ! grep -q 'smpHandleIpi(iar)' "$MAIN_SWIFT" ||
    ! grep -q 'interruptId == smpIpiInterruptId' "$MAIN_SWIFT"; then
-  echo "FAIL: S3b IRQ path must dispatch SGIs to the SMP IPI handler." >&2
+  echo "FAIL: IRQ path must dispatch SGIs to the SMP IPI handler." >&2
   exit 1
 fi
 ipi_irq_line="$(rg -n 'interruptId == smpIpiInterruptId' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
 unexpected_irq_line="$(rg -n 'unexpected IRQ' "$MAIN_SWIFT" | head -1 | cut -d: -f1)"
 if [[ -z "$ipi_irq_line" || -z "$unexpected_irq_line" ||
       "$ipi_irq_line" -ge "$unexpected_irq_line" ]]; then
-  echo "FAIL: S3b IRQ path must recognize SGIs before the unexpected-IRQ branch." >&2
+  echo "FAIL: IRQ path must recognize SGIs before the unexpected-IRQ branch." >&2
   exit 1
 fi
 
 ipi_handler_block="$(sed -n '/^func smpHandleIpi/,/^}/p' "$SECONDARY_SWIFT")"
 if [[ -z "$ipi_handler_block" ]] ||
    rg -n 'klog\(|schedulerTick|processOnTick|schedYield|yieldToScheduler|cpu_switch_context|address_space_switch|tlbi|vmalle1|vae1|markProcessReady|processRun|vfs|virtio|pmm_' <<<"$ipi_handler_block" >/dev/null; then
-  echo "FAIL: S3b IPI handler must stay side-effect-light: no logging, scheduler, process, VFS, PMM, virtio, or inline TLB primitives." >&2
+  echo "FAIL: IPI handler must stay side-effect-light: no logging, scheduler, process, VFS, PMM, virtio, or inline TLB primitives." >&2
   exit 1
 fi
 
@@ -548,7 +548,7 @@ if [[ -z "$secondary_irq_park_block" ]] ||
    ! grep -q 'processSecondarySchedulerService()' <<<"$secondary_irq_park_block" ||
    ! grep -q 'enable_irq()' <<<"$secondary_irq_park_block" ||
    ! grep -q 'wfi()' <<<"$secondary_irq_park_block"; then
-  echo "FAIL: S3b parked secondaries must poll the restricted S2h scheduler hook and sleep IRQ-enabled for SGI/IPI delivery." >&2
+  echo "FAIL: parked secondaries must poll the restricted scheduler hook and sleep IRQ-enabled for SGI/IPI delivery." >&2
   exit 1
 fi
 
@@ -560,7 +560,7 @@ for needle in \
   'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/resource_stress_test.sh' \
   'resource-stress-test: build $(QEMU_DTB_SMP4) base-image'; do
   if ! grep -Fq -- "$needle" "$MAKEFILE"; then
-    echo "FAIL: S4f resource stress is not wired into Makefile: $needle." >&2
+    echo "FAIL: resource stress is not wired into Makefile: $needle." >&2
     exit 1
   fi
 done
@@ -580,13 +580,13 @@ for needle in \
   'rename(pathA, pathB)' \
   'mkdir(dirPath, 0)'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_C"; then
-    echo "FAIL: S4f /bin/resourcestress workload missing resource exercise: $needle." >&2
+    echo "FAIL: /bin/resourcestress workload missing resource exercise: $needle." >&2
     exit 1
   fi
 done
 
 if [[ ! -x "$S4_STRESS_TEST" ]]; then
-  echo "FAIL: S4f resource stress harness must be executable." >&2
+  echo "FAIL: resource stress harness must be executable." >&2
   exit 1
 fi
 
@@ -596,7 +596,7 @@ for needle in \
   'grep -qF "resourcestress: OK: resource stress completed" "$LOG"' \
   '[I] smp: timer ticks on CPU detail=$((SMP_CPU_COUNT - 1))'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_TEST"; then
-    echo "FAIL: S4f resource stress harness missing runtime guard: $needle." >&2
+    echo "FAIL: resource stress harness missing runtime guard: $needle." >&2
     exit 1
   fi
 done
@@ -605,7 +605,7 @@ for needle in \
   'smpRecordIdleTickForCurrentCpu' \
   'smpPerCpuIdleTicks'; do
   if ! grep -Fq -- "$needle" "$PERCPU_SWIFT"; then
-    echo "FAIL: S5a per-CPU utilization state missing $needle." >&2
+    echo "FAIL: per-CPU utilization state missing $needle." >&2
     exit 1
   fi
 done
@@ -621,12 +621,12 @@ if ! grep -Fq 'private let sysInfoLegacySize = 64' "$PROCESS_SWIFT" ||
    ! grep -Fq 'raw.storeBytes(of: ticks, toByteOffset: 72 + (cpu * 8), as: UInt64.self)' "$PROCESS_SWIFT" ||
    ! grep -Fq 'raw.storeBytes(of: idle, toByteOffset: 72 + (sysInfoCpuMax * 8) + (cpu * 8), as: UInt64.self)' "$PROCESS_SWIFT" ||
    ! grep -Fq 'processSysInfo(buffer: frame[0], capacity: frame[1])' "$ROOT/kernel/syscall/syscall.swift"; then
-  echo "FAIL: S5a SYS_sysinfo must export cpuCount plus per-CPU timer/idle ticks." >&2
+  echo "FAIL: SYS_sysinfo must export cpuCount plus per-CPU timer/idle ticks." >&2
   exit 1
 fi
 
 if ! grep -Fq 'smpRecordIdleTickForCurrentCpu()' "$MAIN_SWIFT"; then
-  echo "FAIL: S5a IRQ path must count the idle ticks of parked secondaries." >&2
+  echo "FAIL: IRQ path must count the idle ticks of parked secondaries." >&2
   exit 1
 fi
 
@@ -637,7 +637,7 @@ for needle in \
   'unsigned long swiftos_sys_cpu_ticks(unsigned int cpu);' \
   'unsigned long swiftos_sys_cpu_idle_ticks(unsigned int cpu);'; do
   if ! grep -Fq -- "$needle" "$SWIFT_USER_H"; then
-    echo "FAIL: S5a swift_user.h missing sysinfo accessor: $needle." >&2
+    echo "FAIL: swift_user.h missing sysinfo accessor: $needle." >&2
     exit 1
   fi
 done
@@ -653,7 +653,7 @@ for needle in \
   'swiftos_sys_cpu_ticks' \
   'swiftos_sys_cpu_idle_ticks'; do
   if ! grep -Fq -- "$needle" "$SWIFT_USER_C"; then
-    echo "FAIL: S5a swift_user.c missing sysinfo ABI field/accessor: $needle." >&2
+    echo "FAIL: swift_user.c missing sysinfo ABI field/accessor: $needle." >&2
     exit 1
   fi
 done
@@ -662,7 +662,7 @@ for needle in \
   '| 46 | `sysinfo` | `buffer`, `capacity` | 0 or negative error |' \
   '`sysinfo(buffer, capacity)` writes a system stats blob' \
   'A capacity of 0 requests the legacy 64-byte layout.' \
-  'A capacity of at least 200 bytes requests the full S5 layout' \
+  'A capacity of at least 200 bytes requests the full layout' \
   '#define SWIFTOS_CPU_MAX 8' \
   'unsigned int cpu_count;' \
   'unsigned int cpu_capacity;' \
@@ -673,7 +673,7 @@ for needle in \
   'unsigned long swiftos_sys_cpu_ticks(unsigned int cpu);' \
   'unsigned long swiftos_sys_cpu_idle_ticks(unsigned int cpu);'; do
   if ! grep -Fq -- "$needle" "$API_REFERENCE"; then
-    echo "FAIL: S5a API_REFERENCE.md missing sysinfo ABI detail: $needle." >&2
+    echo "FAIL: API_REFERENCE.md missing sysinfo ABI detail: $needle." >&2
     exit 1
   fi
 done
@@ -685,7 +685,7 @@ for needle in \
   'swiftos_sys_cpu_idle_ticks(UInt32(cpuIndex))' \
   'per-CPU busy:'; do
   if ! grep -Fq -- "$needle" "$TOP_SWIFT"; then
-    echo "FAIL: S5a /bin/top missing per-CPU utilization rendering: $needle." >&2
+    echo "FAIL: /bin/top missing per-CPU utilization rendering: $needle." >&2
     exit 1
   fi
 done
@@ -696,7 +696,7 @@ for needle in \
   'smp-cpu-utilization-test: build $(QEMU_DTB_SMP4) base-image' \
   'CPUs: [0-9]+ present, per-CPU busy'; do
   if ! grep -Fq -- "$needle" "$MAKEFILE" "$ROOT/tests/top_test.sh"; then
-    echo "FAIL: S5a top/SMP utilization test wiring missing $needle." >&2
+    echo "FAIL: top/SMP utilization test wiring missing $needle." >&2
     exit 1
   fi
 done
@@ -707,7 +707,7 @@ for needle in \
   'uartPuts(" detail=")' \
   'uartPutUInt(detail)'; do
   if ! grep -Fq -- "$needle" "$ROOT/kernel/log/log.swift"; then
-    echo "FAIL: S5b live klog detail rendering missing $needle." >&2
+    echo "FAIL: live klog detail rendering missing $needle." >&2
     exit 1
   fi
 done
@@ -722,7 +722,7 @@ for needle in \
   'gicSendSoftwareGeneratedInterruptToCpu(smpRescheduleInterruptId, cpu)' \
   'cpu_sev()'; do
   if ! grep -Fq -- "$needle" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5c run queue locking / placement stress missing $needle." >&2
+    echo "FAIL: run queue locking / placement stress missing $needle." >&2
     exit 1
   fi
 done
@@ -734,7 +734,7 @@ for needle in \
   'processPrepareBlockOnFutex' \
   'processYieldAfterPreparedFutexBlock'; do
   if ! grep -Fq -- "$needle" "$FUTEX_SWIFT" "$PROCESS_SWIFT"; then
-    echo "FAIL: S5e futex SMP boundary missing $needle." >&2
+    echo "FAIL: futex SMP boundary missing $needle." >&2
     exit 1
   fi
 done

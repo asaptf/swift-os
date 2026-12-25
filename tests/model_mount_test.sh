@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# model_mount_test.sh — LM3b acceptance: the signed packed model disk
+# model_mount_test.sh — acceptance: the signed packed model disk
 # (build/model.img) is mounted read-only at /srv/models.
 #
 # Boots with TWO virtio-blk disks: the normal base image, and the model disk

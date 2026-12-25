@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pkgrepo_tool_test.swift - host test for the P5 static package repository tool.
+// pkgrepo_tool_test.swift - host test for the static package repository tool.
 
 import Foundation
 
@@ -54,7 +54,7 @@ let swpkg = repo.appendingPathComponent("build/pkghello.swpkg")
 let seed = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 
 guard FileManager.default.isExecutableFile(atPath: tool.path) else {
-    fail("missing executable build/pkgrepo; build the P5 host tool first")
+    fail("missing executable build/pkgrepo; build the host tool first")
 }
 guard FileManager.default.isReadableFile(atPath: swpkg.path) else {
     fail("missing build/pkghello.swpkg; build package-fixture first")

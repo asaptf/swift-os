@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // syspack_test.swift — host unit test for the SWSYS system-update bundle core
 // (userland/lib/sysbundle.swift), the shared verifier the host packer
-// (tools/syspack.swift) and the on-box updater (userland/swupdate.swift, OS-4)
+// (tools/syspack.swift) and the on-box updater (userland/swupdate.swift)
 // both use.
 //
 // Run by `make test`. Covers, against a real Ed25519 keypair derived from a fixed

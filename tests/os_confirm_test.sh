@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# os_confirm_test.sh — OS-5 acceptance: health-confirm + anti-rollback floor bump.
+# os_confirm_test.sh — acceptance: health-confirm + anti-rollback floor bump.
 #
 # A store-booted session on a store whose active slot A carries system_version 5
 # (floor 0):
@@ -102,7 +102,7 @@ fi
 exec 3>&-
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-5 confirm — --auto gates on health, explicit confirm raises the anti-rollback floor, floor blocks rollback"
+  echo "PASS: confirm — --auto gates on health, explicit confirm raises the anti-rollback floor, floor blocks rollback"
   exit 0
 fi
 echo "--- serial ---" >&2

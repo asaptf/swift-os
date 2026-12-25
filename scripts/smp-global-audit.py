@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""List kernel mutable global storage covered by the S0c SMP audit.
+"""List kernel mutable global storage covered by the SMP state audit.
 
 The scanner is intentionally lexical and conservative. It reports top-level
 Swift stored `var` declarations and top-level C mutable definitions. It skips
 locals, constants, extern declarations, computed Swift globals, and assembly
 labels. The output is stable `path:symbol` text so docs/tests can use it as a
-small manifest before the S1/S2 locking and per-CPU conversions start.
+small manifest of the locking and per-CPU rules.
 """
 
 from __future__ import annotations

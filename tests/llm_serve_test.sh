@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # llm_serve_test.sh — acceptance for /bin/llmd, the TCP model-serving daemon
-# (I3 of the AI-hosting proof arc: inference served over the network).
+# (inference served over the network).
 #
 # Boots with a slirp NIC hostfwd'ing host TCP to guest 8080, logs in as root,
-# starts /bin/llmd (weights file-backed mmap'd from /models, I2), then from the
+# starts /bin/llmd (weights file-backed mmap'd from /models), then from the
 # host asserts:
 #   - POST /completion with "Once upon a time" streams back the generated story,
 #     matching the llama2.c reference text (real inference over TCP);
@@ -87,7 +87,7 @@ send_line '/bin/llmd'
 await "llmd: serving on 8080" 240 || drive_fail "llmd never reported serving"
 
 # Patient request loop: slirp + guest poll() can need a beat to be reachable.
-# The served model is stories15M-q8 (I4): one 64-token completion takes several
+# The served model is stories15M-q8: one 64-token completion takes several
 # seconds under TCG (the cold first request also demand-pages ~17 MB of weights),
 # so give curl a generous budget.
 post_ok=0
@@ -115,12 +115,12 @@ grep -qF "She loved to play outside in the sunshine" "$OC" || fail "completion b
 grep -qF "It was the sun!" "$OC"                        || fail "completion body diverged from the runq.c reference (tail)"
 grep -qF "ok model dim=288" "$OH"                       || fail "GET /health did not report the model"
 grep -qF "llmd: model int8 Q8_0 GS=32" <<<"$CLEAN"      || fail "llmd did not select the quantized engine"
-# I5: the deliberately-corrupt generation 2 is rejected by sha256/size checks,
+# The deliberately-corrupt generation 2 is rejected by sha256/size checks,
 # and serving falls back to the verified generation 1 — the documented
 # verify-and-roll-back bundle flow, exercised on every boot.
 grep -qF "llmd: generation 2 rejected (model size/sha256 mismatch)" <<<"$CLEAN" \
                                                         || fail "corrupt generation 2 was not rejected"
-# I7: the trust root shipped in the base image makes manifest signatures
+# The trust root shipped in the base image makes manifest signatures
 # mandatory; gen 2's signature is valid (its payload hash is what fails), and
 # gen 1 verifies through both layers.
 grep -qF "llmd: trust root loaded (/etc/swos/model-signing.pub)" <<<"$CLEAN" \

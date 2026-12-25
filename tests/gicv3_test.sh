@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gicv3_test.sh — H1 acceptance: interrupts work under the GICv3 profile.
+# gicv3_test.sh — acceptance: interrupts work under the GICv3 profile.
 #
 # Boots the kernel on a GICv3 machine (`-M virt,gic-version=3` + `-cpu max`),
 # which is the interrupt controller the Hetzner ARM cloud VM presents (GICD +
@@ -9,7 +9,7 @@
 #   * the kernel reports "gic: GICv3 …" (detected via ID_AA64PFR0_EL1.GIC),
 #   * CPU0 and a secondary both take their timer IRQ ("timer ticks on CPU"),
 #   * the secondary comes online, and
-#   * SGI/IPI delivery works between CPUs (S3b, via ICC_SGI1R_EL1).
+#   * SGI/IPI delivery works between CPUs (via ICC_SGI1R_EL1).
 # These markers are emitted during SMP bring-up, before the base FS / userland,
 # so the test needs no base image. (The boot then reaches the same point as the
 # GICv2 path; a later no-base userland guard is out of scope for this gate.)

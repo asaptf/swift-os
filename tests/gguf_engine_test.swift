@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// gguf_engine_test.swift — LM5c host oracle for the GGUF Q4_K/Q6_K engine
+// gguf_engine_test.swift — host oracle for the GGUF Q4_K/Q6_K engine
 // (GGUFLlama in userland/lib/llama2.swift). Loads the real TinyLlama-1.1B-Chat
 // Q4_K_M GGUF (`make tinyllama-gguf`) + the Llama-2 tokenizer, runs greedy
 // generation, and asserts the config matches TinyLlama and the output is

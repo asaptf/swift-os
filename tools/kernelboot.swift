@@ -17,7 +17,7 @@
 //   128 u64   slotB_size   136  u8[32] slotB_sha256  168  u8[64] slotB_sig
 //   232 bytes total
 //
-// OS-1c (Option A): each slot's signature is over a per-slot message
+// Each slot's signature is over a per-slot message
 //   "SWOSKSLT" || u32 slot_index || u64 size || u8[32] sha256       (52 bytes)
 // so a slot can be replaced independently — the box can install a new kernel into
 // the inactive slot (writing that slot's host-signed entry from a SWSYS bundle)

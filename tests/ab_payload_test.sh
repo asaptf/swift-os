@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_payload_test.sh — U1f-1 acceptance: the kernel discovers and reads a second
+# ab_payload_test.sh — acceptance: the kernel discovers and reads a second
 # virtio-blk disk attached as the A/B update payload (a signed SWOSBASE image),
 # alongside the SWOSBOOT update-store disk. This proves the multi-device read
-# path (re-bring-up between the store and the payload) before U1f-2 stages the
+# path (re-bring-up between the store and the payload) before ab_stage_test.sh stages the
 # payload into the inactive slot.
 #
 # Two disks: the update store (SWOSBOOT) is selected to serve the base; base.img

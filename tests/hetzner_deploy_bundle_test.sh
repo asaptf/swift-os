@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hetzner_deploy_bundle_test.sh - HC31 Hetzner deploy evidence bundle proof.
+# hetzner_deploy_bundle_test.sh - Hetzner deploy evidence bundle proof.
 #
 # Runs the SSHD static-IPv6 deploy preflight with evidence capture enabled and
 # verifies that the resulting handoff bundle contains the public, reproducible

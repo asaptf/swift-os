@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# build-glib.sh — cross-build static GLib 2.56 core for swift-os (milestone GL1).
+# build-glib.sh — cross-build static GLib 2.56 core for swift-os.
 #
 # Produces:
 #   sysroot/aarch64-elf/lib/libglib-2.0.a            — static GLib core (for MC)

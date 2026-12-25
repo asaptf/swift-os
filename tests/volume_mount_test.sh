@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# volume_mount_test.sh — V1 acceptance: a SECOND SWDATAFS volume mounts at
+# volume_mount_test.sh — acceptance: a SECOND SWDATAFS volume mounts at
 # /mnt/data1 as a distinct datafs instance, writes to it are isolated from
 # /data, and both volumes survive reboot independently.
 #
@@ -23,11 +23,11 @@ DTB="$ROOT/build/virt.dtb"
 BASE_IMG="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
-DATAMARK="swiftos-V1-DATA-iso-7r3k"     # /data/iso.txt
-VOLMARK="swiftos-V1-VOL1-iso-2m9p"      # /mnt/data1/iso.txt (same name, diff content)
-DATAONLY="swiftos-V1-DATAONLY-5t8x"     # /data/onlydata.txt (must NOT appear on vol1)
-NOFILE1="V1-ISO-NOFILE-BOOT1-q4z7"      # vol1 lacks onlydata.txt (boot 1)
-NOFILE2="V1-ISO-NOFILE-BOOT2-w8c2"      # vol1 lacks onlydata.txt (boot 2, post-reboot)
+DATAMARK="swiftos-DATA-iso-7r3k"     # /data/iso.txt
+VOLMARK="swiftos-VOL1-iso-2m9p"      # /mnt/data1/iso.txt (same name, diff content)
+DATAONLY="swiftos-DATAONLY-5t8x"     # /data/onlydata.txt (must NOT appear on vol1)
+NOFILE1="ISO-NOFILE-BOOT1-q4z7"      # vol1 lacks onlydata.txt (boot 1)
+NOFILE2="ISO-NOFILE-BOOT2-w8c2"      # vol1 lacks onlydata.txt (boot 2, post-reboot)
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 if [[ ! -f "$BASE_IMG" ]]; then
@@ -142,5 +142,5 @@ send 'exit'
 sleep 0.3
 stop_qemu
 
-echo "PASS: second datafs volume mounts at /mnt/data1, isolated from /data, both survive reboot (V1 acceptance)"
+echo "PASS: second datafs volume mounts at /mnt/data1, isolated from /data, both survive reboot"
 exit 0

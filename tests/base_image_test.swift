@@ -38,7 +38,7 @@ private func parse(_ data: Data) -> [ParsedEntry] {
     guard data.count >= 64 else { fail("image shorter than header") }
     let magic = String(decoding: data[0..<8], as: UTF8.self)
     guard magic == "SWOSBASE" else { fail("bad magic \(magic)") }
-    // I8: the base image is the signed v3 layout — 72-byte entries carrying a
+    // The base image is the signed v3 layout — 72-byte entries carrying a
     // 32-byte content SHA-256, and a 64-byte Ed25519 signature between the
     // string table and the payload.
     guard le32(data, 8) == 3 else { fail("bad version (signed v3 expected)") }
@@ -70,7 +70,7 @@ private func parse(_ data: Data) -> [ParsedEntry] {
         let pathStart = stringsOffset + pathOff
         let path = String(decoding: data[pathStart..<(pathStart + pathLen)], as: UTF8.self)
         let bytes = Data(data[(dataOffset + fileOff)..<(dataOffset + fileOff + fileLen)])
-        // I8: every file entry's signed content hash must match its payload.
+        // Every file entry's signed content hash must match its payload.
         if kind == kindFile {
             var digest = [UInt8](repeating: 0, count: 32)
             bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
@@ -124,7 +124,7 @@ struct BaseImageTest {
             }
         }
 
-        // M13c: per-entry mode + owner. Base files are root-owned; /bin/* are
+        // Per-entry mode + owner. Base files are root-owned; /bin/* are
         // executable (0o755) and text files are 0o644; directories are 0o755.
         for e in entries {
             guard e.owner == 1 else { fail("\(e.path) owner \(e.owner), expected 1 (root)") }

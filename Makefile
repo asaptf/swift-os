@@ -11,8 +11,8 @@
 #   make ci-fast   Docs + build + DTB + base image + boot/log-export smoke.
 #   make release-manifest Emit build/release-manifest.json for release artifacts.
 #   make ci-test   ci-fast (CI gate).
-#   make base-image-prod / prod-boot-test  Production hosting profile (P1.4).
-#   make hetzner-deploy-build / hetzner-deploy-pipeline-test  Hetzner pipeline (P1.2).
+#   make base-image-prod / prod-boot-test  Production hosting profile.
+#   make hetzner-deploy-build / hetzner-deploy-pipeline-test  Hetzner pipeline.
 #   make hetzner-os-update-test  Hetzner QEMU gate for live swupdate os (opt-in).
 #   make smp-test Build, then run the kernel self-tests on four CPUs.
 #   make clean   Remove build artifacts.
@@ -55,22 +55,22 @@ QEMU_DTB_2048 := $(BUILD)/virt-2048.dtb
 QEMU_DTB_GICV3 := $(BUILD)/virt-gicv3-smp2.dtb
 QEMU_DTB_ADDR := 0x4FF00000
 BASE_IMG  := $(BUILD)/base.img
-# D0: a writable, persistent virtio-blk "data" disk (the /data tier, datafs from
-# D1). Stamped with the "SWDATAFS" sector-0 magic so the kernel scan identifies
+# A writable, persistent virtio-blk "data" disk (the /data tier, datafs).
+# Stamped with the "SWDATAFS" sector-0 magic so the kernel scan identifies
 # it positively. Persists across `make run` invocations; not rebuilt once created.
 DATA_IMG  := $(BUILD)/data.img
 DATA_IMG_SIZE_MB ?= 16
-# D3: the packaged SQLite shell (static aarch64 ELF), baked into the base image as
+# The packaged SQLite shell (static aarch64 ELF), baked into the base image as
 # /bin/sqlite3 so durable databases can live on /data. Built by build-sqlite.sh
 # (which compiles the current userland/compat stubs, so it picks up real fsync).
 SQLITE_BIN := $(BUILD)/sqlite-root/usr/bin/sqlite3
-# W1: the static nginx web server (HTTP-only port) + its staged config and web
+# The static nginx web server (HTTP-only port) + its staged config and web
 # root, baked into the base image as /sbin/nginx so we can host a site. Built by
 # build-nginx.sh (compiles the current userland/compat stubs).
 NGINX_BIN := $(BUILD)/nginx-root/usr/sbin/nginx
-# W3: openssl static dev libs (staged by build-openssl.sh) that nginx links for TLS.
+# OpenSSL static dev libs (staged by build-openssl.sh) that nginx links for TLS.
 OPENSSL_DEV := $(BUILD)/openssl-root/usr/lib/libssl.a
-# W3: a build-time self-signed cert baked in for the HTTPS demo (replace with
+# A build-time self-signed cert baked in for the HTTPS demo (replace with
 # acme.sh / Let's Encrypt certs later).
 NGINX_CERT := $(BUILD)/nginx-certs/server.crt
 BASEPACK  := $(BUILD)/basepack
@@ -87,11 +87,11 @@ IMG_SIGNING_PUB := $(MODEL_DIR)/dev-image-signing.pub
 ifdef SWOS_IMG_SIGNING_SEED
 IMG_SIGNING_SEED := $(SWOS_IMG_SIGNING_SEED)
 endif
-# SU-B: site-bundle signing key (distinct lifecycle from image/model keys). The
+# Site-bundle signing key (distinct lifecycle from image/model keys). The
 # public half is baked at /etc/swupdate/site-root.pub; /bin/swupdate verifies a
 # SWSITE bundle's Ed25519 signature against it before unpacking.
 SITEPACK := $(BUILD)/sitepack
-# OS-2: host packer for the signed SWSYS system-update bundle (kernel + base
+# Host packer for the signed SWSYS system-update bundle (kernel + base
 # image, monotonic version), signed with the image-signing key (IMG_SIGNING_SEED).
 SYSPACK := $(BUILD)/syspack
 SITE_SIGNING_SEED := $(MODEL_DIR)/dev-site-signing.seed
@@ -125,7 +125,7 @@ SSHD_KEX_SEED_FILE ?=
 SSHD_AUTHORIZED_KEYS_FILE ?=
 NET_IPV6_CONFIG_FILE ?=
 SWOS_SERVICES_FILE ?=
-# P1/P2: image profile — dev (factory passwords, base/etc/swos/services: inputd, sshd,
+# Image profile — dev (factory passwords, base/etc/swos/services: inputd, sshd,
 # crond) or prod (locked passwords, supervised nginx/sshd/llmd/crond plus inputd via
 # fixtures/swos/services-prod).
 BASE_PROFILE ?= dev
@@ -141,7 +141,7 @@ override ROOT_LOGIN_SHELL := /bin/sh
 endif
 BASE_SEED_FILES := $(shell find base -type f | sort)
 
-# ---- Board selection (M10.5) ----------------------------------------------
+# ---- Board selection ----------------------------------------------
 # BOARD=qemu (default) targets the QEMU `virt` board; BOARD=virtualbox targets
 # VirtualBox's ARM machine, whose RAM/UART/GIC live at different addresses
 # (RAM 0x0800_0000, PL011 0xFFDD_F000 — see docs/VIRTUALBOX.md). The board sets
@@ -284,7 +284,7 @@ USER_SWIFT_FLAGS := \
 	-Xllvm -mattr=+strict-align,-neon \
 	-Xfrontend -function-sections \
 	-import-objc-header userland/lib/swift_user.h
-# LM1: NEON-enabled variant for the SIMD-vectorized inference engine. The kernel
+# NEON-enabled variant for the SIMD-vectorized inference engine. The kernel
 # saves the full FP/SIMD register file (q0..q31 + FPCR/FPSR) on EL0 exception
 # entry (kernel/arch/aarch64/exceptions.S), so vector code is safe under
 # preemption in userland. strict-align is kept; only -neon is flipped to +neon.
@@ -310,7 +310,7 @@ LD_FLAGS  := --gc-sections -nostdlib -T $(LINKER) --defsym __kernel_phys_base=$(
 
 # ---- QEMU ------------------------------------------------------------------
 # Attach the packed base image as a modern (v2) virtio-blk disk so the kernel
-# serves the read-only base and /bin/* from disk (M11). force-legacy=false
+# serves the read-only base and /bin/* from disk. force-legacy=false
 # selects the v2 transport our driver speaks.
 QEMU_FLAGS := -M virt -cpu cortex-a72 -m 256M -nographic \
 	-global virtio-mmio.force-legacy=false \
@@ -321,13 +321,13 @@ QEMU_FLAGS := -M virt -cpu cortex-a72 -m 256M -nographic \
 	-device virtio-blk-device,drive=swosdata \
 	-kernel $(BUILD)/kernel.elf
 
-# D0: create the blank, stamped data disk if it does not yet exist. Order-only on
+# Create the blank, stamped data disk if it does not yet exist. Order-only on
 # the build dir so an existing image is preserved (persistence across runs).
 $(DATA_IMG): | $(BUILD)/.dir
 	dd if=/dev/zero of=$@ bs=1048576 count=$(DATA_IMG_SIZE_MB) 2>/dev/null
 	printf 'SWDATAFS' | dd of=$@ bs=1 seek=0 conv=notrunc 2>/dev/null
 
-# ---- UEFI loader (M10) -----------------------------------------------------
+# ---- UEFI loader -----------------------------------------------------
 # The loader is an AArch64 PE32+ EFI application; clang targets Windows/COFF and
 # lld-link emits the EFI subsystem image. Firmware is QEMU's prebuilt AAVMF/edk2.
 LLDLINK    ?= /opt/homebrew/opt/lld/bin/lld-link
@@ -341,13 +341,13 @@ ESP_DIR    := $(BUILD)/esp
 # `-kernel`. No separate NVRAM vars store: AAVMF's default boot order scans
 # removable media for \EFI\BOOT\BOOTAA64.EFI. `acpi=off` makes the firmware boot
 # in device-tree mode and publish the FDT configuration table the loader reads
-# (swift-os is a device-tree OS; see the M9 HAL).
+# (swift-os is a device-tree OS).
 # The packed base image rides along as a second, modern virtio-blk disk; the
 # firmware boots off the ESP while the kernel serves the base FS / /bin from it.
 UEFI_BASE_DISK := -global virtio-mmio.force-legacy=false \
 	-drive file=$(BASE_IMG),format=raw,if=none,id=swosbase,readonly=on \
 	-device virtio-blk-device,drive=swosbase
-# U1g-4: the ESP is on virtio-mmio (if=none + virtio-blk-device), not if=virtio
+# The ESP is on virtio-mmio (if=none + virtio-blk-device), not if=virtio
 # (PCI), so the running kernel — which drives only virtio-mmio — can also read it.
 UEFI_QEMU_FLAGS := -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic -no-reboot \
 	-bios $(AAVMF_CODE) \
@@ -451,8 +451,8 @@ NODE_BASE_ELFS :=
 NODE_PACK_CMD := echo "  (node.elf NOT packed — build with INCLUDE_NODE=1 for /bin/node)"
 endif
 
-# Optional heavy userland app/shell ports: bash (SH1), zsh (SH2), ncurses+ncdemo
-# (NC1), GLib+glibdemo (GL1), Midnight Commander (MC1). Each is a slow from-source
+# Optional heavy userland app/shell ports: bash, zsh, ncurses+ncdemo,
+# GLib+glibdemo, Midnight Commander. Each is a slow from-source
 # cross-build (newlib + zlib + ncurses + glib + network). ALL default OFF so
 # kernel/base/disk iteration ships only busybox and never pulls the app toolchain;
 # turn one on with INCLUDE_<X>=1 (the matching test targets do). Build the port
@@ -508,7 +508,7 @@ endif
 # Overridable on the command line.
 ROOT_LOGIN_SHELL ?= $(if $(filter 1,$(INCLUDE_ZSH)),,/bin/sh)
 
-# SU-B: a signed test SWSITE bundle (+ a tampered copy) for site-bundle-test.
+# A signed test SWSITE bundle (+ a tampered copy) for site-bundle-test.
 # OPT-IN via INCLUDE_SITE_TEST=1 so production images carry no test fixtures.
 # The site-signing PUBLIC key is baked unconditionally (production `swupdate
 # site` needs it to verify bundles).
@@ -523,8 +523,8 @@ SITE_TEST_DEPS :=
 SITE_TEST_PACK_CMD := true
 endif
 
-# OS-3b: a tiny signed SWOSBASE image baked under /usr/share/swupdate-test so
-# os-stage-test has a valid image to stream into the inactive A/B slot. OS-1b: a
+# A tiny signed SWOSBASE image baked under /usr/share/swupdate-test so
+# os-stage-test has a valid image to stream into the inactive A/B slot. A
 # tiny signed SWSYS bundle (kernel stub + that base) for os-coordinate-activate-test
 # (swupdate os-apply-local, no network). Opt-in via INCLUDE_OS_STAGE_TEST=1 so
 # production images carry no test fixtures.
@@ -539,7 +539,7 @@ OS_STAGE_DEPS :=
 OS_STAGE_PACK_CMD := true
 endif
 
-# OS-1c-2b: fixtures for uefi-kinstall-test — a genuinely NEW kernel image (the
+# Fixtures for uefi-kinstall-test — a genuinely NEW kernel image (the
 # padded slot with one trailing pad byte flipped, so it has a DISTINCT sha256 but
 # still boots; the flipped byte is in the zero-pad past the real kernel) plus its
 # host-signed 104-byte manifest entries, sliced out of a kernelboot-built v4
@@ -553,7 +553,7 @@ KINSTALL_TEST_NEWKERNEL := $(BUILD)/kinstall-newkernel.bin
 KINSTALL_TEST_ENTRY_B := $(BUILD)/kinstall-entryB.bin
 KINSTALL_TEST_ENTRY_A := $(BUILD)/kinstall-entryA.bin
 KINSTALL_TEST_ENTRY_BADSIG := $(BUILD)/kinstall-entry-badsig.bin
-# OS-1c-3b: a signed SWSYS v2 bundle whose kernel half is the distinct new kernel
+# A signed SWSYS v2 bundle whose kernel half is the distinct new kernel
 # (+ the tiny test base), so `swupdate os` install-then-flips a genuinely new kernel.
 KINSTALL_TEST_BUNDLE := $(BUILD)/kinstall-os.swsys
 INCLUDE_OS_KINSTALL_TEST ?= 0
@@ -896,7 +896,7 @@ $(QEMU_DTB_SMP4): | $(BUILD)/.dir
 $(QEMU_DTB_2048): | $(BUILD)/.dir
 	$(QEMU) -M virt,dumpdtb=$@ -cpu cortex-a72 -m 2048M -nographic
 
-# H1: a GICv3, -smp 2 device tree for the direct-boot harness — the interrupt
+# A GICv3, -smp 2 device tree for the direct-boot harness — the interrupt
 # controller the Hetzner ARM VM presents (and what `-M virt,gic-version=3` emits).
 $(QEMU_DTB_GICV3): | $(BUILD)/.dir
 	$(QEMU) -M virt,gic-version=3,dumpdtb=$@ -cpu cortex-a72 -smp 2 -m 256M -nographic
@@ -909,7 +909,7 @@ $(BUILD)/.dir:
 $(BOOT_OBJ): $(ARCH_DIR)/boot.S Makefile | $(BUILD)/.dir
 	$(CLANG) $(ASM_FLAGS) $< -o $@
 
-# I8: embed the image-signing trust root (the .S incbins build/image_trust_root.bin).
+# Embed the image-signing trust root (the .S incbins build/image_trust_root.bin).
 $(BUILD)/image_trust_root.bin: $(IMG_SIGNING_PUB) | $(BUILD)/.dir
 	cp $(IMG_SIGNING_PUB) $@
 $(TRUST_ROOT_OBJ): kernel/security/trust_root.S $(BUILD)/image_trust_root.bin Makefile | $(BUILD)/.dir
@@ -931,7 +931,7 @@ $(HEAP_OBJ): kernel/runtime/heap.c $(BRIDGE) Makefile | $(BUILD)/.dir
 $(STRING_OBJ): kernel/runtime/string.c Makefile | $(BUILD)/.dir
 	$(CLANG) $(C_FLAGS_NB) $< -o $@
 
-# C2: vm.c split into vm_early.c (MMU-off bring-up half, C) + vm.swift
+# vm.c split into vm_early.c (MMU-off bring-up half, C) + vm.swift
 # (per-process address spaces, Swift — listed in SWIFT_SRCS above).
 $(VM_OBJ): kernel/mm/vm_early.c $(BRIDGE) Makefile | $(BUILD)/.dir
 	$(CLANG) $(C_FLAGS) $< -o $@
@@ -1055,7 +1055,7 @@ $(BUILD)/user_console-login.o: userland/console-login.swift userland/lib/swos_id
 $(BUILD)/user_passwd.o: userland/passwd.swift userland/lib/swos_identity.swift kernel/crypto/sha256.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/passwd.swift userland/lib/swos_identity.swift kernel/crypto/sha256.swift -o $@
 
-# LA1/C5i: svc-input compiles with the reusable UserlandService template plus the
+# svc-input compiles with the reusable UserlandService template plus the
 # shared userland virtio-input driver core; the supervisor is a standalone program
 # (it is the service's client, not a service).
 $(BUILD)/user_svc-input.o: userland/svc-input.swift userland/lib/userland_service.swift userland/lib/virtio_input_user.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
@@ -1064,11 +1064,11 @@ $(BUILD)/user_svc-input.o: userland/svc-input.swift userland/lib/userland_servic
 $(BUILD)/user_svc-supervisor.o: userland/svc-supervisor.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/svc-supervisor.swift -o $@
 
-# C5j: persistent userland virtio-input driver, sharing the driver core with svc-input.
+# Persistent userland virtio-input driver, sharing the driver core with svc-input.
 $(BUILD)/user_inputd.o: userland/inputd.swift userland/lib/virtio_input_user.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/inputd.swift userland/lib/virtio_input_user.swift -o $@
 
-# LA3: the shmring probe reuses the kernel's sans-IO ring core (the same file the
+# The shmring probe reuses the kernel's sans-IO ring core (the same file the
 # kernel and host unit test compile), built -D SHMRING_USER so its cursor
 # accessors use the SEQ_CST userland atomics for cross-process ordering.
 $(BUILD)/user_shmringprobe.o: userland/shmringprobe.swift kernel/ipc/shmring.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
@@ -1089,11 +1089,11 @@ $(BUILD)/user_vmraceprobe.o: userland/vmraceprobe.swift userland/lib/swift_user.
 $(BUILD)/user_usercopyprobe.o: userland/usercopyprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/usercopyprobe.swift -o $@
 
-# LM1b: built with +neon to exercise the int8 SIMD path under NEON codegen.
+# Built with +neon to exercise the int8 SIMD path under NEON codegen.
 $(BUILD)/user_simdprobe.o: userland/simdprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS_NEON) -c userland/simdprobe.swift -o $@
 
-# C6a: per-cell resource-accounting probe (forks children, reads SYS_cell_stat).
+# Per-cell resource-accounting probe (forks children, reads SYS_cell_stat).
 $(BUILD)/user_cellstatprobe.o: userland/cellstatprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellstatprobe.swift -o $@
 
@@ -1105,7 +1105,7 @@ $(BUILD)/user_datafsfaultprobe.o: userland/datafsfaultprobe.swift userland/lib/s
 $(BUILD)/user_datafsunlinkprobe.o: userland/datafsunlinkprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/datafsunlinkprobe.swift -o $@
 
-# V3: runtime mount/unmount driver (invokes SYS_mount/SYS_unmount for mount-runtime-test).
+# Runtime mount/unmount driver (invokes SYS_mount/SYS_unmount for mount-runtime-test).
 $(BUILD)/user_mountprobe.o: userland/mountprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/mountprobe.swift -o $@
 
@@ -1113,57 +1113,57 @@ $(BUILD)/user_mountprobe.o: userland/mountprobe.swift userland/lib/swift_user.h 
 $(BUILD)/user_procmaxprobe.o: userland/procmaxprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/procmaxprobe.swift -o $@
 
-# C6b: the cell-creation supervisor probe + the tiny workload it launches.
+# The cell-creation supervisor probe + the tiny workload it launches.
 $(BUILD)/user_cellchild.o: userland/cellchild.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellchild.swift -o $@
 
 $(BUILD)/user_cellcreateprobe.o: userland/cellcreateprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellcreateprobe.swift -o $@
 
-# C6c: the namespace-root supervisor probe + the workload it confines.
+# The namespace-root supervisor probe + the workload it confines.
 $(BUILD)/user_cellnschild.o: userland/cellnschild.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellnschild.swift -o $@
 
 $(BUILD)/user_cellnsprobe.o: userland/cellnsprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellnsprobe.swift -o $@
 
-# C6d: the cell-lifecycle supervisor probe (cap + enumerate + teardown).
+# The cell-lifecycle supervisor probe (cap + enumerate + teardown).
 $(BUILD)/user_cellcapprobe.o: userland/cellcapprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellcapprobe.swift -o $@
 
-# C6e: the end-to-end one-service-per-cell supervisor probe + the service it hosts.
+# The end-to-end one-service-per-cell supervisor probe + the service it hosts.
 $(BUILD)/user_cellhello.o: userland/cellhello.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellhello.swift -o $@
 
 $(BUILD)/user_cellsvcprobe.o: userland/cellsvcprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellsvcprobe.swift -o $@
 
-# C7a: the intra-member resident-page cap supervisor probe + the grower it launches.
+# The intra-member resident-page cap supervisor probe + the grower it launches.
 $(BUILD)/user_cellgrower.o: userland/cellgrower.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellgrower.swift -o $@
 
 $(BUILD)/user_cellgrowprobe.o: userland/cellgrowprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellgrowprobe.swift -o $@
 
-# C7b: the per-cell handle cap supervisor probe + the opener it launches.
+# The per-cell handle cap supervisor probe + the opener it launches.
 $(BUILD)/user_cellopener.o: userland/cellopener.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellopener.swift -o $@
 
 $(BUILD)/user_cellhandleprobe.o: userland/cellhandleprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cellhandleprobe.swift -o $@
 
-# C7c: the persistent restart/FDIR cell supervisor + the demo service it hosts.
+# The persistent restart/FDIR cell supervisor + the demo service it hosts.
 $(BUILD)/user_cell-svc.o: userland/cell-svc.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cell-svc.swift -o $@
 
 $(BUILD)/user_cell-supervisor.o: userland/cell-supervisor.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cell-supervisor.swift -o $@
 
-# C7d: the real-service-in-a-cell supervisor (hosts the existing /bin/kv over pipes).
+# The real-service-in-a-cell supervisor (hosts the existing /bin/kv over pipes).
 $(BUILD)/user_cell-kv-supervisor.o: userland/cell-kv-supervisor.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/cell-kv-supervisor.swift -o $@
 
-# NS1: standalone Swift virtio-net MMIO grant probe.
+# Standalone Swift virtio-net MMIO grant probe.
 $(BUILD)/user_netmmapprobe.o: userland/netmmapprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/netmmapprobe.swift -o $@
 
@@ -1171,7 +1171,7 @@ $(BUILD)/user_netmmapprobe.o: userland/netmmapprobe.swift userland/lib/swift_use
 $(BUILD)/user_netdriverprobe.o: userland/netdriverprobe.swift userland/lib/virtio_net_user.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/netdriverprobe.swift userland/lib/virtio_net_user.swift -o $@
 
-# NS3: restartable userland net service + its supervisor/client, over the shared net
+# Restartable userland net service + its supervisor/client, over the shared net
 # core AND the shmring data-plane ring (kernel/ipc/shmring.swift, -D SHMRING_USER).
 $(BUILD)/user_netsvc.o: userland/netsvc.swift userland/lib/virtio_net_user.swift kernel/ipc/shmring.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -D SHMRING_USER -c userland/netsvc.swift userland/lib/virtio_net_user.swift kernel/ipc/shmring.swift -o $@
@@ -1281,12 +1281,12 @@ $(BUILD)/user_calc.o: userland/calc.swift userland/lib/swift_user.h Makefile | $
 $(BUILD)/user_kv.o: userland/kv.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/kv.swift -o $@
 
-# /bin/llm: the app wrapper + the shared engine + LM2 matmul pool (WMO).
+# /bin/llm: the app wrapper + the shared engine + the matmul pool (WMO).
 $(BUILD)/user_llm.o: userland/llm.swift userland/lib/llama2.swift userland/lib/llama_matmul_pool.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS_NEON) -c userland/llm.swift userland/lib/llama2.swift userland/lib/llama_matmul_pool.swift -o $@
 
 # /bin/llmd: the TCP model-serving daemon + the shared engine + bundle
-# verification (manifest parse + sha256) + LM2 matmul pool, compiled together (WMO).
+# verification (manifest parse + sha256) + the matmul pool, compiled together (WMO).
 $(BUILD)/user_llmd.o: userland/llmd.swift userland/lib/llama2.swift userland/lib/llama_matmul_pool.swift userland/lib/gguf.swift userland/lib/gguf_engine.swift userland/lib/modelbundle.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS_NEON) -c userland/llmd.swift userland/lib/llama2.swift userland/lib/llama_matmul_pool.swift userland/lib/gguf.swift userland/lib/gguf_engine.swift userland/lib/modelbundle.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift -o $@
 
@@ -1343,7 +1343,7 @@ SC3_SLET_SRCS := \
 # SC5: the probe runner (state machine + spec) and the on-device http/tcp prober. These
 # compile into the `slet` ELF too (proving the probe loop is Embedded-Swift-clean); the host
 # FakeProber is test-only and is NOT listed here. NetProbe is the real prober over the SC2
-# socket bridge — exercised on-device once C6 yields real Cells (gate deferred, like SC3).
+# socket bridge — exercised on-device once the kernel runs real Cells for it (gate deferred, like SC3).
 SC5_SLET_SRCS := \
 	swiftcube/slet/probes/Probe.swift swiftcube/slet/probes/ProbeRunner.swift \
 	swiftcube/slet/probes/NetProbe.swift
@@ -1351,7 +1351,7 @@ SC5_SLET_SRCS := \
 # forwarder + load balancer) + the node-local resolver + the on-device real transport. These
 # compile into the `slet` ELF too (proving the whole node-proxy is Embedded-Swift-clean); the
 # host FakeTransport is test-only and is NOT listed here. NetProxyTransport is the real L4
-# transport over the SC2 socket bridge — exercised on-device once C6 yields real Cells (the
+# transport over the SC2 socket bridge — exercised on-device once the kernel runs real Cells for it (the
 # QEMU east-west gate is deferred, like SC3/SC5). Endpoint.swift is the SC5 endpoints object
 # the proxy reads from /endpoints, so it is listed here (it is not otherwise in the slet ELF).
 SC7_SLET_SRCS := \
@@ -1366,7 +1366,7 @@ SC7_SLET_SRCS := \
 # datafs binding. These compile into the `slet` ELF too (proving the volume path is Embedded-
 # Swift-clean); the host HostDirVolumeStore is test-only and is NOT listed here. The
 # VolumeManager conforms to the VolumeFence/VolumeMounter seams the reconciler drives. The live
-# datafs path (real /data over virtio-blk) is exercised once datafs + C6 yield a real stateful
+# datafs path (real /data over virtio-blk) is exercised once datafs and Cells yield a real stateful
 # Cell — the QEMU gate is deferred, like SC3/SC5/SC7.
 SC8_SLET_SRCS := \
 	swiftcube/slet/volume/Volume.swift \
@@ -1379,7 +1379,7 @@ $(BUILD)/user_sctld.o: swiftcube/sctld/sctld.swift $(SC2_CONTROL_SRCS) userland/
 $(BUILD)/user_slet.o: swiftcube/slet/slet.swift $(SC2_CONTROL_SRCS) $(SC3_SLET_SRCS) $(SC5_SLET_SRCS) $(SC7_SLET_SRCS) $(SC8_SLET_SRCS) userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c swiftcube/slet/slet.swift $(SC2_CONTROL_SRCS) $(SC3_SLET_SRCS) $(SC5_SLET_SRCS) $(SC7_SLET_SRCS) $(SC8_SLET_SRCS) -o $@
 
-# SU-B/SU-C: swupdate links the Ed25519 crypto to verify SWSITE bundles, plus the
+# swupdate links the Ed25519 crypto to verify SWSITE bundles, plus the
 # TLS 1.3 stack (shared with /bin/tlsget) to fetch them over HTTPS. The TLS set
 # already includes sha256, so add only ed25519+sha512 on top of it. (Defined here,
 # after TLS_SWIFT_SRCS, so the prerequisite list expands non-empty.)
@@ -2024,7 +2024,7 @@ $(BUILD)/n_socketprobe.o: userland/socketprobe.c userland/compat/sys/socket.h us
 $(USER_SOCKETPROBE_ELF): $(BUILD)/n_crt0.o $(BUILD)/n_socketprobe.o $(BUILD)/n_syscalls.o $(BUILD)/n_compat_stubs.o userland/user_newlib.ld $(SYSROOT)/lib/libc.a Makefile
 	$(NEWLIB_GCC) $(NEWLIB_LDFLAGS) $(BUILD)/n_crt0.o $(BUILD)/n_socketprobe.o $(BUILD)/n_syscalls.o $(BUILD)/n_compat_stubs.o $(NEWLIB_LIBS) -o $@
 
-# The userland ELFs are no longer embedded (M11d): they ship in the packed base
+# The userland ELFs are no longer embedded: they ship in the packed base
 # image (see the $(BASE_IMG) rule) and the kernel loads them from disk.
 
 $(KERNEL_OBJ): $(SWIFT_SRCS) $(BRIDGE) Makefile | $(BUILD)/.dir
@@ -2069,7 +2069,7 @@ MODEL_BIN := $(MODEL_DIR)/stories260K.bin
 MODEL_TOK := $(MODEL_DIR)/tok512.bin
 MODEL15_BIN := $(MODEL_DIR)/stories15M.bin
 MODEL_TOK32 := $(MODEL_DIR)/tokenizer.bin
-# I4: int8-quantized checkpoints, produced by the host quantizer (Q8_0,
+# int8-quantized checkpoints, produced by the host quantizer (Q8_0,
 # llama2.c "version 2" format). The 15M-q8 bundle is what /bin/llmd serves.
 MODEL_Q8 := $(MODEL_DIR)/stories260K-q8.bin
 MODEL15_Q8 := $(MODEL_DIR)/stories15M-q8.bin
@@ -2087,7 +2087,7 @@ $(MODEL_Q8): $(MODEL_BIN) $(QUANTIZE)
 $(MODEL15_Q8): $(MODEL15_BIN) $(QUANTIZE)
 	$(QUANTIZE) $(MODEL15_BIN) $@
 
-# ---- LM4: first real model — TinyLlama-1.1B-Chat --------------------------
+# ---- First real model — TinyLlama-1.1B-Chat --------------------------
 # A real (~1.1 GB Q8) Llama2-architecture model, fetched from Hugging Face and
 # converted to the engine's v2 Q8 format (GQA-correct conversion; seqLen capped
 # to keep QEMU RAM modest). The fp32 intermediate (~4.4 GB) and the venv live
@@ -2108,22 +2108,22 @@ $(TINYLLAMA_Q8): $(TINYLLAMA_FP32) $(QUANTIZE)
 .PHONY: tinyllama
 tinyllama: $(TINYLLAMA_Q8) $(TINYLLAMA_TOK)
 
-# LM4a host oracle: load the converted TinyLlama Q8 bundle with the EL0 engine
+# Host oracle: load the converted TinyLlama Q8 bundle with the EL0 engine
 # source and assert config + deterministic greedy output (coherent answers).
 .PHONY: llm-tinyllama-test
 llm-tinyllama-test: $(TINYLLAMA_Q8) $(TINYLLAMA_TOK)
 	$(HOST_SWIFTC) -O tests/llm_tinyllama_engine_test.swift userland/lib/llama2.swift -o $(BUILD)/llm_tinyllama_engine_test
 	$(BUILD)/llm_tinyllama_engine_test
 
-# LM6a host oracle: the sampler (temperature/top-k/top-p + seedable RNG) and the
+# Host oracle: the sampler (temperature/top-k/top-p + seedable RNG) and the
 # TinyLlama chat template. temp 0 == greedy; fixed seed reproducible; chat reply
-# stays on-answer. Reuses the LM4 Q8 bundle; not in `make test`.
+# stays on-answer. Reuses the TinyLlama Q8 bundle; not in `make test`.
 .PHONY: llm-sampling-test
 llm-sampling-test: $(TINYLLAMA_Q8) $(TINYLLAMA_TOK)
 	$(HOST_SWIFTC) -O tests/llm_sampling_test.swift userland/lib/llama2.swift -o $(BUILD)/llm_sampling_test
 	$(BUILD)/llm_sampling_test
 
-# ---- LM5: GGUF + Q4_K reader ----------------------------------------------
+# ---- GGUF + Q4_K reader ----------------------------------------------
 # Read the mainstream GGUF / k-quant format: fetch a pre-quantized TinyLlama
 # Q4_K_M GGUF (~640 MB, ~half of Q8; gitignored), parse it with the shared
 # reader (userland/lib/gguf.swift), and serve it via a Q4_K/Q6_K per-block
@@ -2143,24 +2143,24 @@ $(GGUFDUMP): tools/ggufdump.swift userland/lib/gguf.swift Makefile | $(BUILD)/.d
 .PHONY: ggufdump
 ggufdump: $(GGUFDUMP)
 
-# LM5a acceptance: the shared GGUF reader parses a real TinyLlama Q4_K_M GGUF.
+# Acceptance: the shared GGUF reader parses a real TinyLlama Q4_K_M GGUF.
 gguf-dump-test: $(GGUFDUMP) $(TINYLLAMA_GGUF)
 	./tests/gguf_dump_test.sh
 
-# LM5b acceptance: the Q4_K / Q6_K super-block dequantizers match the official
+# Acceptance: the Q4_K / Q6_K super-block dequantizers match the official
 # `gguf` Python package's dequantize() (goldens baked into the test).
 gguf-dequant-test: $(TINYLLAMA_GGUF)
 	$(HOST_SWIFTC) -O tests/gguf_dequant_test.swift userland/lib/gguf.swift -o $(BUILD)/gguf_dequant_test
 	$(BUILD)/gguf_dequant_test
 
-# LM5c host oracle: the GGUFLlama engine loads the real Q4_K_M GGUF (+ the shared
+# Host oracle: the GGUFLlama engine loads the real Q4_K_M GGUF (+ the shared
 # Llama-2 tokenizer) and generates coherent, factually-correct text. ~0.6 GB
-# model, so NOT in `make test`. Reuses the LM4 tokenizer.bin (same 32k vocab).
+# model, so NOT in `make test`. Reuses the TinyLlama tokenizer.bin (same 32k vocab).
 gguf-engine-test: $(TINYLLAMA_GGUF) $(TINYLLAMA_TOK)
 	$(HOST_SWIFTC) -O tests/gguf_engine_test.swift userland/lib/llama2.swift userland/lib/gguf.swift userland/lib/gguf_engine.swift -o $(BUILD)/gguf_engine_test
 	$(BUILD)/gguf_engine_test
 
-# I5: model-bundle manifest generator (sha256 + sizes -> manifest.toml).
+# Model-bundle manifest generator (sha256 + sizes -> manifest.toml).
 MODELMANIFEST := $(BUILD)/modelmanifest
 $(MODELMANIFEST): tools/modelmanifest.swift kernel/crypto/sha256.swift Makefile | $(BUILD)/.dir
 	$(HOST_SWIFTC) -O tools/modelmanifest.swift kernel/crypto/sha256.swift -o $@
@@ -2169,7 +2169,7 @@ RELEASEMANIFEST := $(BUILD)/releasemanifest
 $(RELEASEMANIFEST): tools/releasemanifest.swift kernel/crypto/sha256.swift Makefile VERSION | $(BUILD)/.dir
 	$(HOST_SWIFTC) -O tools/releasemanifest.swift kernel/crypto/sha256.swift -o $@
 
-# I7: Ed25519 manifest signing (keygen / sign / verify) + the dev keypair.
+# Ed25519 manifest signing (keygen / sign / verify) + the dev keypair.
 # The dev key lives in models/ (gitignored, fetched-or-generated like the
 # checkpoints); the PUBLIC key ships in the base image as the trust root.
 MODELSIGN := $(BUILD)/modelsign
@@ -2197,14 +2197,14 @@ $(SIGNING_PUB): | $(MODELSIGN) $(MODEL_DIR)
 	$(MODELSIGN) keygen $(SIGNING_SEED) $@
 $(SIGNING_SEED): $(SIGNING_PUB)
 
-# I8: the IMAGE-signing keypair (distinct from the model key — different
+# The IMAGE-signing keypair (distinct from the model key — different
 # lifecycle: image key = OS vendor, model key = model publisher). The public
 # half is compiled into the kernel as the trust root.
 $(IMG_SIGNING_PUB): | $(MODELSIGN) $(MODEL_DIR)
 	$(MODELSIGN) keygen $(IMG_SIGNING_SEED) $@
 $(IMG_SIGNING_SEED): $(IMG_SIGNING_PUB)
 
-# SU-B: the site-signing keypair (used by sitepack to sign SWSITE bundles; pub
+# The site-signing keypair (used by sitepack to sign SWSITE bundles; pub
 # half baked into the image for /bin/swupdate to verify against).
 $(SITE_SIGNING_PUB): | $(MODELSIGN) $(MODEL_DIR)
 	$(MODELSIGN) keygen $(SITE_SIGNING_SEED) $@
@@ -2226,7 +2226,7 @@ kernel-style-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/kernel_style_test.swift -o $(BUILD)/kernel_style_test
 	$(BUILD)/kernel_style_test
 
-# QW6: pin the shared Errno table's exact raw values (they are syscall ABI).
+# Pin the shared Errno table's exact raw values (they are syscall ABI).
 errno-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/errno_test.swift kernel/errno.swift -o $(BUILD)/errno_test
 	$(BUILD)/errno_test
@@ -2348,9 +2348,9 @@ control-test: | $(BUILD)/.dir
 
 # SC3: slet reconcile-loop host acceptance (cases 1–8). Links the cubestore core + the
 # SC2 control plane (the reconciler watches/CAS-writes over the same Agent/Controller
-# mTLS path used in case 8) + the SC3 Cell seam (interface + host fake + C6 stub) + the
+# mTLS path used in case 8) + the SC3 Cell seam (interface + host fake + kernel stub) + the
 # Ed25519/SHA-256/SHA-512 image-trust primitives. The reconcile loop is Foundation-free;
-# only the harness uses Foundation. The on-device gate (case 9) is deferred — C6 is not
+# only the harness uses Foundation. The on-device gate (case 9) is deferred — the Cell adapter is not
 # implemented; see swiftcube/cell/C6Adapter.swift.
 SC3_CELL_SRCS = \
 	swiftcube/slet/probes/Probe.swift \
@@ -2405,7 +2405,7 @@ scheduler-test: | $(BUILD)/.dir
 # Reuses the cubestore core + the SC2 control plane (store client/CAS) + the SC3 Cell seam
 # + the SC5 probe sources + the Ed25519/SHA-256/SHA-512 image-trust primitives. The probe
 # loop is Foundation-free; only the harness uses Foundation. The on-device gate (a Cell
-# becoming ready via an http probe over virtio-net) is deferred — C6 is not implemented.
+# becoming ready via an http probe over virtio-net) is deferred — the Cell adapter is not implemented.
 # Probe.swift + ProbeRunner.swift come in via $(SC3_CELL_SRCS) (CellSpec references ProbeSpec;
 # Reconciler holds a ProbeRunner), so only the test-only FakeProber is added here — listing
 # the others twice would duplicate symbols.
@@ -2450,7 +2450,7 @@ endpoints-test: | $(BUILD)/.dir
 # the SC5 endpoints object (the backend pool). The renderer/provider/loop are Foundation-free;
 # only the NginxApplier seam (shells out to a local nginx) and the harness use Foundation. The
 # on-device gate (program a real nginx, curl through the listener to a Cell) is conditional on a
-# ported nginx + real Cells (C6) — deferred, not claimed. Only kernel/crypto/sha256.swift is
+# ported nginx + real Cells — deferred, not claimed. Only kernel/crypto/sha256.swift is
 # linked to satisfy the Schema clock seam transitively.
 SC6_LB_SRCS = \
 	swiftcube/control/Schema.swift \
@@ -2480,7 +2480,7 @@ lb-test: | $(BUILD)/.dir
 # TLS/crypto deps are linked as in slet-test) + the SC3 Cell status object + the SC5 endpoints
 # object/loop + the SC7 service/proxy/resolver sources. The proxy/reconciler/resolver are
 # Foundation-free; only the harness uses Foundation. The on-device gate (two real Cells, A connects
-# to B by service name over virtio-net) is conditional on C6 + real Cells — deferred, not claimed;
+# to B by service name over virtio-net) is conditional on real Cells — deferred, not claimed;
 # the real transport (NetProxyTransport over swiftos sockets) compiles into the slet ELF.
 SC7_SVC_SRCS = \
 	swiftcube/sctld/endpoints/Endpoint.swift \
@@ -2510,7 +2510,7 @@ proxy-test: | $(BUILD)/.dir
 # + the SC4 scheduler + the SC8 volume sources. The volume logic is Foundation-free; only the
 # HostDirVolumeStore (host datafs fake) and the harness use Foundation. The on-device datafs
 # binding (DatafsVolumeStore) compiles into the slet ELF; the QEMU gate (a real stateful Cell
-# writes /data, restarts, data survives, stays pinned) is conditional on datafs + C6 — deferred.
+# writes /data, restarts, data survives, stays pinned) is conditional on datafs + real Cells — deferred.
 # SC4 scheduler sources are listed here (NOT via a shared var) joined with the SC3 Cell seam,
 # de-duplicated against the cubestore/control cores; DatafsVolumeStore is on-device only.
 SC8_VOLUME_SRCS = \
@@ -2663,7 +2663,7 @@ user-access-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/user_access_test.swift kernel/user/user_access.swift kernel/errno.swift -o $(BUILD)/user_access_test
 	$(BUILD)/user_access_test
 
-# QW7: host unit test for the VirtioTransportOps abstraction. Compiles only the
+# Host unit test for the VirtioTransportOps abstraction. Compiles only the
 # protocol + extension (which reference no mmio_*/PCI), drives an in-memory fake
 # transport through a generic bring-up — proving the host-test double the protocol
 # now enables. No QEMU.
@@ -2679,10 +2679,10 @@ virtio-transport-test: | $(BUILD)/.dir
 RUNTEST := ./tests/lib/run_qemu_harness.sh
 export QEMU_HARNESS_RETRY_LOG := $(CURDIR)/$(BUILD)/qemu-harness-retries.log
 
-# P0: fast host-only gate (no QEMU).
+# Fast host-only gate (no QEMU).
 host-test: docs-test kernel-style-test errno-test page-allocator-refcount-lifecycle-test elf-loader-test user-access-test virtio-transport-test swiftcube-test
 
-# P0: CI smoke — build + minimal boot/log acceptance.
+# CI smoke — build + minimal boot/log acceptance.
 ci-fast: docs-test build selftest-kernel $(QEMU_DTB) base-image
 	@rm -f $(QEMU_HARNESS_RETRY_LOG)
 	$(RUNTEST) ./tests/boot_test.sh
@@ -2706,7 +2706,7 @@ stability-coverage-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/stability_coverage_test.swift -o $(BUILD)/stability_coverage_test
 	$(BUILD)/stability_coverage_test
 
-# LA3 shared-memory ring: the host unit test for the sans-IO core, then the
+# Shared-memory ring: the host unit test for the sans-IO core, then the
 # in-QEMU full-duplex round-trip at -smp 4 (parent/child over mapped pages).
 shmring-test: build $(QEMU_DTB_SMP4) disk base-image | $(BUILD)/.dir
 	$(HOST_SWIFTC) -D SHMRING_HOST tests/shmring_test.swift kernel/ipc/shmring.swift -o $(BUILD)/shmring_test
@@ -3013,14 +3013,14 @@ boot-test: selftest-kernel build $(QEMU_DTB) base-image
 smp-test: selftest-kernel base-image
 	$(RUNTEST) ./tests/smp_boot_test.sh
 
-# QW2: blocking IPC park/wake acceptance. The receiver calls ipc_recv on an
+# Blocking IPC park/wake acceptance. The receiver calls ipc_recv on an
 # empty endpoint and must park (not busy-spin) until ipc_send wakes it. The
 # EOF wake (last sender closes) is also tested. Runs at -smp 4 so a lost
 # cross-CPU wakeup causes the child to hang and the await to time out.
 ipc-blocking-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ipc_blocking_test.sh
 
-# QW1: synchronous request/reply IPC over a transient kernel reply port
+# Synchronous request/reply IPC over a transient kernel reply port
 # (ipc_call / ipc_reply_recv). A server child runs the one-syscall-per-request hot
 # loop; the parent issues several ipc_calls and asserts each reply correlates to
 # its request, that a handle round-trips both ways, and that bogus tokens / dead
@@ -3039,7 +3039,7 @@ ipc-rights-test: build $(QEMU_DTB) base-image
 clock-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/clock_test.sh
 
-# H1: GICv3 driver — detect GICv2 vs v3 and drive the GICv3 redistributor +
+# GICv3 driver — detect GICv2 vs v3 and drive the GICv3 redistributor +
 # ICC_* system-register CPU interface. Boots on `-M virt,gic-version=3` (the
 # interrupt controller the Hetzner ARM VM presents) and proves interrupts are
 # live multi-core: CPU0 + secondary timer IRQs and SGI/IPI delivery. The QEMU
@@ -3048,7 +3048,7 @@ clock-test: build $(QEMU_DTB) base-image
 gicv3-test: build $(QEMU_DTB_GICV3)
 	$(RUNTEST) ./tests/gicv3_test.sh
 
-# H2: PCIe ECAM enumeration + virtio-PCI transport. Boots on `-M virt,gic-version=3`
+# PCIe ECAM enumeration + virtio-PCI transport. Boots on `-M virt,gic-version=3`
 # with a virtio-rng attached over PCIe (the transport the Hetzner VM uses) and
 # proves the kernel enumerates the ECAM, assigns BARs, resolves the modern virtio
 # capabilities, and exchanges a virtqueue (entropy round trip). No base image
@@ -3056,7 +3056,7 @@ gicv3-test: build $(QEMU_DTB_GICV3)
 virtio-pci-test: build $(QEMU_DTB_GICV3)
 	$(RUNTEST) ./tests/virtio_pci_test.sh
 
-# H3: boot to login from a RAM base image with NO block driver bound. Boots the
+# Boot to login from a RAM base image with NO block driver bound. Boots the
 # GPT disk under UEFI on the Hetzner profile (GICv3, boot disk on virtio-scsi-pci
 # which the kernel does not drive); the loader reads base.img from the ESP into
 # RAM and the kernel mounts the read-only base FS from RAM. Needs the full base
@@ -3065,14 +3065,14 @@ uefi-ramdisk-test: disk
 	$(RUNTEST) ./tests/uefi_ramdisk_test.sh
 	MEM=1G $(RUNTEST) ./tests/uefi_ramdisk_test.sh
 
-# H4: a bounded SSH command succeeds end-to-end over virtio-net on the PCI
+# A bounded SSH command succeeds end-to-end over virtio-net on the PCI
 # transport. Boots GICv3 with the NIC + RNG on PCIe (the Hetzner network/IRQ
 # model), the guest gets a DHCP lease over virtio-net-pci, autostarts /bin/sshd,
 # and a host OpenSSH client runs /bin/id over the network (QEMU hostfwd).
 ssh-pci-test: build base-image $(SSHKEY)
 	$(RUNTEST) ./tests/ssh_pci_test.sh
 
-# H5: the kernel derives its platform map (GIC/ECAM/UART/CPU/PSCI) from ACPI with
+# The kernel derives its platform map (GIC/ECAM/UART/CPU/PSCI) from ACPI with
 # no device tree. Boots the GPT disk under UEFI on the Hetzner device model (ACPI
 # firmware, GICv3, virtio-PCI); the loader forwards the RSDP and the kernel walks
 # RSDP->XSDT->MADT/MCFG/SPCR/FADT, then the whole stack comes up on those values.
@@ -3081,11 +3081,11 @@ acpi-boot-test: disk
 	$(RUNTEST) ./tests/acpi_boot_test.sh
 	SMP_CPUS=1 $(RUNTEST) ./tests/acpi_boot_test.sh
 
-# H7: /data (datafs) on virtio-blk-pci survives reboot on the Hetzner device
+# /data (datafs) on virtio-blk-pci survives reboot on the Hetzner device
 # model. Boots the GPT disk under UEFI with virtio-scsi boot, GICv3, -smp 2,
 # NIC/RNG behind PCIe root ports, and an unlabeled SWDATAFS disk on virtio-blk-pci
 # as the /data root; writes files via the login shell, reboots, reads them back.
-# V4b covers PCI volumes on plain virt; this is the Hetzner-topology gate.
+# volume-pci-test covers PCI volumes on plain virt; this is the Hetzner-topology gate.
 hetzner-data-pci-test: build $(SSHKEY)
 	rm -f $(BASE_IMG) $(DISK_IMG)
 	$(MAKE) disk BASE_PROFILE=prod
@@ -3093,7 +3093,7 @@ hetzner-data-pci-test: build $(SSHKEY)
 	$(RUNTEST) ./tests/hetzner_data_pci_test.sh
 	rm -f $(BASE_IMG) $(DISK_IMG)
 
-# H6: bare-metal cloud-deploy regression (Hetzner Cloud bring-up). Boots the
+# Bare-metal cloud-deploy regression (Hetzner Cloud bring-up). Boots the
 # UEFI/GPT disk on the real device model — virtio devices BEHIND PCIe root ports
 # (only the GPU on bus 0), a virtio-gpu scanout console, GICv3, -smp 2, and
 # serial OUTPUT-ONLY (no serial input) — and proves a headless server reaches a
@@ -3106,7 +3106,7 @@ hetzner-deploy-test: build $(SSHKEY)
 	$(RUNTEST) ./tests/hetzner_deploy_test.sh
 	rm -f $(BASE_IMG) $(DISK_IMG)   # restore: the prod base.img is deploy-specific, not the default
 
-# OS-1 Hetzner gate: prod GPT disk + SWOSBOOT store on virtio-blk-pci, headless SSH,
+# OS update on the Hetzner device model: prod GPT disk + SWOSBOOT store on virtio-blk-pci, headless SSH,
 # then `swupdate os-apply-local` on the baked SWSYS fixture. Opt-in (slow TCG).
 # Rebuilds prod base with INCLUDE_OS_STAGE_TEST=1 for the fixture bundle only.
 hetzner-os-update-test: build $(SSHKEY) updatestore $(TEST_BASE_IMG) $(TEST_OS_BUNDLE)
@@ -3118,7 +3118,7 @@ hetzner-os-update-test: build $(SSHKEY) updatestore $(TEST_BASE_IMG) $(TEST_OS_B
 	$(RUNTEST) ./tests/hetzner_os_update_test.sh
 	rm -f $(BASE_IMG) $(DISK_IMG) $(HETZNER_UPDATE_STORE_IMG)
 
-# P1.4: production hosting boot profile — supervised services, locked passwords.
+# Production hosting boot profile — supervised services, locked passwords.
 .PHONY: base-image-prod prod-boot-test hetzner-deploy-build hetzner-deploy-preflight hetzner-deploy-pipeline-test hetzner-deploy-health hetzner-deploy-promote hetzner-update-store hetzner-os-update-test
 base-image-prod:
 	$(MAKE) base-image BASE_PROFILE=prod
@@ -3129,7 +3129,7 @@ prod-boot-test: build $(QEMU_DTB)
 	chmod +x ./tests/prod_boot_test.sh
 	$(RUNTEST) ./tests/prod_boot_test.sh
 
-# P1.2: Hetzner deploy pipeline — build, local preflight, health, promote.
+# Hetzner deploy pipeline — build, local preflight, health, promote.
 hetzner-deploy-build: build $(SSHKEY)
 	chmod +x ./scripts/hetzner-deploy*.sh
 	./scripts/hetzner-deploy-build.sh
@@ -3149,13 +3149,13 @@ hetzner-deploy-promote:
 	chmod +x ./scripts/hetzner-deploy*.sh
 	./scripts/hetzner-deploy-promote.sh
 
-# CR1: native Swift /bin/crond. Boots with the base image + a writable /data
+# Native Swift /bin/crond. Boots with the base image + a writable /data
 # disk, then drives a test crontab to prove @reboot fires once, @every fires
 # repeatedly, and jobs run via /bin/sh -c (durable append to /data).
 crond-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/crond_test.sh
 
-# OS-3b: streamed staging of a base image into the inactive A/B slot via the
+# Streamed staging of a base image into the inactive A/B slot via the
 # capability-gated kernel syscalls (begin/write/commit), with monotonic
 # anti-rollback. Forces a base rebuild carrying the signed SWOSBASE fixture.
 os-stage-test: build $(QEMU_DTB) updatestore $(TEST_BASE_IMG)
@@ -3163,14 +3163,14 @@ os-stage-test: build $(QEMU_DTB) updatestore $(TEST_BASE_IMG)
 	$(MAKE) base-image INCLUDE_OS_STAGE_TEST=1
 	$(RUNTEST) ./tests/os_stage_test.sh
 
-# OS-4: reflash-free OS update over HTTPS. swupdate fetches a signed SWSYS bundle
+# Reflash-free OS update over HTTPS. swupdate fetches a signed SWSYS bundle
 # from a host TLS server (slirp 10.0.2.2), verifies it, and stages the base image
 # into the inactive slot + activates it; anti-rollback + bad-signature rejected.
 # Needs python3 + openssl (SKIPs without them). base-image carries os-root.pub.
 os-update-test: build $(QEMU_DTB) base-image updatestore $(SYSPACK) $(TEST_BASE_IMG) $(BUILD)/kernel-slot.bin
 	$(RUNTEST) ./tests/os_update_test.sh
 
-# OS-5: health-confirm + anti-rollback floor bump. swupdate confirm marks the
+# Health-confirm + anti-rollback floor bump. swupdate confirm marks the
 # booted slot healthy and raises the floor to its version; --auto gates on
 # sshd+nginx being up. Needs the SWOSBASE fixture baked (INCLUDE_OS_STAGE_TEST=1).
 os-confirm-test: build $(QEMU_DTB) updatestore $(TEST_BASE_IMG)
@@ -3178,7 +3178,7 @@ os-confirm-test: build $(QEMU_DTB) updatestore $(TEST_BASE_IMG)
 	$(MAKE) base-image INCLUDE_OS_STAGE_TEST=1
 	$(RUNTEST) ./tests/os_confirm_test.sh
 
-# OS-1: the single coordinated A/B selector — the only topology where BOTH A/B
+# The single coordinated A/B selector — the only topology where BOTH A/B
 # mechanisms coexist (UEFI kernel A/B on the ESP + a SWOSBOOT store as the base
 # disk). The kernel puts the base on the slot the loader booted (ESP
 # kernel-state.lastBooted), so kernel + base never drift. Boots under AAVMF; SKIPs
@@ -3186,7 +3186,7 @@ os-confirm-test: build $(QEMU_DTB) updatestore $(TEST_BASE_IMG)
 os-coordinate-test: build uefi base-image updatestore kernelboot
 	$(RUNTEST) ./tests/os_coordinate_test.sh
 
-# OS-1b: `swupdate os` flips the single ESP selector (kernel-state) so kernel +
+# `swupdate os` flips the single ESP selector (kernel-state) so kernel +
 # base activate together. Boots a UEFI/ESP disk + SWOSBOOT store under AAVMF,
 # reaches a shell, and runs `swupdate os-apply-local` on a baked tiny SWSYS bundle
 # (no network). Needs the fixtures (INCLUDE_OS_STAGE_TEST=1). SKIPs without AAVMF.
@@ -3195,7 +3195,7 @@ os-coordinate-activate-test: build uefi updatestore $(TEST_BASE_IMG) $(TEST_OS_B
 	$(MAKE) base-image INCLUDE_OS_STAGE_TEST=1
 	$(RUNTEST) ./tests/os_coordinate_activate_test.sh
 
-# OS-1c-2b: install a genuinely NEW kernel into the inactive ESP slot. Boots a
+# Install a genuinely NEW kernel into the inactive ESP slot. Boots a
 # UEFI/ESP disk under AAVMF, corrupts slot B, then /bin/swos-kinstall streams a
 # distinct host-signed kernel image into slot B and commits its per-slot manifest
 # entry — with the kernel verifying the on-disk re-hash + the per-slot Ed25519
@@ -3208,7 +3208,7 @@ uefi-kinstall-test: build uefi updatestore kernelboot $(KINSTALL_TEST_DEPS)
 	$(MAKE) base-image INCLUDE_OS_KINSTALL_TEST=1
 	$(RUNTEST) ./tests/uefi_kinstall_test.sh
 
-# OS-1c-3b: one SWSYS bundle moves kernel + base. Boots the coordinated topology
+# One SWSYS bundle moves kernel + base. Boots the coordinated topology
 # (UEFI kernel A/B on the ESP + a SWOSBOOT store) under AAVMF, reaches a shell, and
 # runs `swupdate os-apply-local` on a baked v2 bundle whose kernel half is a
 # DISTINCT kernel. swupdate streams the base into the inactive store slot AND the
@@ -3227,12 +3227,12 @@ uefi-os-install-test: build uefi updatestore kernelboot $(KINSTALL_TEST_DEPS)
 reboot-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/reboot_test.sh
 
-# D1: datafs files created via the VFS syscall path survive reboot. Needs the
+# datafs files created via the VFS syscall path survive reboot. Needs the
 # base image (drives the busybox shell to create/read files under /data).
 datafs-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/datafs_test.sh
 
-# D2: fsync/fdatasync/sync issue a real /data cache flush. Boots with a data disk
+# fsync/fdatasync/sync issue a real /data cache flush. Boots with a data disk
 # and confirms the durable-sync self-test. Base-image optional.
 datafs-fsync-test: build $(QEMU_DTB)
 	$(RUNTEST) ./tests/datafs_fsync_test.sh
@@ -3249,7 +3249,7 @@ datafs-write-error-test: build $(QEMU_DTB)
 datafs-unlink-open-test: build $(QEMU_DTB)
 	$(RUNTEST) ./tests/datafs_unlink_open_test.sh
 
-# D3: a SQLite database stored on /data survives reboot (headline acceptance).
+# A SQLite database stored on /data survives reboot (headline acceptance).
 # Needs the base image (which bakes in /bin/sqlite3).
 datafs-sqlite-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/datafs_sqlite_test.sh
@@ -3268,69 +3268,69 @@ tcp-close-loss-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 uart-rx-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/uart_rx_test.sh
 
-# D3 regression: autocommit create+insert on /data (no BEGIN EXCLUSIVE).
+# Regression: SQLite autocommit create+insert on /data (no BEGIN EXCLUSIVE).
 # Guards SQLITE_READONLY_DBMOVED from unstable st_ino after the kstat identity fix.
 datafs-sqlite-autocommit-test: build $(QEMU_DTB) base-image
 	./tests/datafs_sqlite_autocommit_test.sh
 
-# V1: a second SWDATAFS disk mounts at /mnt/data1 as a distinct datafs volume,
+# A second SWDATAFS disk mounts at /mnt/data1 as a distinct datafs volume,
 # isolated from /data, and both survive reboot. Boots with TWO data disks (the
 # test stamps them); the kernel mounts volume 0 = /data, volume 1 = /mnt/data1.
 volume-mount-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/volume_mount_test.sh
 
-# V2a: a datafs volume carries a stable on-disk identity (128-bit UUID + label).
+# A datafs volume carries a stable on-disk identity (128-bit UUID + label).
 # The second disk is provisioned with the label "media"; the kernel mounts it by
 # LABEL at /mnt/media (not by scan order) and the UUID is stable across reboot.
 volume-label-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/volume_label_test.sh
 
-# V2b: the declarative mount manifest /data/.system/mounts drives where labeled
+# The declarative mount manifest /data/.system/mounts drives where labeled
 # volumes mount (by label), with the /mnt-only + empty-dir + no-format-non-magic
 # guardrails. Three boots: auto-mount, manifest remap, guardrail refusal.
 volume-manifest-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/volume_manifest_test.sh
 
-# V2c: the root /data volume is anchored by a UUID pinned in the kernel cmdline
+# The root /data volume is anchored by a UUID pinned in the kernel cmdline
 # (FDT /chosen/bootargs datafs.root=<hex>) — /data follows that disk regardless of
 # scan order; a blank disk is formatted as root stamping the pin on first boot.
 # Needs dtc to bake the cmdline UUID into a DTB.
 volume-root-uuid-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/volume_root_uuid_test.sh
 
-# V3a: runtime, capability-gated mount()/unmount(). Boots a labeled "media" disk
+# Runtime, capability-gated mount()/unmount(). Boots a labeled "media" disk
 # UNMOUNTED (no manifest, not auto-mounted because the root /data manifest lists
 # nothing for it), then drives /bin/mountprobe: mount it at /mnt/store, read/write
 # it, refuse a busy unmount (cwd inside) with EBUSY, then unmount once idle.
 mount-runtime-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/mount_runtime_test.sh
 
-# V3b: a PERSIST runtime mount writes its entry through to /data/.system/mounts so
+# A PERSIST runtime mount writes its entry through to /data/.system/mounts so
 # it re-mounts on reboot. 3 boots: seed a comment-only manifest, PERSIST-mount media
 # at /mnt/store (manifest gets `media /mnt/store`), then reboot and confirm media
 # re-mounts at /mnt/store with the file intact — no mountprobe on the last boot.
 mount-persist-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/mount_persist_test.sh
 
-# V3c: mount()/unmount() are capConsole-gated. An unprivileged principal (caps
+# mount()/unmount() are capConsole-gated. An unprivileged principal (caps
 # dropped via login) is denied with EACCES and creates nothing; a still-privileged
 # process mounts the same volume — proving the denial was purely the capability gate.
 mount-deny-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/mount_deny_test.sh
 
-# V4b: a SWDATAFS data volume attached over virtio-blk-PCI (the Hetzner Cloud
+# A SWDATAFS data volume attached over virtio-blk-PCI (the Hetzner Cloud
 # Volume transport) is enumerated, mounted at /mnt, read/written, and survives
 # reboot — while /data stays on virtio-mmio. Proves the block driver drives both
-# transports (V4a) and the PCI scan finds the disk (V4b).
+# transports and the PCI scan finds the disk.
 volume-pci-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/volume_pci_test.sh
 
-# W1: nginx runs and serves a static page over HTTP on SwiftOS. Needs the base
+# nginx runs and serves a static page over HTTP on SwiftOS. Needs the base
 # image (bakes /sbin/nginx + config) and host curl.
 nginx-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/nginx_test.sh
 
-# NC1: boot the base image and run /bin/ncdemo — links static ncurses, resolves
+# Boot the base image and run /bin/ncdemo — links static ncurses, resolves
 # terminfo from compiled-in fallbacks (no DB on disk), draws a box on the serial
 # console, reads a key, and exits. Asserts the post-endwin plain-text markers.
 ncurses-test: build $(QEMU_DTB)
@@ -3338,7 +3338,7 @@ ncurses-test: build $(QEMU_DTB)
 	$(MAKE) base-image INCLUDE_NCURSES=1
 	$(RUNTEST) ./tests/ncurses_test.sh
 
-# GL1: boot the base image and run /bin/glibdemo — links static libglib-2.0.a
+# Boot the base image and run /bin/glibdemo — links static libglib-2.0.a
 # and exercises GString/GList/GHashTable/GArray/g_get_monotonic_time. Asserts
 # the GLIBDEMO-OK marker.
 glib-test: build $(QEMU_DTB)
@@ -3346,7 +3346,7 @@ glib-test: build $(QEMU_DTB)
 	$(MAKE) base-image INCLUDE_GLIB=1
 	$(RUNTEST) ./tests/glib_test.sh
 
-# MC1: boot the base image and run /bin/mc — the Midnight Commander TUI on the
+# Boot the base image and run /bin/mc — the Midnight Commander TUI on the
 # ncurses backend. Asserts the panels/menu draw and that it quits cleanly.
 mc-test: build $(QEMU_DTB)
 	rm -f $(BASE_IMG)
@@ -3401,12 +3401,12 @@ ports-zsh-test: build $(QEMU_DTB) $(BUILD)/zsh.elf
 	$(RUNTEST) ./tests/zsh_test.sh
 	rm -f $(BASE_IMG); $(MAKE) base-image
 
-# W2: nginx serves a web root + logs from the persistent /data tier; content
+# nginx serves a web root + logs from the persistent /data tier; content
 # survives reboot. Needs the base image and host curl.
 nginx-data-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/nginx_data_test.sh
 
-# W3: nginx serves HTTPS/TLS (self-signed) — static openssl, /dev/urandom entropy,
+# nginx serves HTTPS/TLS (self-signed) — static openssl, /dev/urandom entropy,
 # TCP MSG_PEEK for TLS detection. Needs the base image and host curl.
 nginx-tls-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/nginx_tls_test.sh
@@ -3426,14 +3426,14 @@ trap-return-race-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 site-seed-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/site_seed_test.sh
 
-# SU-B: signed-bundle apply. Forces a repack with INCLUDE_SITE_TEST=1 so the
+# Signed-bundle apply. Forces a repack with INCLUDE_SITE_TEST=1 so the
 # signed test bundle (+ tampered copy) is baked under /usr/share/swupdate-test.
 site-bundle-test: build $(QEMU_DTB)
 	rm -f $(BASE_IMG)
 	$(MAKE) base-image INCLUDE_SITE_TEST=1
 	$(RUNTEST) ./tests/site_bundle_test.sh
 
-# SU-C: full operator path — `/bin/swupdate site <https-url>` over bounded-sshd
+# Full operator path — `/bin/swupdate site <https-url>` over bounded-sshd
 # fetches a signed bundle from a host HTTPS server, verifies + atomically swaps
 # it, nginx serves the new content; survives reboot; tampered bundle rejected.
 # Uses the test bundles built by the SITE_TEST_* rules (served from the host).
@@ -3485,7 +3485,7 @@ mapfixed-test: build $(QEMU_DTB) base-image
 pthread-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/pthread_test.sh
 
-# TH8: direct-futex boundary probe (val-mismatch fast path, wake-empty, and the
+# Direct-futex boundary probe (val-mismatch fast path, wake-empty, and the
 # 16-slot wait table full -> EAGAIN). Runs at -smp 4 so the slot-table races matter.
 futex-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/futex_test.sh
@@ -3523,20 +3523,20 @@ select-test: build $(QEMU_DTB) base-image
 eventfd-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/eventfd_test.sh
 
-# QW4: endpoint-badge acceptance. /bin/ipc-badge stamps a distinct badge into two
+# Endpoint-badge acceptance. /bin/ipc-badge stamps a distinct badge into two
 # clients' send handles on otherwise-identical endpoints, sends on each, and
 # proves ipc_recv_badged reports the right badge per client — and 0 for an
 # unbadged send. No network needed.
 ipc-badge-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/ipc_badge_test.sh
 
-# I8 signed-base negative acceptance: tampered metadata + tampered payload +
-# (TH5) a valid signature by the WRONG key — all refused. base-image provides the
+# A base image that must be refused: tampered metadata + tampered payload +
+# a valid signature by the WRONG key — all refused. base-image provides the
 # basepack tool + build/base-root the test re-signs with an attacker seed.
 signed-image-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/signed_image_test.sh
 
-# TH6 panic-loop guard: build a test-only kernel whose `#if PANIC_LOOP_INJECT`
+# Panic-loop guard: build a test-only kernel whose `#if PANIC_LOOP_INJECT`
 # hook faults on every boot, BEFORE the healthy-boot marker. The guard must bound
 # the consecutive panic auto-reboots and halt instead of cycling forever. The
 # variant kernel is a recursive build with the define + its own object/elf names so
@@ -3624,7 +3624,7 @@ signal-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 socket-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/socket_test.sh
 
-# USB M1: xHCI controller bring-up over PCIe + USB-keyboard detection. Runs
+# xHCI controller bring-up over PCIe + USB-keyboard detection. Runs
 # early in boot (before any disk use), so it needs only the kernel + dtb.
 usb-xhci-test: build $(QEMU_DTB)
 	$(RUNTEST) ./tests/usb_xhci_test.sh
@@ -3644,22 +3644,22 @@ resource-stress-test: build $(QEMU_DTB_SMP4) base-image
 # Fixed-size kernel-pool saturation: every bounded pool must refuse gracefully
 # at its ceiling (clean errno, no panic) and recover afterwards (no slot leak).
 # Single-core by default (cap logic is not SMP-specific); the SMP variant also
-# stresses the S4 pool locks while secondaries tick.
+# stresses the pool locks while secondaries tick.
 saturation-test: build $(QEMU_DTB) base-image
 	SMP_CPUS=1 SMP_DTB=$(QEMU_DTB) $(RUNTEST) ./tests/saturation_test.sh
 
 saturation-smp-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/saturation_test.sh
 
-# PT1 follow-up: prove IPC endpoint pool capacity is above the historic 16.
+# The IPC endpoint pool holds more than its original 16 entries.
 max-endpoints-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/max_endpoints_test.sh
 
-# net-d follow-up: /bin/tcpget resolves a hostname then connects.
+# /bin/tcpget resolves a hostname then connects.
 tcpget-by-name-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/tcpget_by_name_test.sh
 
-# net-e follow-up: HTTP/1.0 keep-alive — two sequential requests on one socket.
+# HTTP/1.0 keep-alive — two sequential requests on one socket.
 httpd-keepalive-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/httpd_keepalive_test.sh
 
@@ -3684,12 +3684,12 @@ httpd-load-test: build $(QEMU_DTB) base-image
 smp-cpu-utilization-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/top_test.sh
 
-# C5: /bin/drvsvcdemo with the virtio-input device, and without one (pseudo device).
+# /bin/drvsvcdemo with the virtio-input device, and without one (pseudo device).
 driver-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	INPUT_DEVICE=1 SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/driver_service_test.sh
 	INPUT_DEVICE=0 SMP_CPUS=1 $(RUNTEST) ./tests/driver_service_test.sh
 
-# LA1: persistent Swift supervisor + UserlandService over the name-registry grant,
+# Persistent Swift supervisor + UserlandService over the name-registry grant,
 # under -smp 4 with the virtio-input device present (like driver-service-test).
 userland-service-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/userland_service_test.sh
@@ -3704,28 +3704,28 @@ device-authority-cap-test: build $(QEMU_DTB) base-image
 
 device-authority-test: driver-service-test device-rights-test device-authority-cap-test
 
-# LA2: device-MMIO-map authority. Boots the base image with a virtio-input window
+# Device-MMIO-map authority. Boots the base image with a virtio-input window
 # present and asserts the capConsole probe maps it and reads its registers, plus
 # the EACCES refusals. Runs single-core and under -smp 4.
 device-mmio-map-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/device_mmio_map_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/device_mmio_map_test.sh
 
-# C5h: real MMIO authority reaches the supervised userland driver service. The LA1
+# Real MMIO authority reaches the supervised userland driver service. The
 # supervisor claims the now-mappable virtio-input.0 grant and transfers it over IPC
 # to /bin/svc-input, which sys_device_mmap's the window and verifies the virtio magic
 # through the userland mapping. Runs under -smp 4 with the virtio-input device.
 mmio-grant-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/mmio_grant_test.sh
 
-# C5i: the virtio-input driver runs entirely in userland. The kernel skips its
+# The virtio-input driver runs entirely in userland. The kernel skips its
 # in-kernel polled driver; /bin/svc-input maps the MMIO window, resolves the
 # virtqueue's physical address via virt_to_phys, brings the queue up, and recovers
 # across a supervisor-driven kill+restart. Runs under -smp 4.
 userland-driver-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/userland_driver_test.sh
 
-# NS1: virtio-net MMIO grant reaches userland alongside the live in-kernel net
+# virtio-net MMIO grant reaches userland alongside the live in-kernel net
 # stack. Boots with a virtio-net (slirp) device; the capConsole probe maps the NIC
 # window, reads the identity + config MAC, and the kernel net stack stays up
 # (ICMP echo reply). Runs under -smp 4.
@@ -3738,12 +3738,12 @@ net-grant-test: build $(QEMU_DTB_SMP4) base-image
 net-driver-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/net_driver_test.sh
 
-# NS3: a restartable userland net service relays frames over an shmring data plane,
+# A restartable userland net service relays frames over an shmring data plane,
 # driving a secondary NIC from EL0; kill+restart recovery across two generations.
 net-service-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/net_service_test.sh
 
-# C5j: the persistent userland driver (/bin/inputd, launched by swos-init) injects
+# The persistent userland driver (/bin/inputd, launched by swos-init) injects
 # decoded virtio-input keystrokes into the kernel tty (SYS_tty_inject), restoring
 # interactive keyboard. The test QMP send-key's a character into the virtio device
 # and asserts it reaches the login prompt via the userland driver. Runs under -smp 4.
@@ -3758,14 +3758,14 @@ fs-syscalls-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 
 # Process-table growth. /bin/procmaxprobe forks more than the old 64-slot table's
 # worth of children in globalCell, keeps them parked on a pipe barrier, then
-# releases and reaps them. This proves the PT1 64-slot value is no longer the
+# releases and reaps them. This proves the old 64-slot value is no longer the
 # runtime boundary and that grow-and-reap leaks no slot. Runs single-core and under
 # -smp 4.
 procmax-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/procmax_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/procmax_test.sh
 
-# C6a: per-cell resource accounting. /bin/cellstatprobe forks children in
+# Per-cell resource accounting. /bin/cellstatprobe forks children in
 # globalCell, reads SYS_cell_stat, and asserts the aggregate {processes,
 # residentPages, handles} grows with the live children and that a reaped process's
 # charge is reclaimed. Runs single-core and under -smp 4.
@@ -3773,7 +3773,7 @@ cell-accounting-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_accounting_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_accounting_test.sh
 
-# C6b: cell creation + spawn-into-cell. /bin/cellcreateprobe creates a cell, refuses
+# Cell creation + spawn-into-cell. /bin/cellcreateprobe creates a cell, refuses
 # a spawn without the cell handle, launches /bin/cellchild into the cell, and
 # asserts the child is charged to the new cell (not globalCell) and reclaimed on
 # reap. Runs single-core and under -smp 4.
@@ -3781,7 +3781,7 @@ cell-create-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_create_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_create_test.sh
 
-# C6c: per-cell namespace root. /bin/cellnsprobe creates a cell rooted at /www and
+# Per-cell namespace root. /bin/cellnsprobe creates a cell rooted at /www and
 # launches /bin/cellnschild into it; the child must resolve a file inside the root
 # but be refused /etc and the global root, while the default cell stays unconfined.
 # Runs single-core and under -smp 4.
@@ -3789,7 +3789,7 @@ cell-namespace-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_namespace_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_namespace_test.sh
 
-# C6d: cell lifecycle — resident-page cap, enumerate-by-cell, and teardown.
+# Cell lifecycle — resident-page cap, enumerate-by-cell, and teardown.
 # /bin/cellcapprobe caps a cell, spawns members until the cap refuses, walks the
 # members via cell_pids, proves destroy is refused while live, then reaps + frees
 # the CellId and reuses it. Runs single-core and under -smp 4.
@@ -3797,7 +3797,7 @@ cell-lifecycle-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_lifecycle_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_lifecycle_test.sh
 
-# C6e: end-to-end one-service-per-cell. /bin/cellsvcprobe assembles a cell { /www
+# End-to-end one-service-per-cell. /bin/cellsvcprobe assembles a cell { /www
 # root + restricted handles + page cap }, launches /bin/cellhello inside it, drives
 # a ping/pong round-trip, confirms isolation + accounting, then tears it down. Runs
 # single-core and under -smp 4.
@@ -3805,7 +3805,7 @@ cell-service-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_service_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_service_test.sh
 
-# C7a: intra-member resident-page cap. /bin/cellgrowprobe launches /bin/cellgrower
+# Intra-member resident-page cap. /bin/cellgrowprobe launches /bin/cellgrower
 # into a capped cell; the grower cannot grow its own heap (sbrk/mmap) past the cap
 # (the aggregate never exceeds it), while an uncapped global member is unaffected.
 # Runs single-core and under -smp 4.
@@ -3813,7 +3813,7 @@ cell-page-cap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_page_cap_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_page_cap_test.sh
 
-# C7b: per-cell handle cap (folded into cell_create). /bin/cellhandleprobe launches
+# Per-cell handle cap (folded into cell_create). /bin/cellhandleprobe launches
 # /bin/cellopener into a handle-capped cell; the opener cannot open() fds past the
 # cap (refused EMFILE, aggregate never exceeds it), while an uncapped global member
 # is unaffected. Runs single-core and under -smp 4.
@@ -3821,7 +3821,7 @@ cell-handle-cap-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_handle_cap_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_handle_cap_test.sh
 
-# C7c: persistent restart/FDIR cell supervisor. /bin/cell-supervisor hosts
+# Persistent restart/FDIR cell supervisor. /bin/cell-supervisor hosts
 # /bin/cell-svc in a cell, detects its exit/crash, restarts it in a FRESH cell (new
 # CellId) with accounting reclaimed across generations, and bounds restarts so a
 # crash loop halts instead of fork-storming. Runs single-core and under -smp 4.
@@ -3829,7 +3829,7 @@ cell-supervisor-test: build $(QEMU_DTB) $(QEMU_DTB_SMP4) base-image
 	$(RUNTEST) ./tests/cell_supervisor_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/cell_supervisor_test.sh
 
-# C7d: a REAL in-tree service (/bin/kv) lifted into a supervised cell.
+# A REAL in-tree service (/bin/kv) lifted into a supervised cell.
 # /bin/cell-kv-supervisor runs the real key-value store inside a cell with a
 # restricted handle set + caps, drives a live SET/GET round-trip over pipes, faults
 # + restarts it in a fresh cell (fresh state), and tears down cleanly. Runs
@@ -3906,7 +3906,7 @@ smp-readiness-test: smp-state-audit smp-mailbox-layout smp-release-contract smp-
 $(BUILD)/kernel_blob.obj: boot/efi/kernel_blob.S $(KERNEL_BIN) Makefile | $(BUILD)/.dir
 	$(CLANG) --target=aarch64-unknown-windows -c boot/efi/kernel_blob.S -o $@
 
-# U1g-3b: the image-signing public key embedded in the loader (incbins the same
+# The image-signing public key embedded in the loader (incbins the same
 # build/image_trust_root.bin the kernel's trust_root.S uses).
 $(BUILD)/efi_pubkey.obj: boot/efi/efi_pubkey.S $(BUILD)/image_trust_root.bin Makefile | $(BUILD)/.dir
 	$(CLANG) --target=aarch64-unknown-windows -c boot/efi/efi_pubkey.S -o $@
@@ -3922,12 +3922,12 @@ $(ESP_DIR)/EFI/BOOT/BOOTAA64.EFI: $(EFI_APP)
 	@mkdir -p $(ESP_DIR)/EFI/BOOT
 	cp $(EFI_APP) $@
 
-# U1g: stage the kernel A/B slots + signed slot-metadata manifest on the ESP
+# Stage the kernel A/B slots + signed slot-metadata manifest on the ESP
 # under \EFI\swift-os. The loader verifies the manifest for per-slot hashes, then
 # uses the writable kernel-state file for mutable active-slot selection. Both
 # slots are the same image for now; A/B differentiation comes with staging a new
 # kernel into the inactive slot. make-disk.sh copies these into the GPT image.
-# OS-1c: fixed-size (padded) ESP kernel slots. A slot file is the kernel image
+# Fixed-size (padded) ESP kernel slots. A slot file is the kernel image
 # zero-padded to KERNEL_SLOT_BYTES so the box can later overwrite it IN PLACE with
 # a different-size new kernel (the FAT writer does same-size-in-place only), and so
 # the per-slot signed manifest entry covers a fixed-length region. The loader loads
@@ -3941,7 +3941,7 @@ $(BUILD)/kernel-slot.bin: $(KERNEL_BIN) Makefile | $(BUILD)/.dir
 	dd if=/dev/zero of=$@ bs=1 count=0 seek=$(KERNEL_SLOT_BYTES) 2>/dev/null
 	dd if=$(KERNEL_BIN) of=$@ conv=notrunc 2>/dev/null
 
-# OS-1c-2b test fixtures (built only when referenced via INCLUDE_OS_KINSTALL_TEST=1):
+# Kernel-install test fixtures (built only when referenced via INCLUDE_OS_KINSTALL_TEST=1):
 # a DISTINCT-but-bootable kernel image + its host-signed per-slot manifest entries.
 # The flipped byte is the last byte of the padded slot — in the zero-pad well past
 # the real kernel — so the sha256 differs while the kernel still boots identically.
@@ -3963,7 +3963,7 @@ $(KINSTALL_TEST_ENTRY_A): $(BUILD)/kinstall-manifest-a
 $(KINSTALL_TEST_ENTRY_BADSIG): $(KINSTALL_TEST_ENTRY_B)
 	cp $< $@
 	dd if=/dev/zero of=$@ bs=1 seek=40 count=64 conv=notrunc 2>/dev/null
-# OS-1c-3b: a SWSYS v2 bundle carrying the distinct new kernel + the tiny test base.
+# A SWSYS v2 bundle carrying the distinct new kernel + the tiny test base.
 $(KINSTALL_TEST_BUNDLE): $(SYSPACK) $(KINSTALL_TEST_NEWKERNEL) $(TEST_BASE_IMG) $(IMG_SIGNING_SEED)
 	$(SYSPACK) create $(KINSTALL_TEST_NEWKERNEL) $(TEST_BASE_IMG) $@ --version 2 --seed $(IMG_SIGNING_SEED) --slot-bytes $(KERNEL_SLOT_BYTES)
 
@@ -3977,7 +3977,7 @@ $(ESP_DIR)/EFI/swift-os/kernel-boot: $(KERNELBOOT) $(BUILD)/kernel-slot.bin $(IM
 	@mkdir -p $(ESP_DIR)/EFI/swift-os
 	$(KERNELBOOT) $@ A $(BUILD)/kernel-slot.bin $(BUILD)/kernel-slot.bin $(IMG_SIGNING_SEED)
 
-# H3: stage the packed read-only base image on the ESP so the loader can read it
+# Stage the packed read-only base image on the ESP so the loader can read it
 # into RAM and hand the kernel a ramdisk (the path for boards whose boot disk —
 # e.g. the Hetzner VM's virtio-scsi — the kernel does not drive). When a
 # virtio-blk base disk is also attached (the QEMU UEFI tests), the kernel still
@@ -4010,7 +4010,7 @@ hetzner-update-store: updatestore base-image
 	$(UPDATESTORE) $(HETZNER_UPDATE_STORE_IMG) A $(BASE_IMG) $(BASE_IMG)
 
 # Boot the real disk image under AAVMF (a genuine -drive, not virtual FAT). The
-# ESP/GPT disk is on virtio-mmio (U1g-4) so the kernel can read it too.
+# ESP/GPT disk is on virtio-mmio so the kernel can read it too.
 disk-run: disk base-image
 	$(QEMU) -M virt,acpi=off -cpu cortex-a72 -m 256M -nographic -no-reboot \
 		-bios $(AAVMF_CODE) \
@@ -4037,17 +4037,17 @@ run-gfx: disk base-image
 # bare-metal drivers (docs/RISK_REMEDIATION_ROADMAP.md, H-series) can be
 # developed WITHOUT the server. It differs from the QEMU `virt` profile the
 # kernel boots on today in the four ways the live VM does:
-#   * ACPI firmware (NO `acpi=off`) — edk2 boots in ACPI mode and, as H0 found,
+#   * ACPI firmware (NO `acpi=off`) — edk2 boots in ACPI mode and
 #     publishes NO FDT configuration table (only ACPI). The kernel's DT path
-#     therefore finds nothing here; ACPI parsing is H5.
+#     therefore finds nothing here; the kernel reads ACPI instead.
 #   * virtio over PCIe (virtio-scsi-pci boot disk, virtio-net-pci, virtio-rng-pci)
-#     instead of virtio-mmio — H2/H3/H4.
-#   * GICv3 (`gic-version=3`, sysreg CPU interface) instead of GICv2 MMIO — H1.
+#     instead of virtio-mmio.
+#   * GICv3 (`gic-version=3`, sysreg CPU interface) instead of GICv2 MMIO.
 #   * `-cpu max -smp 2 -m 4G`, matching the 2-vCPU / ~4 GiB VM.
 # The bootable GPT disk rides on virtio-scsi-pci (like `/dev/sda` on the VM);
 # the EFI loader reads the kernel from its ESP via the firmware (transport-
-# agnostic), which already works here. The kernel then panics at GICv2 init
-# (expected until H1) — this target is for driver bring-up, not a clean boot yet.
+# agnostic), which already works here. The kernel then panics at GICv2 init:
+# this target is for driver bring-up, not a clean boot yet.
 HETZNER_QEMU_FLAGS := -M virt,gic-version=3 -cpu max -m 4G -smp 2 -no-reboot \
 	-bios $(AAVMF_CODE) \
 	-drive file=$(DISK_IMG),format=raw,if=none,id=hdd \
@@ -4062,17 +4062,17 @@ hetzner-run: disk
 $(BASEPACK): tools/basepack.swift tools/packfs.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift Makefile | $(BUILD)/.dir
 	$(HOST_SWIFTC) -O tools/basepack.swift tools/packfs.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift -o $@
 
-# OS-3b: a tiny signed SWOSBASE image (from a one-file fixture dir) that
+# A tiny signed SWOSBASE image (from a one-file fixture dir) that
 # os-stage-test streams into the inactive A/B slot. Signed with the image key.
 $(TEST_BASE_IMG): $(BASEPACK) $(IMG_SIGNING_SEED) tests/fixtures/test-base/README.txt Makefile | $(BUILD)/.dir
 	$(BASEPACK) tests/fixtures/test-base $@ $(IMG_SIGNING_SEED)
 
-# LM3a: a dedicated, signed packed read-only "model disk" — a SECOND SWOSBASE
+# A dedicated, signed packed read-only "model disk" — a SECOND SWOSBASE
 # image carrying the model bundle, separate from the base. A real (multi-GB)
 # model cannot live in the RAM-loaded base image, and datafs caps files at
 # ~4 MiB (single-indirect), so neither tier can hold a real model. A packed
-# image has no such cap and reuses the base reader + file-backed mmap. LM3b
-# mounts it read-only at /srv/models; LM3c serves from there. Signed with the
+# image has no such cap and reuses the base reader + file-backed mmap. The kernel
+# mounts it read-only at /srv/models; llmd serves from there. Signed with the
 # image key so the kernel's compiled-in trust root verifies it like the base.
 MODEL_PACK_ROOT := $(BUILD)/model-pack-root
 MODEL_PACK_IMG  := $(BUILD)/model.img
@@ -4091,13 +4091,13 @@ $(MODEL_PACK_IMG): $(BASEPACK) $(MODELSIGN) $(MODEL15_Q8) $(MODEL_TOK32) $(MODEL
 .PHONY: model-image
 model-image: $(MODEL_PACK_IMG)
 
-# LM3a host acceptance: the model image builds, is a valid signed SWOSBASE
+# Host acceptance: the model image builds, is a valid signed SWOSBASE
 # packed FS, and carries the model bundle + the provenance sentinel.
 model-image-test: $(MODEL_PACK_IMG)
 	./tests/model_image_test.sh
 
-# LM4b: the real-model model disk — same signed packed SWOSBASE format + the
-# MODEL-DISK-ID sentinel as LM3a, but carrying the TinyLlama-1.1B Q8 bundle
+# The real-model model disk — same signed packed SWOSBASE format + the
+# MODEL-DISK-ID sentinel as the test disk, but carrying the TinyLlama-1.1B Q8 bundle
 # (tinyllama/1/{model.bin,tokenizer.bin,manifest.toml}). ~1.1 GB and gitignored,
 # so built only on demand (depends on `make tinyllama`), never from `make test`.
 MODEL_TL_PACK_ROOT := $(BUILD)/model-tinyllama-pack-root
@@ -4116,9 +4116,9 @@ $(MODEL_TL_PACK_IMG): $(BASEPACK) $(MODELSIGN) $(TINYLLAMA_Q8) $(TINYLLAMA_TOK) 
 .PHONY: model-tinyllama-image
 model-tinyllama-image: $(MODEL_TL_PACK_IMG)
 
-# LM5d: a signed model disk carrying the TinyLlama Q4_K_M GGUF as model.bin
+# A signed model disk carrying the TinyLlama Q4_K_M GGUF as model.bin
 # (bundle tinyllama-gguf) + the shared Llama-2 tokenizer. Same packed-image
-# delivery as LM4b; llmd detects the GGUF magic and serves it with the k-quant
+# delivery as the TinyLlama disk; llmd detects the GGUF magic and serves it with the k-quant
 # dequant engine (GGUFLlama). ~0.6 GB — half the Q8 footprint.
 MODEL_GGUF_PACK_ROOT := $(BUILD)/model-gguf-pack-root
 MODEL_GGUF_PACK_IMG  := $(BUILD)/model-gguf.img
@@ -4136,23 +4136,23 @@ $(MODEL_GGUF_PACK_IMG): $(BASEPACK) $(MODELSIGN) $(TINYLLAMA_GGUF) $(TINYLLAMA_T
 .PHONY: model-gguf-image
 model-gguf-image: $(MODEL_GGUF_PACK_IMG)
 
-# LM5d acceptance: serve the TinyLlama Q4_K_M GGUF end to end from the model disk.
+# Acceptance: serve the TinyLlama Q4_K_M GGUF end to end from the model disk.
 llm-serve-gguf-test: build $(QEMU_DTB_2048) base-image $(MODEL_GGUF_PACK_IMG)
 	DTB=$(QEMU_DTB_2048) $(RUNTEST) ./tests/llm_serve_gguf_test.sh
 
-# LM4b host acceptance: the TinyLlama model image builds + is a valid signed
+# Host acceptance: the TinyLlama model image builds + is a valid signed
 # packed FS carrying the bundle + the provenance sentinel.
 model-tinyllama-image-test: $(MODEL_TL_PACK_IMG)
 	./tests/model_tinyllama_image_test.sh
 
-# LM3b acceptance: boot with the model disk attached and prove the kernel mounts
+# Acceptance: boot with the model disk attached and prove the kernel mounts
 # it read-only at /srv/models (sentinel readable, bundle visible).
 model-mount-test: build $(QEMU_DTB) base-image $(MODEL_PACK_IMG)
 	$(RUNTEST) ./tests/model_mount_test.sh
 
-# LM3c acceptance: /bin/llmd serves the disk-delivered model from /srv/models
+# Acceptance: /bin/llmd serves the disk-delivered model from /srv/models
 # under a larger-RAM inference profile (model disk attached, -m 1024M).
-# LM2: multi-thread matmul under -smp 4 (S5g places workers across CPUs).
+# Multi-thread matmul under -smp 4 (the scheduler places workers across CPUs).
 llm-smp-test: build $(QEMU_DTB_SMP4) base-image model
 	chmod +x tests/llm_smp_test.sh
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/llm_smp_test.sh
@@ -4160,7 +4160,7 @@ llm-smp-test: build $(QEMU_DTB_SMP4) base-image model
 llm-serve-disk-test: build $(QEMU_DTB) base-image $(MODEL_PACK_IMG)
 	$(RUNTEST) ./tests/llm_serve_disk_test.sh
 
-# LM4c acceptance: serve the REAL TinyLlama-1.1B model end to end off the model
+# Acceptance: serve the REAL TinyLlama-1.1B model end to end off the model
 # disk (-m 2048M; the kernel high-RAM enabler makes RAM past the 1 GiB linear-map
 # boundary usable for the model's data pages). Heavy + slow (1.1 GB model,
 # single-core TCG) and depends on `make tinyllama`, so it is a standalone target,
@@ -4168,15 +4168,15 @@ llm-serve-disk-test: build $(QEMU_DTB) base-image $(MODEL_PACK_IMG)
 llm-serve-tinyllama-test: build $(QEMU_DTB_2048) base-image $(MODEL_TL_PACK_IMG)
 	DTB=$(QEMU_DTB_2048) $(RUNTEST) ./tests/llm_serve_tinyllama_test.sh
 
-# LM6b acceptance: POST /chat (chat template + sampling) served e2e over the Q8
+# Acceptance: POST /chat (chat template + sampling) served e2e over the Q8
 # TinyLlama disk (faster per token than GGUF). Standalone, not in `make test`.
 llm-chat-test: build $(QEMU_DTB_2048) base-image $(MODEL_TL_PACK_IMG)
 	DTB=$(QEMU_DTB_2048) $(RUNTEST) ./tests/llm_chat_test.sh
 
-# OS-1b/OS-1c-3: a signed SWSYS v2 bundle (the real padded kernel slot + a v4
+# A signed SWSYS v2 bundle (the real padded kernel slot + a v4
 # SWOSKERN manifest over it, plus the tiny test base, version 2) for the no-network
 # coordinated-activate test. The base half is applied by os-coordinate-activate-test;
-# the kernel half + manifest are what OS-1c-3b's `swupdate os` installs.
+# the kernel half + manifest are what `swupdate os` installs.
 $(TEST_OS_BUNDLE): $(SYSPACK) $(BUILD)/kernel-slot.bin $(TEST_BASE_IMG) $(IMG_SIGNING_SEED) Makefile | $(BUILD)/.dir
 	$(SYSPACK) create $(BUILD)/kernel-slot.bin $(TEST_BASE_IMG) $@ --version 2 --seed $(IMG_SIGNING_SEED) --slot-bytes $(KERNEL_SLOT_BYTES)
 
@@ -4194,13 +4194,13 @@ $(PKGSTORE): tools/pkgstore.swift tools/packfs.swift kernel/crypto/sha256.swift 
 
 pkgstore: $(PKGSTORE)
 
-# SU-B: host tool that packs a static site into a signed SWSITE bundle.
+# Host tool that packs a static site into a signed SWSITE bundle.
 $(SITEPACK): tools/sitepack.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift Makefile | $(BUILD)/.dir
 	$(HOST_SWIFTC) tools/sitepack.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift -o $@
 
 sitepack: $(SITEPACK)
 
-# OS-2: host tool that packs a kernel + signed base image into a signed SWSYS
+# Host tool that packs a kernel + signed base image into a signed SWSYS
 # system-update bundle. Shares the format/verifier with the on-box updater via
 # userland/lib/sysbundle.swift, and the Ed25519/SHA-256 crypto with the kernel.
 $(SYSPACK): tools/syspack.swift userland/lib/sysbundle.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift Makefile | $(BUILD)/.dir
@@ -4208,13 +4208,13 @@ $(SYSPACK): tools/syspack.swift userland/lib/sysbundle.swift kernel/crypto/sha25
 
 syspack: $(SYSPACK)
 
-# OS-2: host unit test for the shared SWSYS verifier (sign/verify, anti-rollback
+# Host unit test for the shared SWSYS verifier (sign/verify, anti-rollback
 # floor, all rejection paths). Pure host-side; no QEMU.
 syspack-test: | $(BUILD)/.dir
 	$(HOST_SWIFTC) tests/syspack_test.swift userland/lib/sysbundle.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift -o $(BUILD)/syspack_test
 	$(BUILD)/syspack_test
 
-# SU-B/SU-C: fast host proof of the signed SWSITE bundle format. An independent
+# Fast host proof of the signed SWSITE bundle format. An independent
 # unpacker reconstructs the fixture tree from a freshly packed bundle (catching
 # any drift from the layout /bin/swupdate reads), and `sitepack verify` is driven
 # against signature/payload/key/length tampering. Host-only — no QEMU boot.
@@ -4222,7 +4222,7 @@ sitepack-test: $(SITEPACK) $(SITE_SIGNING_SEED) $(SITE_SIGNING_PUB) | $(BUILD)/.
 	$(HOST_SWIFTC) tests/sitepack_test.swift -o $(BUILD)/sitepack_test
 	$(BUILD)/sitepack_test $(SITEPACK) $(SITE_SIGNING_SEED) $(SITE_SIGNING_PUB) tests/fixtures/site-update
 
-# SU-B/SU-C: host unit tests for the pure SWSITE parsers /bin/swupdate trusts
+# Host unit tests for the pure SWSITE parsers /bin/swupdate trusts
 # (userland/lib/swsite.swift) — layout/inode-budget bounds, path-traversal
 # rejection, and URL/HTTP-response parsing — hit with hostile input, no QEMU.
 swsite-test: | $(BUILD)/.dir
@@ -4337,7 +4337,7 @@ $(BUILD)/openssl.inputs-expected: .PORT_INPUTS_FORCE | $(BUILD)/.dir
 	@./scripts/artifact-inputs-hash.sh openssl >$@.tmp
 	@if ! cmp -s $@.tmp $@ 2>/dev/null; then mv $@.tmp $@; else rm -f $@.tmp; fi
 
-# D3: build the SQLite shell binary (and package) so it can be baked into base.img.
+# Build the SQLite shell binary (and package) so it can be baked into base.img.
 # Content stamp covers tree-owned runtime + recipe; tool prereqs are order-only
 # so a swport rebuild does not force a slow sqlite recompile when the stamp matches.
 $(SQLITE_BIN): $(BUILD)/sqlite.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
@@ -4359,7 +4359,7 @@ $(SQLITE_BIN): $(BUILD)/sqlite.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib
 	echo ./scripts/build-sqlite.sh; \
 	./scripts/build-sqlite.sh
 
-# W3: build the openssl static dev libs (and headers) for nginx TLS linking.
+# Build the openssl static dev libs (and headers) for nginx TLS linking.
 # Tool prereqs are order-only so rebuilding swport/swpkg/pkgrepo does not force a
 # (slow) openssl recompile; content stamp covers runtime + recipe.
 $(OPENSSL_DEV): $(BUILD)/openssl.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
@@ -4381,12 +4381,12 @@ $(OPENSSL_DEV): $(BUILD)/openssl.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/l
 	echo ./scripts/build-openssl.sh; \
 	./scripts/build-openssl.sh
 
-# W3: a build-time self-signed cert for the HTTPS demo (CN=swift-os, 10y).
+# A build-time self-signed cert for the HTTPS demo (CN=swift-os, 10y).
 $(NGINX_CERT): | $(BUILD)/.dir
 	mkdir -p $(BUILD)/nginx-certs
 	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=swift-os -keyout $(BUILD)/nginx-certs/server.key -out $(NGINX_CERT) >/dev/null 2>&1
 
-# W1: build the nginx server binary (+ staged config and index.html) for baking
+# Build the nginx server binary (+ staged config and index.html) for baking
 # into base.img. Content stamp covers runtime + overlay + recipe.
 $(NGINX_BIN): $(OPENSSL_DEV) $(BUILD)/nginx.inputs-expected .PORT_INPUTS_FORCE $(SYSROOT)/lib/libc.a | $(SWPORT) $(SWPKG) $(PKGREPO)
 	@if [ -f $@ ] && [ -z "$(port_newer_deps)" ] && [ -f $(BUILD)/nginx.inputs-hash ] \
@@ -4534,7 +4534,7 @@ package-lua-repo-install-test: build $(QEMU_DTB) base-image package-lua-install-
 package-ports-seed-repo-install-test: build $(QEMU_DTB) package-lua-install-fixture ports-seed-repo-fixture
 	$(RUNTEST) ./tests/pkg_ports_seed_repo_install_test.sh
 
-# R1: install the rsync port from a signed repo over the network and run
+# Install the rsync port from a signed repo over the network and run
 # `rsync --version` in QEMU. Builds rsync.swpkg + a one-package trusted repo.
 rsync-test: build busybox $(QEMU_DTB) package-lua-install-fixture ports-rsync-repo-fixture
 	$(RUNTEST) ./tests/rsync_test.sh
@@ -4549,16 +4549,16 @@ package-hosted-url-install-test: build $(QEMU_DTB) package-lua-install-fixture
 	@if [ -z "$(PKG_HOSTED_REPO_URL)" ]; then echo "Set PKG_HOSTED_REPO_URL=http://host/aarch64/current" >&2; exit 2; fi
 	PKG_HOSTED_REPO_URL="$(PKG_HOSTED_REPO_URL)" $(RUNTEST) ./tests/pkg_hosted_url_install_test.sh
 
-# U1a: host builder for the SWOSBOOT A/B update-store disk. Shares the manifest
+# Host builder for the SWOSBOOT A/B update-store disk. Shares the manifest
 # format/CRC with the kernel via kernel/fs/swosboot.swift.
 $(UPDATESTORE): tools/updatestore.swift kernel/fs/swosboot.swift Makefile | $(BUILD)/.dir
 	$(HOST_SWIFTC) -O tools/updatestore.swift kernel/fs/swosboot.swift -o $@
 
 updatestore: $(UPDATESTORE)
 
-# U1g-2/3a/3b: host builder for the SWOSKERN kernel A/B boot manifest (read by the
-# UEFI loader from the ESP). Embeds per-slot SHA-256 (U1g-3a) and signs the body
-# with Ed25519 (U1g-3b, image-signing key); the loader parses + verifies in C.
+# Host builder for the SWOSKERN kernel A/B boot manifest (read by the
+# UEFI loader from the ESP). Embeds per-slot SHA-256 and signs the body
+# with Ed25519 (image-signing key); the loader parses + verifies in C.
 $(KERNELBOOT): tools/kernelboot.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift Makefile | $(BUILD)/.dir
 	$(HOST_SWIFTC) -O tools/kernelboot.swift kernel/crypto/sha256.swift kernel/crypto/ed25519.swift kernel/crypto/sha512.swift -o $@
 
@@ -4586,7 +4586,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	if [ -n "$(PKG_DEFAULT_DNS_SERVER)" ]; then printf '%s\n' "$(PKG_DEFAULT_DNS_SERVER)" > $(BASE_ROOT)/etc/pkg/dns-server; fi
 	if [ -n "$(PKG_DEFAULT_REPO_URL)" ]; then printf '%s\n' "$(PKG_DEFAULT_REPO_URL)" > $(BASE_ROOT)/etc/pkg/repo-url; fi
 	cp $(MODEL_BIN) $(MODEL_TOK) $(BASE_ROOT)/models/
-	# I5: verified model bundle /models/stories15M/<gen>/. Generation 1 is the
+	# Verified model bundle /models/stories15M/<gen>/. Generation 1 is the
 	# real q8 bundle; generation 2 is DELIBERATELY corrupt (a truncated model
 	# with gen-1's manifest hashes) so every boot demonstrates — and the serve
 	# test asserts — the verify-and-fall-back path from ARCHITECTURE.md.
@@ -4597,7 +4597,7 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	$(MODELMANIFEST) stories15M 2 $(MODEL15_Q8) $(MODEL_TOK32) $(BASE_ROOT)/models/stories15M/2/manifest.toml
 	printf 'corrupt-model-payload' > $(BASE_ROOT)/models/stories15M/2/model.bin
 	cp $(MODEL_TOK32) $(BASE_ROOT)/models/stories15M/2/tokenizer.bin
-	# I7: sign both manifests (gen 2's signature is VALID — its payload hash is
+	# Sign both manifests (gen 2's signature is VALID — its payload hash is
 	# what fails, proving the layered checks) and ship the trust root.
 	$(MODELSIGN) sign $(BASE_ROOT)/models/stories15M/1/manifest.toml $(SIGNING_SEED)
 	$(MODELSIGN) sign $(BASE_ROOT)/models/stories15M/2/manifest.toml $(SIGNING_SEED)
@@ -4842,7 +4842,7 @@ $(BUILD)/zsh.inputs-expected: .PORT_INPUTS_FORCE | $(BUILD)/.dir
 	@./scripts/artifact-inputs-hash.sh zsh >$@.tmp
 	@if ! cmp -s $@.tmp $@ 2>/dev/null; then mv $@.tmp $@; else rm -f $@.tmp; fi
 
-# NC1: cross-build static ncurses + the ncdemo proof binary.
+# Cross-build static ncurses + the ncdemo proof binary.
 ncurses:
 	./scripts/build-ncurses.sh
 
@@ -4867,7 +4867,7 @@ $(BUILD)/ncdemo.elf: $(BUILD)/ncurses.inputs-expected .PORT_INPUTS_FORCE $(SYSRO
 	echo ./scripts/build-ncurses.sh; \
 	./scripts/build-ncurses.sh
 
-# GL1 dep: static zlib staged under build/zlib-root (GLib core links -lz;
+# GLib dependency: static zlib staged under build/zlib-root (GLib core links -lz;
 # MC reuses the same root). File target so `make glib`/`make mc` build the
 # closure without a separate manual step. Uses the same script as the
 # ports-zlib-repo-fixture (package + signed repo are side products).
@@ -4876,7 +4876,7 @@ $(BUILD)/zlib-root/usr/lib/libz.a: $(SYSROOT)/lib/libc.a \
 		$(SWPORT) $(SWPKG) $(PKGREPO)
 	./scripts/build-zlib.sh
 
-# GL1: cross-build static GLib 2.56 core + the glibdemo proof binary.
+# Cross-build static GLib 2.56 core + the glibdemo proof binary.
 # Closure: newlib + zlib (no ncurses, no libffi — gobject not built).
 glib: $(BUILD)/zlib-root/usr/lib/libz.a
 	./scripts/build-glib.sh
@@ -4903,7 +4903,7 @@ $(BUILD)/glibdemo.elf: $(BUILD)/glib.inputs-expected .PORT_INPUTS_FORCE \
 	echo ./scripts/build-glib.sh; \
 	./scripts/build-glib.sh
 
-# MC1: cross-build Midnight Commander.
+# Cross-build Midnight Commander.
 # Closure: newlib + ncurses + glib + zlib (zlib via glibdemo dep + direct).
 mc: $(BUILD)/ncdemo.elf $(BUILD)/glibdemo.elf $(BUILD)/zlib-root/usr/lib/libz.a
 	./scripts/build-mc.sh
@@ -4931,7 +4931,7 @@ $(BUILD)/mc.elf: $(BUILD)/mc.inputs-expected .PORT_INPUTS_FORCE \
 	echo ./scripts/build-mc.sh; \
 	./scripts/build-mc.sh
 
-# SH1: cross-build GNU bash (needs `make ncurses` first for readline + curses).
+# Cross-build GNU bash (needs `make ncurses` first for readline + curses).
 bash: $(BUILD)/ncdemo.elf
 	./scripts/build-bash.sh
 
@@ -4964,7 +4964,7 @@ $(BUILD)/bash.elf: $(BUILD)/bash.inputs-expected .PORT_INPUTS_FORCE \
 	echo ./scripts/build-bash.sh; \
 	./scripts/build-bash.sh
 
-# SH2: cross-build zsh (needs `make ncurses` first for ZLE + terminal library).
+# Cross-build zsh (needs `make ncurses` first for ZLE + terminal library).
 zsh: $(BUILD)/ncdemo.elf
 	./scripts/build-zsh.sh
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_ports_seed_repo_install_test.sh - P7/P13 smoke: install seed ports from one repo.
+# pkg_ports_seed_repo_install_test.sh - smoke: install seed ports from one repo.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -458,7 +458,7 @@ Current Hetzner readiness status:
   authenticates `root` with an
   `ssh-ed25519` key loaded from `/etc/ssh/authorized_keys`, opens a `session`
   channel, and executes bounded direct `/bin/<tool>` and `/usr/bin/<tool>`
-  commands such as `/bin/id`, `/bin/echo HC6-OK`, and package-overlay tools;
+  commands such as `/bin/id`, `/bin/echo SSHD-EXEC-OK`, and package-overlay tools;
   bounded remote stdin is forwarded into fd 0 for tools
   such as `/bin/cat`, and bounded stdout/stderr capture returns up to 4096
   bytes. The direct exec parser supports whitespace splitting, quote removal,

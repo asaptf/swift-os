@@ -160,7 +160,7 @@ await_count "sshd: listening on 22 (session exec preflight)" 2 40 || drive_fail 
 await_count "sshd: once mode enabled" 2 40 || drive_fail "restarted sshd did not enter once mode"
 
 "$SSH" "${ssh_common[@]}" -i "$KEY" \
-  root@127.0.0.1 /bin/echo HC14-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
+  root@127.0.0.1 /bin/echo SSHD-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
 echo_rc=$?
 
 await_count "sshd: once mode complete; exiting" 2 30 || true
@@ -184,7 +184,7 @@ grep -qF "principal=1(root)" "$IDOUT" \
   || { echo "FAIL: first supervised ssh /bin/id did not run as root" >&2; ok=0; }
 [[ "$id_rc" -eq 0 ]] \
   || { echo "FAIL: first supervised ssh exited with $id_rc, expected 0" >&2; ok=0; }
-grep -qFx "HC14-RESTART" "$ECHOOUT" \
+grep -qFx "SSHD-RESTART" "$ECHOOUT" \
   || { echo "FAIL: restarted sshd did not run /bin/echo" >&2; ok=0; }
 [[ "$echo_rc" -eq 0 ]] \
   || { echo "FAIL: second supervised ssh exited with $echo_rc, expected 0" >&2; ok=0; }

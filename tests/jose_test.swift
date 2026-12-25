@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // jose_test.swift — host unit test for userland/lib/jose.swift and
-// userland/lib/asn1.swift (the ACME JOSE/ASN.1 layer, A1).
+// userland/lib/asn1.swift (the ACME JOSE/ASN.1 layer).
 //
 // Pins base64url to RFC 4648 §5 examples, the EC JWK + RFC 7638 thumbprint to
 // values precomputed for the RFC 6979 §A.2.5 public key, the flattened JWS to a

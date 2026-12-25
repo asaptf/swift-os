@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# volume_pci_test.sh — V4b acceptance: a SWDATAFS data volume attached over the
+# volume_pci_test.sh — acceptance: a SWDATAFS data volume attached over the
 # virtio-PCI transport (a real Hetzner Cloud Volume is a virtio-blk-pci disk) is
 # enumerated, mounted, read/written, and survives reboot — exactly like a
 # virtio-mmio data disk. The /data root stays on virtio-mmio; only the extra
 # "media" volume rides virtio-blk-pci, proving the block driver drives both
-# transports through VirtioTransportOps (V4a) and the PCI scan finds it (V4b).
+# transports through VirtioTransportOps and the PCI scan finds it.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +16,7 @@ BASE_IMG="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
 LABEL="media"
-FILEMARK="swiftos-V4-PCI-file-6r2v"
+FILEMARK="swiftos-PCI-file-6r2v"
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 [[ -f "$BASE_IMG" ]] || { echo "FAIL: $BASE_IMG missing (make base-image)" >&2; exit 2; }
@@ -103,5 +103,5 @@ send "cat /mnt/$LABEL/f.txt"
 await "$FILEMARK" 30 || fail "PCI-backed file did NOT survive reboot"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: SWDATAFS volume over virtio-blk-pci enumerated, mounted, read/written, persistent (V4b acceptance)"
+echo "PASS: SWDATAFS volume over virtio-blk-pci enumerated, mounted, read/written, persistent"
 exit 0

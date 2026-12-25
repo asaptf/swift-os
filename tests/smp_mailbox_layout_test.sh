@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smp_mailbox_layout_test.sh - verify S0e mailbox placement before SMP boot.
+# smp_mailbox_layout_test.sh - verify mailbox placement before SMP boot.
 
 set -euo pipefail
 

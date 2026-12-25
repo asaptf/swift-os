@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # fetch-tinyllama.sh — fetch + convert TinyLlama-1.1B-Chat to the swift-os
-# inference engine's legacy fp32 .bin + tokenizer.bin (LM4a). The Swift
+# inference engine's legacy fp32 .bin + tokenizer.bin. The Swift
 # quantizer (tools/quantize.swift) then turns the fp32 file into the served v2
 # Q8 checkpoint.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nginx_test.sh — W1 acceptance: nginx runs and serves static HTTP on SwiftOS.
+# nginx_test.sh — acceptance: nginx runs and serves static HTTP on SwiftOS.
 #
 # Boots the base image (which bakes in /sbin/nginx + a daemon-off, single-process
 # config listening on 8080) with a slirp NIC hostfwding host TCP to guest 8080,
@@ -90,7 +90,7 @@ send 'exit' || true
 stop_qemu; QP=""
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: nginx served the static index over HTTP (W1 acceptance) — '$(tr -d '\r\n' < "$BODY" | head -c 60)'"
+  echo "PASS: nginx served the static index over HTTP — '$(tr -d '\r\n' < "$BODY" | head -c 60)'"
   exit 0
 fi
 fail "did not fetch the nginx index marker '$INDEX_MARK' from http://127.0.0.1:${HOST_PORT}/"

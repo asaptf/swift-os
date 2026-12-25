@@ -23,7 +23,7 @@
 #include "loader_sha256.h"
 #include "loader_ed25519.h"
 
-// U1g-3b: the image-signing Ed25519 public key (boot/efi/efi_pubkey.S, the same
+// The image-signing Ed25519 public key (boot/efi/efi_pubkey.S, the same
 // root the kernel embeds). The loader verifies the signed kernel A/B manifest
 // against it before trusting any slot selection.
 extern const unsigned char efi_image_signing_pubkey[32];
@@ -186,8 +186,8 @@ typedef struct {
 // The kernel identity-maps RAM only below 2 GiB (0x4000_0000..0x7FFF_FFFF).
 #define KERNEL_LINEAR_LIMIT 0x80000000ULL
 
-// U1g: ESP paths, as CHAR16 (UTF-16) arrays so we do not depend on the
-// toolchain's u"" literal. U1g-2 selects between two kernel slots (A/B) named by
+// ESP paths, as CHAR16 (UTF-16) arrays so we do not depend on the
+// toolchain's u"" literal. The manifest selects between two kernel slots (A/B) named by
 // a small manifest; the manifest and both slot images live under \EFI\swift-os.
 static CHAR16 KERNEL_A_PATH[] = {
     '\\','E','F','I','\\','s','w','i','f','t','-','o','s','\\',
@@ -201,14 +201,14 @@ static CHAR16 KERNEL_MANIFEST_PATH[] = {
     '\\','E','F','I','\\','s','w','i','f','t','-','o','s','\\',
     'k','e','r','n','e','l','-','b','o','o','t', 0
 };
-// H3: the packed read-only base image, staged on the ESP so we can load it into
+// The packed read-only base image, staged on the ESP so we can load it into
 // RAM and hand the kernel a ramdisk (the Hetzner VM's boot disk is virtio-scsi,
 // which the kernel does not drive; the firmware Simple File System does).
 static CHAR16 BASE_IMG_PATH[] = {
     '\\','E','F','I','\\','s','w','i','f','t','-','o','s','\\',
     'b','a','s','e','.','i','m','g', 0
 };
-// U1g-5a: the writable boot-state (per-slot boot-attempt counter + state). Not
+// The writable boot-state (per-slot boot-attempt counter + state). Not
 // signed — only hash-protected against torn/garbage writes — so the loader and OS
 // can update it freely (the kernel images are independently signature/hash-checked).
 static CHAR16 KERNEL_STATE_PATH[] = {
@@ -225,7 +225,7 @@ static void st32(UINT8 *p, UINT32 v) {
 
 // Open a file on the volume the loader was loaded from (the ESP) and return its
 // handle (*out_file) and size (*out_size). Returns 1 on success, 0 on any
-// failure. U1g decouples the kernel image (and its A/B manifest) from the loader
+// failure. This decouples the kernel image (and its A/B manifest) from the loader
 // binary so they can be staged on disk.
 static int open_esp_file(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st, CHAR16 *path,
                          EFI_FILE_PROTOCOL **out_file, UINT64 *out_size) {
@@ -288,12 +288,12 @@ static int read_file_into(EFI_FILE_PROTOCOL *f, UINT64 dst, UINT64 size) {
     return 1;
 }
 
-// U1g-2/3a/3b: the kernel A/B boot manifest (\EFI\swift-os\kernel-boot). Layout (LE):
+// The kernel A/B boot manifest (\EFI\swift-os\kernel-boot). Layout (LE):
 //   0  u8[8] "SWOSKERN"   8  u32 version   12 u32 active(0/1)
 //   16 u32 fallback(0/1)  20 u32 generation
-//   24 u64 slotA_size   32 u8[32] slotA_sha256   (U1g-3a, integrity)
+//   24 u64 slotA_size   32 u8[32] slotA_sha256   (integrity)
 //   64 u64 slotB_size   72 u8[32] slotB_sha256   (104-byte signed body)
-//   --- version 3 (U1g-3b, authenticity): ---
+//   --- version 3 (authenticity): ---
 //   104 u8[64] Ed25519 signature over bytes [0,104)
 // Returns 1 ONLY for a TRUSTED manifest: version 3 with a valid signature over
 // its body, verified against the compiled-in image-signing key. Fills
@@ -301,7 +301,7 @@ static int read_file_into(EFI_FILE_PROTOCOL *f, UINT64 dst, UINT64 size) {
 // unsigned (v1/v2 — a signature is required) / bad-signature manifests; the
 // caller then boots the embedded blob rather than honor an untrusted selection.
 //
-// OS-1c (Option A): v4 carries an INDEPENDENT Ed25519 signature per slot, over
+// v4 carries an INDEPENDENT Ed25519 signature per slot, over
 //   "SWOSKSLT" || u32 slot_index || u64 size || u8[32] sha256   (52 bytes)
 // so each slot is trusted on its own — a new kernel can be installed into one
 // slot (with its host-signed entry) without re-signing the other. *validA/*validB
@@ -368,7 +368,7 @@ static int read_kernel_manifest(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st,
     return 1;
 }
 
-// U1g-5a/5b/5c/5d: the ESP kernel-state record. Layout (512 bytes):
+// The ESP kernel-state record. Layout (512 bytes):
 // "SWOSKSTA"(8) version(4) seq(4) attemptA(4) attemptB(4) stateA(4) stateB(4)
 // lastBooted(4) active(4)
 // ... reserved ... sha256[0,480) at offset 480. Not signed — the SHA-256 only
@@ -462,7 +462,7 @@ static void loader_write_kstate(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st, U
     if (ws != EFI_SUCCESS || wlen != 512) puts16(st, "UEFI: kernel-state write failed\r\n");
 }
 
-// U1g-3a: load a kernel slot's image into KERNEL_LOAD_ADDR and, if a hash is
+// Load a kernel slot's image into KERNEL_LOAD_ADDR and, if a hash is
 // given, verify its SHA-256. Returns the image size, or 0 on any failure (file
 // missing/unreadable, allocation failed, or integrity mismatch) with the staging
 // pages freed so the caller can try another slot at the same address.
@@ -564,7 +564,7 @@ static UINT64 alloc_clear_of_kernel(EFI_SYSTEM_TABLE *st, UINT64 npages) {
     return best;
 }
 
-// H3: load the packed base image from the ESP into a RAM region below 2 GiB
+// Load the packed base image from the ESP into a RAM region below 2 GiB
 // (the kernel identity-maps 0x4000_0000..0x7FFF_FFFF as normal memory), so the
 // kernel can mount the read-only base FS from RAM with no block driver. Fills
 // *out_base/*out_size, or leaves both 0 on any failure (the kernel then falls
@@ -635,7 +635,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     // table set and memory map differ; this report is what we use to adapt the
     // HAL, and it prints regardless of whether the kernel can drive the UART.
     EFI_GUID acpi = EFI_ACPI_20_TABLE_GUID;
-    UINT64 rsdp = 0;   // H5: ACPI RSDP, forwarded to the kernel for platform discovery.
+    UINT64 rsdp = 0;   // ACPI RSDP, forwarded to the kernel for platform discovery.
     for (UINTN i = 0; i < st->NumberOfTableEntries; i++) {
         if (guid_eq(&st->ConfigurationTable[i].VendorGuid, &acpi)) {
             rsdp = (UINT64)(UINTN)st->ConfigurationTable[i].VendorTable;
@@ -687,11 +687,11 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
         }
     }
 
-    // U1g: load the kernel image from a file on the ESP (decoupled from the loader
+    // Load the kernel image from a file on the ESP (decoupled from the loader
     // binary so it can be A/B-staged). The kernel A/B manifest is TRUSTED only if
-    // it is a v3 manifest with a valid Ed25519 signature over its body (U1g-3b,
-    // authenticity); then it selects the active slot (kernelA.bin / kernelB.bin)
-    // and load_slot verifies that slot's SHA-256 (U1g-3a, integrity), rolling back
+    // it is a v3 manifest with a valid Ed25519 signature over its body
+    // (authenticity); then it selects the active slot (kernelA.bin / kernelB.bin)
+    // and load_slot verifies that slot's SHA-256 (integrity), rolling back
     // to the other slot if the active one is missing or fails its hash. If there
     // is NO trusted manifest (absent / unsigned / bad signature), the loader boots
     // its own embedded blob rather than honor an untrusted slot selection. All of
@@ -714,7 +714,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
         puthex(st, kgen);
         puts16(st, " (signature OK)\r\n");
 
-        // Read the writable boot-state. U1g-5d moves mutable active selection
+        // Read the writable boot-state. It moves mutable active selection
         // here: the signed manifest authenticates slot metadata and hashes, while
         // kernel-state carries the current active slot so runtime activation no
         // longer needs a pre-signed alternate manifest.
@@ -735,7 +735,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
             puts16(st, "\r\n");
         }
 
-        // Apply attempt-based rollback (U1g-5b, the U1d analogue): an
+        // Apply attempt-based rollback: an
         // unconfirmed active slot that has exhausted its boot attempts is presumed
         // unhealthy, so prefer the other slot. Otherwise try the active slot first
         // and fall back on a load/hash failure.
@@ -753,7 +753,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
             puts16(st, fallback == 0 ? "A\r\n" : "B\r\n");
         }
 
-        // Only consider a slot whose per-slot signature verified (OS-1c): an
+        // Only consider a slot whose per-slot signature verified: an
         // invalid-sig slot is skipped so the loader rolls back to the other.
         int firstValid = (first == 0) ? validA : validB;
         int secondValid = (second == 0) ? validA : validB;
@@ -814,7 +814,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     }
     clean_dcache(KERNEL_LOAD_ADDR, ksize);
 
-    // H3: stage the read-only base image into RAM (must precede ExitBootServices).
+    // Stage the read-only base image into RAM (must precede ExitBootServices).
     UINT64 ramdisk_base = 0, ramdisk_size = 0;
     load_base_ramdisk(image_handle, st, &ramdisk_base, &ramdisk_size);
 
@@ -859,7 +859,7 @@ EFI_STATUS efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st) {
     __asm__ volatile("msr daifset, #0xf" ::: "memory");
 
     // x0=dtb, x1=framebuffer base, x2=(width<<32|height), x3=(stride<<32|format),
-    // x4=ramdisk base, x5=ramdisk size (H3), x6=ACPI RSDP (H5; 0 when absent).
+    // x4=ramdisk base, x5=ramdisk size, x6=ACPI RSDP (0 when absent).
     typedef void (*kernel_entry_t)(UINT64, UINT64, UINT64, UINT64, UINT64, UINT64, UINT64);
     kernel_entry_t enter = (kernel_entry_t)(UINTN)KERNEL_LOAD_ADDR;
     enter((UINT64)(UINTN)dtb, fb_base, fb_dims, fb_strfmt, ramdisk_base, ramdisk_size, rsdp);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_static_host_repo_install_test.sh - P8 smoke: install from the publishable web root.
+# pkg_static_host_repo_install_test.sh - smoke: install from the publishable web root.
 
 set -u
 

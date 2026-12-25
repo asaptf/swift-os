@@ -201,8 +201,8 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make ports-hosted-url-verify-test` | Verify the static package host root through an HTTP URL from the host. |
 | `make package-static-host-dns-repo-install-test` | Run target-side package install from a DNS-resolved hosted repository URL. |
 | `make package-hosted-url-install-test` | Run target-side install from an explicitly supplied hosted repository URL. |
-| `make test` | Run host tests plus QEMU acceptance tests, including the C5 driver-service/device-authority aggregate. |
-| `make stability-coverage-test` | Check that the full gate still includes required memory/resource, hardware/SMP, security/isolation, update, package, network, C5, and UEFI coverage. |
+| `make test` | Run host tests plus QEMU acceptance tests, including the driver-service/device-authority aggregate. |
+| `make stability-coverage-test` | Check that the full gate still includes required memory/resource, hardware/SMP, security/isolation, update, package, network, driver-service, and UEFI coverage. |
 | `make selftest-kernel` | Build `build/kernel-selftest.elf`: the kernel plus the self-tests of `kernel/selftest/`. |
 | `make boot-test` | Run the kernel self-tests and the programs they start on one CPU. |
 | `make smp-test` | Run the kernel self-tests under `-smp 4`: process and thread placement, resource churn on every CPU, leaks, orphans, clean kernel tables. |
@@ -214,18 +214,12 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make tcp-close-loss-test` | Boot QEMU (one and four CPUs) against a scripted TCP peer that loses segments, shuts its window, never ACKs or never closes, and require closed connections to finish delivery and stay bounded, and `/bin/tcpget` to connect although handshake segments are lost. |
 | `make resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
 | `make smp-cpu-utilization-test` | Run the per-CPU utilization `top` gate under `-smp 4`. |
-| `make smp-readiness-test` | Run `smp-cpu-utilization-test` and `smp-test`. |
-| `make driver-service-test` | Run the C5 driver-service/device-discovery smoke under `-smp 4`. |
-| `make driver-service-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
-| `make driver-service-test` | Compatibility alias for the C5 driver-service/device-metadata gate under `-smp 4`. |
-| `make driver-service-test` | Run the focused C5d virtio-input discovery metadata gate under `-smp 4`. |
-| `make driver-service-test` | Run the focused C5e device authority envelope gate under `-smp 4`. |
-| `make device-rights-test` | Run the C5f metadata-only device-grant rights guard. |
-| `make device-authority-cap-test` | Run the C5g guest denial gate for device discovery and claim authority. |
-| `make device-authority-test` | Run the aggregate C5 driver-service/device-authority readiness gate (`C5a` through `C5g`). |
+| `make driver-service-test` | Run the driver-service gate (restart, handle handoff, discovery, metadata, withheld authority) under `-smp 4`. |
+| `make device-rights-test` | Run the metadata-only device-grant rights guard. |
+| `make device-authority-cap-test` | Run the guest denial gate for device discovery and claim authority. |
+| `make device-authority-test` | Run the aggregate driver-service/device-authority gate. |
 | `make smp-state-audit` | Run only the SMP state-audit target. |
-| `make smp-readiness-test` | Run the S0 SMP readiness gate. |
-| `make smp-readiness-test` | Run the Phase 1 SMP readiness gate. |
+| `make smp-readiness-test` | Run every SMP gate: state audit, mailbox layout, release contract, preflight, self-tests, headroom, UEFI, CPU utilization. |
 | `make newlib` | Build the local newlib sysroot. |
 | `make busybox` | Build the static busybox binary used as the shell. |
 | `make busybox-check` | Validate the busybox configuration. |
@@ -509,11 +503,11 @@ Most acceptance tests accept a small set of environment overrides.
 | `AAVMF_CODE` | UEFI and framebuffer tests | Select AAVMF firmware |
 | `HOST_SWIFTC` | Host Swift tests and SMP preflight | Select host Swift compiler |
 | `LLVM_OBJDUMP` | SMP object-layout tests | Select `llvm-objdump` |
-| `FDT_TEST` | SMP S1 preflight | Reuse a prebuilt FDT test binary |
+| `FDT_TEST` | SMP preflight | Reuse a prebuilt FDT test binary |
 | `SMP_CPUS` | SMP and UEFI tests | Select CPU count, usually 1 to 8 |
-| `SMP_DTB` | SMP and C5 driver-service/device-discovery tests | Provide a prebuilt SMP DTB |
+| `SMP_DTB` | SMP and driver-service/device-discovery tests | Provide a prebuilt SMP DTB |
 | `SMP_HEADROOM_CPUS` | SMP headroom test | Space-separated CPU counts to probe |
-| `SMP_S1_PREFLIGHT_CPUS` | SMP S1 preflight | Space-separated CPU counts to validate |
+| `SMP_PREFLIGHT_CPUS` | SMP preflight | Space-separated CPU counts to validate |
 | `UEFI_BOOT` | UEFI boot test | Select `disk` or `fat` boot mode |
 | `HTTPD_HOST_PORT` | HTTP server test | Override host-forwarded HTTP port |
 | `LLMD_HOST_PORT` | LLM serving test | Override host-forwarded LLM server port |
@@ -635,8 +629,8 @@ make package-overlay-test
 | Package artifact integrity | `make swpkg-header-integrity-test` |
 | Static-host or hosted package repository | `make package-static-host-repo-install-test`, `make ports-hosted-url-verify-test`, or `make package-static-host-dns-repo-install-test` |
 | UEFI loader or disk | `make disk`, `./tests/uefi_boot_test.sh` |
-| SMP boot parameters | `make smp-readiness-test`, `make resource-stress-test`, `make qemu-virt-hardware-map-test`, or the milestone-specific SMP target |
-| C5 driver-service/device-authority path | `make driver-service-test` |
+| SMP boot parameters | `make smp-readiness-test`, `make resource-stress-test`, `make qemu-virt-hardware-map-test`, or a narrower SMP target |
+| Driver-service/device-authority path | `make driver-service-test` |
 | Documentation-only configuration update | `make docs-test`, `git diff --check`, and a build or relevant acceptance test |
 
 When in doubt, run `make test`. It is the broad acceptance gate for this

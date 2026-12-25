@@ -17,7 +17,7 @@ Use it with:
 
 ## Current Service Model
 
-SwiftOS can run network-facing EL0 programs today, and the C5 series adds
+SwiftOS can run network-facing EL0 programs today, and it has
 restartable driver services, including the userland virtio-input driver
 `/bin/inputd`. It does not yet have a general service manager with dependency
 ordering or health checks. The default base image boots through `/bin/swos-init`,
@@ -90,7 +90,7 @@ curl -v http://127.0.0.1:8080/ >curl-httpd.txt 2>&1
 | `/bin/tcpget` | Guest-to-host TCP client | Client-chosen | Request output | `./tests/tcp_connect_test.sh` |
 | `/bin/nslookup` | DNS client | UDP client | Query output | `./tests/dns_test.sh` |
 | `/bin/tlsget` | TLS runtime smoke client | TCP client | Handshake/output markers | `./tests/tls_test.sh` |
-| `/bin/drvsvcdemo` | C5 driver-service/device-authority smoke | n/a | `drvsvc: OK: restartable driver service recovered over IPC`; C5e gate also expects `drvsvc: OK: device authority withheld until explicit handoff` | `make driver-service-test` |
+| `/bin/drvsvcdemo` | Driver-service/device-authority smoke | n/a | `drvsvc: OK: restartable driver service recovered over IPC`; with a device it also expects `drvsvc: OK: device authority withheld until explicit handoff` | `make driver-service-test` |
 | `/bin/inputd` | Userland virtio-input driver (boot service) | n/a | Keystrokes reach the tty; exits with `inputd: no virtio-input device; exiting` when none is attached | `make userland-driver-test`, `make tty-inject-test` |
 | `/bin/crond` | Cron daemon (boot service) | n/a | `crond: starting` | `./tests/crond_test.sh` |
 
@@ -103,10 +103,10 @@ servers that keep accepting connections.
 
 ## Restartable Driver-Service Smoke
 
-C5a proves the service shape that future userland drivers need, C5b adds an
-opaque transferable device handle, and C5c/C5d/C5e match that handle against a
-discovered QEMU virtio-input transport and surface its metadata when one is
-attached. The supervisor smoke
+This smoke proves the service shape that userland drivers need: a restartable
+service and an opaque transferable device handle. When a QEMU virtio-input
+transport is attached, the handle is matched against it and its metadata is
+surfaced. The supervisor smoke
 starts `/bin/drvinputd` with only endpoint file descriptors, exchanges a pseudo
 input event, transfers the opaque device handle, proves the grant moves and
 stays busy while the service owns it, stops the service, starts a fresh
@@ -148,7 +148,7 @@ the same lifecycle with the `pseudo-input.0` fallback and emits
 `drvsvc: OK: device discovery manifest matched pseudo input`.
 
 This smoke keeps the metadata-only grant on an inert sibling device. Real MMIO
-authority is handed over in C5h: the supervised userland driver `/bin/inputd`
+authority is handed over elsewhere: the supervised userland driver `/bin/inputd`
 maps the virtio-input registers, owns its queue, and injects keystrokes into the
 tty while the kernel no longer drives the device (`make mmio-grant-test`,
 `make userland-driver-test`, `make tty-inject-test`). IRQ endpoints and
@@ -512,7 +512,7 @@ make test
   registry yet. `/bin/swos-init` starts a fixed allowlist from
   `/etc/swos/services` and restarts `-supervised` tokens on a rate-based policy.
 - Services started from the shell inherit the login session's capability mask.
-  Explicit handle inheritance exists as `spawn_handles` (C2), but shell-launched
+  Explicit handle inheritance exists as `spawn_handles`, but shell-launched
   services do not use it.
 - `/tmp` is lost on reboot; only `/data` persists.
 - Package service manifests are documented as future package-manager behavior;

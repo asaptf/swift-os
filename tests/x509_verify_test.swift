@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // x509_verify_test.swift — host unit test for userland/lib/x509_verify.swift
-// (V1 dispatcher). Verifies real openssl CA→leaf signatures both ways: an
+// (the dispatcher). Verifies real openssl CA→leaf signatures both ways: an
 // ECDSA-P256 chain (p256 path) and an RSA-2048 chain (rsa path), and rejects a
 // tampered TBS and a mismatched issuer key.
 

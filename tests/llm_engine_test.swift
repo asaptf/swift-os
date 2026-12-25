@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// llm_engine_test.swift — host unit test for userland/lib/llama2.swift (I0).
+// llm_engine_test.swift — host unit test for userland/lib/llama2.swift.
 //
 // Compiled with the host Swift toolchain against the same pure source the
 // /bin/llm ELF will link (llama2.swift), then run with no arguments. It loads

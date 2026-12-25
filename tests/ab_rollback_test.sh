@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_rollback_test.sh — U1d acceptance: attempt-based rollback. An unconfirmed
+# ab_rollback_test.sh — acceptance: attempt-based rollback. An unconfirmed
 # active slot that exhausts its boot attempts is marked FAILED and the kernel
 # switches to the known-good fallback — persisted across reboots.
 #

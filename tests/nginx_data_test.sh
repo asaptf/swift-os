@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nginx_data_test.sh — W2 acceptance: nginx serves a web root on /data that
+# nginx_data_test.sh — acceptance: nginx serves a web root on /data that
 # survives reboot.
 #
 # Boots the base image (bakes /sbin/nginx + nginx-data.conf) with BOTH a writable
@@ -124,5 +124,5 @@ curl_marker 2 || fail "/data web root did NOT survive reboot — marker not serv
 send 'exit'; sleep 0.3
 stop_qemu
 
-echo "PASS: nginx served a /data web root that survived reboot (W2 acceptance)"
+echo "PASS: nginx served a /data web root that survived reboot"
 exit 0

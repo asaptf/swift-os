@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# sshd_sftp_write_test.sh — HC33 SFTP write-path acceptance.
+# sshd_sftp_write_test.sh — SFTP write-path acceptance.
 #
 # Boots the default base image (which autostarts /bin/sshd) behind a slirp NIC
 # that hostfwds an unprivileged host TCP port to guest TCP/22. A real host
@@ -61,7 +61,7 @@ mkfifo "$INFIFO"
 cp "$KEY_ALLOW_SRC" "$KEY_ALLOW"
 chmod 600 "$KEY_ALLOW"
 # Deterministic 10000-byte payload: spans several bounded SFTP WRITE frames.
-( i=0; while [ "$i" -lt 250 ]; do printf 'HC33-sftp-write-path-payload-line-%04d\n' "$i"; i=$((i+1)); done ) >"$SRC"
+( i=0; while [ "$i" -lt 250 ]; do printf 'sftp-write-path-payload-line-%04d\n' "$i"; i=$((i+1)); done ) >"$SRC"
 "$SSHKEY" known-host --host "[127.0.0.1]:$HOST_PORT" \
   --seed-file "$HOST_SEED_SRC" >"$KNOWN_HOSTS" \
   || { echo "FAIL: could not derive SwiftOS SSHD known_hosts entry" >&2; exit 2; }

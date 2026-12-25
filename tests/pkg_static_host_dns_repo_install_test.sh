@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_static_host_dns_repo_install_test.sh - P9 smoke: install from a hostname repo URL.
+# pkg_static_host_dns_repo_install_test.sh - smoke: install from a hostname repo URL.
 
 set -u
 

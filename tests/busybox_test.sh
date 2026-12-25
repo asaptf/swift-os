@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# busybox_test.sh — M8 acceptance: interactive busybox sh runs ls/cat/echo.
+# busybox_test.sh — acceptance: interactive busybox sh runs ls/cat/echo.
 #
 # Logs in as root, then drives busybox: echo, ls /, cat /etc/motd, exit. Asserts busybox's banner and each command's output.
 
@@ -98,8 +98,8 @@ QP=$!
 exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
-send_line 'echo M8-BUSYBOX-OK'
-await_line "M8-BUSYBOX-OK" 20 || drive_fail "echo applet did not respond"
+send_line 'echo BUSYBOX-SH-OK'
+await_line "BUSYBOX-SH-OK" 20 || drive_fail "echo applet did not respond"
 send_line 'ls /'
 await "readme.txt" 20 || drive_fail "ls / did not list readme.txt"
 send_line 'cat /etc/motd'
@@ -118,14 +118,14 @@ QP=""
 ok=1
 clean="$(sed 's/\r//' "$LOG")"
 grep -qF "console-login: shell ready" <<<"$clean" || { echo "FAIL: no busybox ash banner" >&2; ok=0; }
-grep -qF "M8-BUSYBOX-OK" <<<"$clean"        || { echo "FAIL: echo applet" >&2; ok=0; }
+grep -qF "BUSYBOX-SH-OK" <<<"$clean"        || { echo "FAIL: echo applet" >&2; ok=0; }
 grep -qF "readme.txt" <<<"$clean"           || { echo "FAIL: ls applet (dir listing)" >&2; ok=0; }
 grep -qF "Welcome to swift-os." <<<"$clean" || { echo "FAIL: cat applet" >&2; ok=0; }
 grep -qE "PID +PPID +STATE +CMD" <<<"$clean" || { echo "FAIL: ps (PATH exec of /bin/ps)" >&2; ok=0; }
 grep -qF "principal=1(root) session=1 caps=0x3f" <<<"$clean" || { echo "FAIL: /bin/id (Swift) context + name" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: busybox ash ran echo/ls/cat on swift-os (M8 acceptance)"
+  echo "PASS: busybox ash ran echo/ls/cat on swift-os"
   exit 0
 fi
 echo "--- serial (busybox region) ---" >&2

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# passwd_persist_test.sh — K3 acceptance: a password changed via /bin/passwd is
+# passwd_persist_test.sh — acceptance: a password changed via /bin/passwd is
 # read by console-login and SURVIVES REBOOT, and the old/default password is then
 # rejected (the overlay, not the base default, is authoritative).
 #
@@ -138,5 +138,5 @@ run_phase() {  # $1 = phase function name, $2 = label
 run_phase phase1_once "phase1(change)" || exit 1
 run_phase phase2_once "phase2(reboot-verify)" || exit 1
 
-echo "PASS: password change persisted across reboot; default rejected, new password accepted (K3)"
+echo "PASS: password change persisted across reboot; default rejected, new password accepted"
 exit 0

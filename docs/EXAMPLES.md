@@ -636,9 +636,7 @@ make driver-service-test
 
 The automated gate boots with `-smp 4`, attaches a QEMU virtio keyboard, and
 checks the same serial markers.
-`make driver-service-test` and `make driver-service-test` are aliases of
-`make driver-service-test`, which runs the same lifecycle without the QEMU
-keyboard device and without the authority checks.
+It then runs the same lifecycle without the keyboard, on the pseudo device.
 
 ## 17. Run The Full Gate
 
@@ -650,7 +648,7 @@ make test
 
 The full gate builds the kernel, base image, package fixture, model artifacts,
 host-side unit tests, and many QEMU acceptance tests. For day-to-day work, run a
-targeted test first, then `make test` before merging a milestone.
+targeted test first, then `make test` before merging.
 
 Verification:
 

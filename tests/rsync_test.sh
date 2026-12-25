@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# rsync_test.sh - R1 smoke: install the rsync port from a signed repo over the
+# rsync_test.sh - smoke: install the rsync port from a signed repo over the
 # network and run `rsync --version` in QEMU.
 #
 # Builds a single-package repo containing only build/rsync.swpkg, signed with the

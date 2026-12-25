@@ -15,7 +15,7 @@ with validation, manifest generation, checksum-verified distfile fetching,
 generation.
 The `net/curl` recipe is packaged as a first HTTP-only static client; HTTPS/TLS
 waits on an `openssl-dev` split and certificate-chain smoke. The `net/rsync`
-recipe is packaged as a first static `rsync` CLI (R1: build + `rsync --version`);
+recipe is packaged as a first static `rsync` CLI (build + `rsync --version`);
 local-filesystem sync and rsync-over-TCP/ssh transport are follow-ups, and
 symlinks, hardlinks, mtime preservation, xattrs, and ACLs are disabled until the
 VFS and syscall surface support them. The
@@ -85,7 +85,7 @@ hardened inside `swift-os`.
 | nginx | `ports/www/nginx/Port.json` | Minimal static HTTP-only nginx package |
 | SQLite | `ports/databases/sqlite/Port.json` | Static SQLite CLI, library, headers, and pkgconf metadata |
 | curl | `ports/net/curl/Port.json` | Static HTTP-only curl CLI, `libcurl.a`, headers, and pkgconf metadata |
-| rsync | `ports/net/rsync/Port.json` | Static `rsync` CLI (R1: build + `rsync --version`; no TLS/xattr/ACL/symlink) |
+| rsync | `ports/net/rsync/Port.json` | Static `rsync` CLI (build + `rsync --version`; no TLS/xattr/ACL/symlink) |
 | acme.sh | `ports/security/acme-sh/Port.json` | Scaffolded ACME client intake for HTTP-01 hosting |
 | Node.js | `ports/lang/nodejs/Port.json` | Scaffolded static runtime intake with V8/libuv blockers recorded |
 | npm | `ports/lang/npm/Port.json` | Scaffolded JavaScript package-manager intake tied to Node.js |

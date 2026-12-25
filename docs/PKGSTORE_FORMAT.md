@@ -267,7 +267,7 @@ package installed and activated
   Store-level publisher signatures are not implemented; network publisher
   authenticity comes from signed repository catalogs before packages are
   installed.
-- Package-store shared state has an SMP lock boundary and S4d readiness checks,
+- Package-store shared state has an SMP lock boundary and readiness checks,
   but the package manager is still intentionally narrow.
 
 ## Verification Matrix

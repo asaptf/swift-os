@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# hetzner_os_update_test.sh — OS-1 Hetzner gate: live `swupdate os` on the
+# hetzner_os_update_test.sh — Hetzner gate: live `swupdate os` on the
 # coordinated UEFI topology under the Hetzner-faithful QEMU device model.
 #
-# Production Hetzner boots the GPT disk on virtio-scsi (H3 ramdisk root) and
+# Production Hetzner boots the GPT disk on virtio-scsi (ramdisk root) and
 # attaches the SWOSBOOT store on virtio-blk-pci. The kernel cannot drive scsi
 # for ESP kernel-state I/O, so this gate boots the GPT disk on virtio-blk-pci
-# (loader writes kernel-state; OS-1 coordinates) while keeping the Hetzner PCI
+# (loader writes kernel-state; the kernel follows it) while keeping the Hetzner PCI
 # peripherals (virtio-gpu, NIC/RNG behind root ports) and the store volume on
 # a second virtio-blk-pci disk. Headless: no host serial input; swos-init applies
 # the baked SWSYS fixture at boot (INCLUDE_OS_STAGE_TEST marker) before sshd starts.

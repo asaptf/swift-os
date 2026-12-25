@@ -177,7 +177,7 @@ await_count "sshd: listening on 22 (IPv6 session exec preflight)" 2 40 || drive_
 await_count "sshd: once mode enabled" 2 40 || drive_fail "restarted sshd6 did not enter once mode"
 
 "$SSH" "${ssh_common[@]}" -i "$KEY" \
-  "root@$ssh_host" /bin/echo HC29-V6-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
+  "root@$ssh_host" /bin/echo SSHD-V6-RESTART >"$ECHOOUT" 2>"$ECHOERR" </dev/null
 echo_rc=$?
 await_count "sshd: once mode complete; exiting" 2 30 || true
 exec 3>&-
@@ -200,7 +200,7 @@ grep -qF "principal=1(root)" "$IDOUT" \
   || { echo "FAIL: first supervised ssh /bin/id did not run as root" >&2; ok=0; }
 [[ "$id_rc" -eq 0 ]] \
   || { echo "FAIL: first supervised ssh exited with $id_rc, expected 0" >&2; ok=0; }
-grep -qFx "HC29-V6-RESTART" "$ECHOOUT" \
+grep -qFx "SSHD-V6-RESTART" "$ECHOOUT" \
   || { echo "FAIL: restarted sshd6 did not run /bin/echo" >&2; ok=0; }
 [[ "$echo_rc" -eq 0 ]] \
   || { echo "FAIL: second supervised ssh exited with $echo_rc, expected 0" >&2; ok=0; }

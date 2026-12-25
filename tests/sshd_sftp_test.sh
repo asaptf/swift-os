@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# sshd_sftp_test.sh — HC32 SFTP read-only browse acceptance.
+# sshd_sftp_test.sh — SFTP read-only browse acceptance.
 #
 # Boots the default base image (which autostarts /bin/sshd via /bin/swos-init)
 # behind a slirp NIC that hostfwds an unprivileged host TCP port to guest TCP/22.

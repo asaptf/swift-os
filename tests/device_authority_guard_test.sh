@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# device_authority_guard_test.sh - C5f static guard for metadata-only device grants.
+# device_authority_guard_test.sh - static guard for metadata-only device grants.
 
 set -euo pipefail
 
@@ -22,13 +22,13 @@ for needle in \
   'r.contains(.duplicate)' \
   'r.contains(.setattr)'; do
   if ! grep -Fq -- "$needle" "$HANDLE_SWIFT"; then
-    echo "FAIL: C5f handle authority guard missing $needle." >&2
+    echo "FAIL: handle authority guard missing $needle." >&2
     exit 1
   fi
 done
 
 if ! grep -Fq 'deviceMetadataGrantRights()' "$VFS_SWIFT"; then
-  echo "FAIL: C5f VFS device claim path must use the shared metadata-only rights helper." >&2
+  echo "FAIL: VFS device claim path must use the shared metadata-only rights helper." >&2
   exit 1
 fi
 
@@ -36,9 +36,9 @@ for needle in \
   'drvsvc: device grant rights metadata-only' \
   'drvsvc: OK: device grant rights stayed metadata-only'; do
   if ! grep -Fq -- "$needle" "$DRVSVC_C" "$DRIVER_TEST"; then
-    echo "FAIL: C5f runtime marker/test expectation missing $needle." >&2
+    echo "FAIL: runtime marker/test expectation missing $needle." >&2
     exit 1
   fi
 done
 
-echo "PASS: C5f metadata-only device grant rights contract is statically guarded"
+echo "PASS: metadata-only device grant rights contract is statically guarded"

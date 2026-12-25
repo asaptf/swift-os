@@ -316,7 +316,7 @@ make docs-test
 | `swpkg: package paths must live under /usr` | The staged root contains a file outside `usr/` | Move package content under `usr/bin`, `usr/share`, `usr/etc`, or another `/usr` path |
 | `swpkg: manifest SHA-256 mismatch` | Manifest bytes changed after the header was written | Recreate the package |
 | `swpkg: payload SHA-256 mismatch` | Payload bytes changed after the header was written | Recreate the package |
-| `swpkg: package signatures are reserved for a later milestone` | Signature fields are non-zero | Use an unsigned v1 `.swpkg` and publish through a signed repository catalog |
+| `swpkg: package signatures are not supported yet` | Signature fields are non-zero | Use an unsigned v1 `.swpkg` and publish through a signed repository catalog |
 | `swpkg: manifest file count does not match payload` | Manifest file records do not match the payload image | Let `swpkg create` regenerate `files` from the staged root |
 | `swpkg: payload missing /path` | A manifest file path is not present in the payload image | Rebuild from a clean staged root |
 | `pkg install FILE` cannot open the package | The guest path is wrong or the package was not staged into the base image/package source | Use `/packages/pkghello.swpkg` for the sample fixture or rebuild the base image |

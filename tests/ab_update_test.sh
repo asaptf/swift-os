@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_update_test.sh — acceptance for the A/B update store (U1a): manifest-driven,
+# ab_update_test.sh — acceptance for the A/B update store: manifest-driven,
 # verified slot selection with verified fallback, over a persistent writable
 # virtio-blk "update store" disk.
 #

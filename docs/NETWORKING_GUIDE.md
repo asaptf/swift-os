@@ -48,7 +48,7 @@ Use this guide with:
 The current implementation lives in the trusted core. The primary virtio-net
 driver and the TCP/IP stack are in the kernel today. A restartable userland net
 service that owns a secondary NIC over a shared-memory ring exists
-(`/bin/netsvc`, NS3); moving the primary NIC and stack out of the kernel is
+(`/bin/netsvc`); moving the primary NIC and stack out of the kernel is
 roadmap work.
 
 ## Build Artifacts
@@ -541,11 +541,11 @@ Expected current behavior is a successful SSH command with remote software
 version `swift-os_sshd-session`, KEX debug lines for `curve25519-sha256`,
 `ssh-ed25519`, and `chacha20-poly1305@openssh.com`, publickey authentication,
 stdout like `principal=1(root) ...`, and exit status 0. The checked test also
-proves that the old HC4 key is rejected, the HC5 key is loaded from
+proves that the retired key is rejected, the login key is loaded from
 `/etc/ssh/authorized_keys`, the host-key seed is loaded from
 `/etc/ssh/ssh_host_ed25519_seed`, the host OpenSSH client pins the derived
 SwiftOS host key through known_hosts, `/bin/id` runs as root, and `/bin/echo
-HC6-OK` receives an argv argument. It also runs a quoted `/bin/echo` command
+SSHD-EXEC-OK` receives an argv argument. It also runs a quoted `/bin/echo` command
 that proves quote removal, backslash escaping, and empty argv preservation,
 pipes a small host payload into remote `/bin/cat` and requires exact stdout,
 then reads a capped long output from `/bin/cat /models/tok512.bin` and requires
@@ -803,7 +803,7 @@ Current limits that matter when exposing a SwiftOS network service:
   is.
 - The primary virtio-net driver and TCP/IP stack are currently in the kernel.
   `/bin/netsvc` proves a restartable userland service owning a secondary NIC
-  (NS3); moving the primary path out is roadmap work.
+  ; moving the primary path out is roadmap work.
 
 Use host-only loopback forwarding, such as `hostfwd=tcp:127.0.0.1:8080-:8080`,
 for local validation. Do not expose current services directly to an untrusted

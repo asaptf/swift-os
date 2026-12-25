@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# build-zsh.sh — cross-build zsh 5.9 for swift-os (milestone SH2).
+# build-zsh.sh — cross-build zsh 5.9 for swift-os.
 #
 # Produces build/zsh.elf (→ /bin/zsh): a static AArch64 zsh with built-in ZLE
 # (line editor, history, completion), arrays, extended parameter expansion, and

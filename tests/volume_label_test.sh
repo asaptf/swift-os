@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# volume_label_test.sh — V2a acceptance: a datafs volume carries a stable on-disk
+# volume_label_test.sh — acceptance: a datafs volume carries a stable on-disk
 # identity (128-bit UUID + label), and the kernel mounts it by LABEL (not scan
 # order) at /mnt/<label>, with the UUID stable across reboot.
 #
@@ -20,7 +20,7 @@ BASE_IMG="$ROOT/build/base.img"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
 LABEL="media"
-FILEMARK="swiftos-V2-LABEL-file-8k4q"
+FILEMARK="swiftos-LABEL-file-8k4q"
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
 [[ -f "$BASE_IMG" ]] || { echo "FAIL: $BASE_IMG missing (make base-image)" >&2; exit 2; }
@@ -132,5 +132,5 @@ UUID2="$(uuid_of "$WORK/boot2.log")"
 LO2="${UUID2%%:*}"; REST2="${UUID2#*:}"; HI2="${REST2%% *}"
 [[ "$LO1:$HI1" == "$LO2:$HI2" ]] || fail "UUID changed across reboot: $LO1:$HI1 -> $LO2:$HI2 (not stable)"
 
-echo "PASS: labeled volume mounts at /mnt/$LABEL, UUID $LO1:$HI1 stable across reboot (V2a acceptance)"
+echo "PASS: labeled volume mounts at /mnt/$LABEL, UUID $LO1:$HI1 stable across reboot"
 exit 0

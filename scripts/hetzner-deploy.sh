@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Hetzner deploy pipeline orchestrator (P1.2).
+# Hetzner deploy pipeline orchestrator.
 #
 #   ./scripts/hetzner-deploy.sh build      # build candidate + evidence
 #   ./scripts/hetzner-deploy.sh preflight  # build + local QEMU regression

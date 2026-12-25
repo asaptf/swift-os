@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_activate_test.sh — U1e acceptance: /bin/swos-activate promotes the inactive
+# ab_activate_test.sh — acceptance: /bin/swos-activate promotes the inactive
 # A/B slot, atomically and persisted, and the newly-activated slot boots "on
-# trial" (UNTRIED, attempts reset) so U1d's rollback protects it.
+# trial" (UNTRIED, attempts reset) so the attempt-based rollback protects it.
 #
 # Boot 1: boot from slot A, drive to a root shell, run /bin/swos-activate —
 #         assert the program + kernel report slot B activated.

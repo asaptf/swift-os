@@ -71,8 +71,8 @@ let notes = read("docs/NOTES.md")
 
 let docsTestBody = targetBody("docs-test", in: makefile)
 let fullTestBody = targetBody("test", in: makefile)
-let c5Body = targetBody("device-authority-test", in: makefile)
-let s5Body = targetBody("smp-readiness-test", in: makefile)
+let deviceAuthorityBody = targetBody("device-authority-test", in: makefile)
+let smpReadinessBody = targetBody("smp-readiness-test", in: makefile)
 
 require(docsTestBody, "$(MAKE) stability-coverage-test", "docs-test")
 require(makefile, "stability-coverage-test:", "Makefile")
@@ -178,11 +178,10 @@ for group in fullGateGroups {
     requireGroup(group, in: fullTestBody, label: "make test")
 }
 
-require(c5Body, "driver-service-test", "c5 aggregate")
-require(c5Body, "driver-service-test", "c5 aggregate")
-require(c5Body, "device-rights-test", "c5 aggregate")
-require(c5Body, "device-authority-cap-test", "c5 aggregate")
-require(s5Body, "smp-test", "s5 aggregate")
+require(deviceAuthorityBody, "driver-service-test", "device-authority aggregate")
+require(deviceAuthorityBody, "device-rights-test", "device-authority aggregate")
+require(deviceAuthorityBody, "device-authority-cap-test", "device-authority aggregate")
+require(smpReadinessBody, "smp-test", "smp-readiness aggregate")
 require(makefile, "qemu-virt-hardware-map-test:", "Makefile focused hardware map")
 require(makefile, "page-allocator-refcount-lifecycle-test:", "Makefile focused page allocator lifecycle")
 require(makefile, "tests/page_allocator_refcount_lifecycle_test.swift", "Makefile focused page allocator lifecycle")
@@ -202,7 +201,7 @@ for doc in [testingGuide, configReference] {
     require(doc, "make swpkg-header-integrity-test", "testing/config docs")
 }
 require(testingGuide, "Full-gate coverage guard", "testing guide")
-require(testingGuide, "C5 driver-service/device-authority readiness", "testing guide")
+require(testingGuide, "Driver-service/device-authority readiness", "testing guide")
 require(testingGuide, "make device-authority-cap-test", "testing guide")
 require(configReference, "`make stability-coverage-test`", "configuration reference")
 require(roadmap, "C5 aggregate readiness gate", "roadmap")
@@ -211,7 +210,7 @@ require(notes, "Full-gate coverage hardening", "notes")
 require(notes, "C5g", "notes")
 
 if ok {
-    print("PASS: stability coverage guard found required memory, hardware, security, network, update, package, C5, and SMP gates")
+    print("PASS: stability coverage guard found required memory, hardware, security, network, update, package, driver-service, and SMP gates")
     exit(0)
 }
 exit(1)

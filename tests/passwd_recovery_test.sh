@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# passwd_recovery_test.sh — K4 acceptance: boot-flag recovery mode.
+# passwd_recovery_test.sh — acceptance: boot-flag recovery mode.
 #
 # When the credential overlay on /data has locked an operator out (or fails
 # closed after corruption/rollback), booting with the recovery flag in the kernel
@@ -179,5 +179,5 @@ run_phase phase2 "phase2(overlay-active)"  || exit 1
 run_phase phase3 "phase3(RECOVERY)"        || exit 1
 run_phase phase4 "phase4(repaired)"        || exit 1
 
-echo "PASS: recovery mode bypassed the overlay with factory creds and re-provisioned; normal boots stay overlay-authoritative (K4)"
+echo "PASS: recovery mode bypassed the overlay with factory creds and re-provisioned; normal boots stay overlay-authoritative"
 exit 0

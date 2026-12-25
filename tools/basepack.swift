@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // basepack.swift - build the swift-os packed read-only base image.
 //
-// I8: with a signing seed (raw 32 bytes, the dev image key minted by
+// With a signing seed (raw 32 bytes, the dev image key minted by
 // `modelsign keygen`), the image is emitted in the signed v3 layout — a
 // 32-byte SHA-256 per file entry and an Ed25519 signature over
 // header|entries|strings — which the kernel verifies at mount against the

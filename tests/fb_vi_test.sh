@@ -110,7 +110,7 @@ time.sleep(0.5)
 if b"panic" in bytes(log):
     print("FAIL: kernel panic during fb vi:\n", bytes(log)[-300:].decode(errors='replace')); sys.exit(1)
 
-# --- parse the PPM (P6) and check vi's layout rendered ----------------------
+# --- parse the PPM and check vi's layout rendered ----------------------
 data=open(PPM,"rb").read()
 def token(buf, i):
     while i < len(buf) and buf[i] in b" \t\r\n": i+=1

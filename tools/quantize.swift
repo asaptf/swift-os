@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// quantize.swift — host-side Q8_0 model quantizer for swift-os (I4).
+// quantize.swift — host-side Q8_0 model quantizer for swift-os.
 //
 // Converts a legacy llama2.c fp32 checkpoint (.bin, the 28-byte 7-int header
 // format) into the llama2.c "version 2" int8-quantized checkpoint that
@@ -25,7 +25,7 @@
 // The optional 3rd argument overrides the seqLen field written to the v2
 // header (when > 0). The engine sizes its KV cache from that field, so a real
 // model (e.g. TinyLlama, native ctx 2048) can be shipped with a smaller context
-// to keep RAM modest in QEMU (LM4). The weights do not depend on seqLen (RoPE is
+// to keep RAM modest in QEMU. The weights do not depend on seqLen (RoPE is
 // recomputed at run time), so this is a pure cap on the served context length.
 
 import Foundation

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Build a Hetzner production deploy candidate: kernel + prod base + GPT disk +
-# release manifest + public handoff records (P1.2 build stage).
+# release manifest + public handoff records (the build stage).
 
 set -euo pipefail
 

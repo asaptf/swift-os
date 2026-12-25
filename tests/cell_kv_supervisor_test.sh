@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_kv_supervisor_test.sh - C7d: a real in-tree service (/bin/kv) in a supervised cell.
+# cell_kv_supervisor_test.sh - a real in-tree service (/bin/kv) in a supervised cell.
 #
-# Logs in as root and lets /bin/cell-kv-supervisor exercise the C7d payoff: it lifts
+# Logs in as root and lets /bin/cell-kv-supervisor lift a real service into a cell: it moves
 # the EXISTING real service /bin/kv (the in-memory key-value store) into a cell,
 # unchanged — a /tmp namespace root, a restricted handle set (only a stdin pipe + a
 # stdout pipe), and page + handle caps — drives a real client round-trip (SET then
@@ -34,4 +34,4 @@ guest_expect \
   "cell-kv-supervisor: gen 2 cell torn down cleanly" \
   "cell-kv-supervisor: OK: a real service (/bin/kv) ran isolated in a supervised cell"
 guest_forbid "cell-kv-supervisor: FAIL:"
-guest_pass "C7d real service /bin/kv ran isolated + supervised in a cell, restarted fresh, torn down"
+guest_pass "real service /bin/kv ran isolated + supervised in a cell, restarted fresh, torn down"

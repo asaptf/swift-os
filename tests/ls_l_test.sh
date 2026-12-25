@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ls_l_test.sh — M13c acceptance: file ownership + a real `ls -l` view.
+# ls_l_test.sh — acceptance: file ownership + a real `ls -l` view.
 #
 # Boots with the packed base image. Logs in as `root` and runs `ls -l` on the
 # read-only base: directories are drwxr-xr-x, /bin/* are -rwxr-xr-x, text files
@@ -134,7 +134,7 @@ check '-rw-r--r-- +[0-9]+ +root +root .* motd'       "ls -l /etc did not show mo
 check 'drwxr-xr-x +[0-9]+ +user +user .* d$'         "ls -l /tmp did not show /tmp/d owned by user"
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: ls -l shows per-file ownership/mode; tmpfs files owned by creator (M13c acceptance)"
+  echo "PASS: ls -l shows per-file ownership/mode; tmpfs files owned by creator"
   exit 0
 fi
 echo "--- serial (ls -l region) ---" >&2

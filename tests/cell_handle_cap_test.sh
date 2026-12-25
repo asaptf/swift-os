@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_handle_cap_test.sh - C7b: per-cell handle cap enforcement.
+# cell_handle_cap_test.sh - per-cell handle cap enforcement.
 #
-# Logs in as root and lets /bin/cellhandleprobe exercise the C7b slice: create a
+# Logs in as root and lets /bin/cellhandleprobe exercise the handle cap: create a
 # cell with a hard handle cap (folded into cell_create), launch /bin/cellopener into
 # it, and prove the opener cannot grow its OWN handle table past the cap. The opener
 # open()s files until the kernel refuses with EMFILE (the cap bites mid-member, at
@@ -29,4 +29,4 @@ guest_expect \
   "cellhandleprobe: uncapped global member unaffected by the cell cap" \
   "cellhandleprobe: OK: per-cell handle cap enforced, uncapped growth unaffected"
 guest_forbid "cellhandleprobe: FAIL:" "CELLOPENER FAIL:"
-guest_pass "C7b per-cell handle cap enforced (EMFILE), uncapped growth unaffected"
+guest_pass "per-cell handle cap enforced (EMFILE), uncapped growth unaffected"

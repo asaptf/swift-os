@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_remove_test.sh - P4-local smoke: pkg remove writes a next-boot activation.
+# pkg_remove_test.sh - smoke: pkg remove writes a next-boot activation.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -195,7 +195,7 @@ typedef struct {
     EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode;
 } EFI_GRAPHICS_OUTPUT_PROTOCOL;
 
-// --- Simple File System: read the kernel image from the ESP (U1g) -----------
+// --- Simple File System: read the kernel image from the ESP -----------
 // The loader gets the volume it was loaded from via the Loaded Image protocol,
 // opens its root with the Simple File System protocol, and reads a kernel image
 // file with the File protocol. Only the members the loader calls are typed.

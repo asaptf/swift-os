@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smp_resource_stress_test.sh — S4f acceptance: resource churn under SMP boot.
+# smp_resource_stress_test.sh — acceptance: resource churn under SMP boot.
 #
 # Runs the process, pipe, tmpfs and thread programs one after another from a root shell.
 # A lock left held or a table left broken by one of them stops the next one.
@@ -48,7 +48,7 @@ await() {  # await MARKER [MAXSEC]
 
 drive_fail() {
   echo "FAIL: $1" >&2
-  echo "--- serial (S4f resource stress) ---" >&2
+  echo "--- serial (resource stress) ---" >&2
   sed 's/\r//' "$LOG" 2>/dev/null | tail -160 >&2 || true
   exit 1
 }
@@ -103,9 +103,9 @@ check_marker "S4F-TMPFS-CLEAN" "tmpfs churn did not clean up"
 check_marker "S4F-RESOURCE-STRESS-DONE" "resource stress completion missing"
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: S4f SMP resource stress exercised fork/exec/fd/pipe/tmpfs/thread churn under -smp $SMP_CPUS"
+  echo "PASS: SMP resource stress exercised fork/exec/fd/pipe/tmpfs/thread churn under -smp $SMP_CPUS"
   exit 0
 fi
-echo "--- serial (S4f stress region) ---" >&2
+echo "--- serial (stress region) ---" >&2
 sed -n '/S4F-FORK-RC/,$p' <<<"$clean" >&2
 exit 1

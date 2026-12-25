@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// handle_test.swift — host unit test for kernel/vfs/handle.swift (C1-C3).
+// handle_test.swift — host unit test for kernel/vfs/handle.swift.
 //
 // Compiled with the host Swift toolchain against the pure, dependency-free
 // handle vocabulary the kernel links (no MMIO/syscalls/heap), then run with no
@@ -82,7 +82,7 @@ struct HandleTest {
         check(HandleKind.device.rawValue != HandleKind.event.rawValue,
               "HandleKind.device != .event")
 
-        // ---- 6. C2 handle inheritance selector ------------------------------
+        // ---- 6. handle inheritance selector ------------------------------
         check(handleInheritanceCopiesFD(.all, fd: 0), ".all copies fd 0")
         check(handleInheritanceCopiesFD(.all, fd: 3), ".all copies fd 3")
         check(handleInheritanceCopiesFD(.all, fd: 31), ".all copies high fds")
@@ -93,7 +93,7 @@ struct HandleTest {
         check(!handleInheritanceCopiesFD(.explicit, fd: 0), ".explicit does not copy implicit fd 0")
         check(!handleInheritanceCopiesFD(.explicit, fd: 3), ".explicit does not copy implicit fd 3")
 
-        // ---- 7. C2 HandleSpec ABI vocabulary --------------------------------
+        // ---- 7. HandleSpec ABI vocabulary --------------------------------
         check(handleSpecSize == 16, "HandleSpec user ABI size is stable")
         check(handleSpecFlagCloexec == 1, "HandleSpec cloexec flag bit is stable")
         let spec = HandleSpec(sourceFD: 3, targetFD: 4,
@@ -120,7 +120,7 @@ struct HandleTest {
         check(fd.cloexec, "HandleEntry records close-on-exec per slot")
         check(fd.badge == 0, "HandleEntry left unbadged when no badge is given")
 
-        // QW4: a server-chosen badge rides on the send-capability HandleEntry and
+        // A server-chosen badge rides on the send-capability HandleEntry and
         // round-trips through the slot. 0 stays the unbadged sentinel.
         var stamped = HandleEntry(inUse: true, kind: .endpoint, object: 9,
                                   rights: [.write, .transfer], badge: 0xA1)
@@ -128,7 +128,7 @@ struct HandleTest {
         stamped.badge = 0xB2
         check(stamped.badge == 0xB2, "HandleEntry badge is mutable in place")
 
-        // ---- 9. C4a endpoint handle vocabulary -------------------------------
+        // ---- 9. endpoint handle vocabulary -------------------------------
         let sendEndpoint = HandleEntry(inUse: true, kind: .endpoint, object: 11,
                                        rights: [.write, .transfer])
         check(sendEndpoint.kind == .endpoint, "send endpoint is an endpoint handle")
@@ -147,7 +147,7 @@ struct HandleTest {
         check(event.rights.contains(.read) && event.rights.contains(.write),
               "eventfd carries read+write rights")
 
-        // ---- 11. C5 device handle vocabulary --------------------------------
+        // ---- 11. device handle vocabulary --------------------------------
         let device = HandleEntry(inUse: true, kind: .device, object: 13,
                                  rights: deviceMetadataGrantRights())
         check(device.kind == .device, "device grant is a device handle")
@@ -160,7 +160,7 @@ struct HandleTest {
         check(!deviceGrantHasHardwareAuthorityRights(device.rights),
               "device grant does not carry read/write/execute/map/setattr authority")
         check(deviceGrantHasHardwareAuthorityRights([.getattr, .transfer, .map]),
-              "C5f guard catches accidental MMIO map authority")
+              "the guard catches accidental MMIO map authority")
 
         if failed {
             FileHandle.standardError.write(Data("handle_test: FAILURES\n".utf8))

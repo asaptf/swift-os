@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_krollback_test.sh — U1g-5b acceptance: attempt-based kernel rollback.
+# uefi_krollback_test.sh — acceptance: attempt-based kernel rollback.
 #
 # Boots the SAME writable disk copy repeatedly under AAVMF (ESP on virtio-mmio,
 # cache=writethrough). The active slot (A) is never confirmed, so the loader

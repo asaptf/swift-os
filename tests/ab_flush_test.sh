@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_flush_test.sh — U1h acceptance: the kernel negotiates VIRTIO_BLK_F_FLUSH and
+# ab_flush_test.sh — acceptance: the kernel negotiates VIRTIO_BLK_F_FLUSH and
 # flushes the device write cache after each manifest write, so boot-state is
 # durable WITHOUT a cache=writethrough host backend.
 #

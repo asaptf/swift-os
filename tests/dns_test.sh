@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dns_test.sh — net-f acceptance: the DNS resolver + /bin/nslookup.
+# dns_test.sh — acceptance: the DNS resolver + /bin/nslookup.
 #
 # A tiny host python3 UDP DNS responder answers A queries with 192.0.2.7 and AAAA
 # queries with 2001:db8::7. The guest's /bin/nslookup queries it at
@@ -163,5 +163,5 @@ if ! grep -qE 'test6\.swos -> .*:' <<<"$clean"; then
   sed -n '/test6\.swos/,$p' <<<"$clean" | head -10 >&2
   exit 1
 fi
-echo "PASS: /bin/nslookup resolved A (kernel path) + AAAA (userland direct UDP+DNS) via DNS (net-f + IPv6)"
+echo "PASS: /bin/nslookup resolved A (kernel path) + AAAA (userland direct UDP+DNS) via DNS"
 exit 0

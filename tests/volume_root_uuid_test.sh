@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# volume_root_uuid_test.sh — V2c acceptance: the root /data volume is anchored by a UUID
+# volume_root_uuid_test.sh — acceptance: the root /data volume is anchored by a UUID
 # pinned in the kernel command line (FDT /chosen/bootargs datafs.root=<hex>), so
 # /data follows that specific disk regardless of attach/scan order — and on first
 # boot a blank disk is formatted as the root stamping the pinned UUID.
@@ -101,5 +101,5 @@ send 'cat /data/anchor.txt'
 await "$ANCHOR" 30 || fail "boot 2: /data did NOT follow the pinned UUID across a scan-order swap (anchor lost)"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: /data is anchored to the cmdline-pinned UUID across a disk-order swap; blank disk formatted as root (V2c acceptance)"
+echo "PASS: /data is anchored to the cmdline-pinned UUID across a disk-order swap; blank disk formatted as root"
 exit 0

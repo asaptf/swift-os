@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_os_install_test.sh — OS-1c-3b acceptance: one SWSYS bundle moves kernel + base.
+# uefi_os_install_test.sh — acceptance: one SWSYS bundle moves kernel + base.
 #
 # The coordinated topology (UEFI kernel A/B on the ESP + a SWOSBOOT store as the
 # base disk). `swupdate os-apply-local` is given a signed v2 SWSYS bundle whose
 # KERNEL half is a genuinely distinct kernel. It must:
-#   - stream the base half into the inactive SWOSBOOT store slot (OS-3b), AND
+#   - stream the base half into the inactive SWOSBOOT store slot, AND
 #   - stream the kernel half into the inactive ESP slot, committing the per-slot
-#     entry sliced from the bundle's v4 manifest (OS-1c-2b/3 — the kernel re-verifies
+#     entry sliced from the bundle's v4 manifest (the kernel re-verifies
 #     the per-slot signature + on-disk re-hash), THEN
-#   - flip the single ESP selector so kernel + base activate together (OS-1).
+#   - flip the single ESP selector so kernel + base activate together.
 #
 # One boot, no reboot. Asserts swupdate + the kernel log both halves staged and the
 # ESP selector flipped, then (QEMU stopped) mcopy proves the inactive ESP slot now
@@ -102,7 +102,7 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-1c-3b — swupdate os installs BOTH halves from one SWSYS bundle (new kernel into the inactive ESP slot, verified per-slot; base into the store slot) and flips the single selector; active slot untouched"
+  echo "PASS: swupdate os installs BOTH halves from one SWSYS bundle (new kernel into the inactive ESP slot, verified per-slot; base into the store slot) and flips the single selector; active slot untouched"
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2

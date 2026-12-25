@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swpkg_tool_test.swift - host test for the P1 .swpkg tool.
+// swpkg_tool_test.swift - host test for the .swpkg tool.
 
 import Foundation
 
@@ -90,7 +90,7 @@ let root = fixture.appendingPathComponent("root", isDirectory: true)
 let installedFile = root.appendingPathComponent("usr/bin/pkghello")
 
 guard FileManager.default.isExecutableFile(atPath: tool.path) else {
-    fail("missing executable build/swpkg; build the P1 host tool first")
+    fail("missing executable build/swpkg; build the host tool first")
 }
 guard FileManager.default.isReadableFile(atPath: installedFile.path) else {
     fail("missing fixture file \(installedFile.path)")

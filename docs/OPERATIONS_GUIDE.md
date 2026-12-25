@@ -4,7 +4,7 @@ This guide is for people who boot, test, validate, or operate a SwiftOS image. I
 describes the current checked-in system: QEMU `virt` on AArch64, serial console
 first, immutable base image, RAM scratch space plus a persistent `/data` tier,
 capability-scoped user sessions, native Swift tools, networking workflows,
-package payload overlays, A/B update stores, and AI inference, plus the C5
+package payload overlays, A/B update stores, and AI inference, plus the
 restartable driver services (including the userland virtio-input driver).
 
 Use this guide with:
@@ -58,7 +58,7 @@ SwiftOS is intentionally small and static.
 | Packages | Host-built `.swpkg`, read-only payload overlays, package-store boot activation, local `pkg install FILE`, signed repository `pkg install NAME`, and next-boot `pkg remove NAME` |
 | A/B updates | Checked SWOSBOOT base-image slots plus UEFI ESP kernel slots; see [Update And Rollback Guide](UPDATE_GUIDE.md) |
 | SMP status | `make run` boots one CPU; with `-smp N` the kernel starts the secondaries and spreads new threads over all CPUs; new processes start on CPU 0. SMP tests cover CPU bring-up, per-CPU telemetry, process and thread placement, and resource churn on every CPU |
-| Driver-service status | C5 supervisor and device handles, plus real MMIO grants to a supervised userland driver: the virtio-input driver runs in userland as `/bin/inputd` (C5h–C5j). IRQ and DMA handoff remain roadmap work |
+| Driver-service status | Supervisor and device handles, plus real MMIO grants to a supervised userland driver: the virtio-input driver runs in userland as `/bin/inputd` (C5h–C5j). IRQ and DMA handoff remain roadmap work |
 
 The most important operational consequence is that a running guest has no
 persistent writable root. Rebuild the base image, attach a package payload, or
@@ -636,9 +636,9 @@ Run the narrowest test that proves the path you touched:
 | SMP smoke | `SMP_CPUS=4 ./tests/smp_boot_test.sh` |
 | SMP CPU utilization | `make smp-cpu-utilization-test` |
 | SMP utilization and self-tests | `make smp-readiness-test` |
-| C5a-C5f driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` |
-| C5h-C5j MMIO grant and userland virtio-input driver | `make mmio-grant-test`, `make userland-driver-test`, `make tty-inject-test` |
-| Aggregate C5 driver-service readiness | `make device-authority-test` |
+| Driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` |
+| MMIO grant and userland virtio-input driver | `make mmio-grant-test`, `make userland-driver-test`, `make tty-inject-test` |
+| Aggregate driver-service readiness | `make device-authority-test` |
 | VFS from disk | `./tests/vfs_disk_test.sh` |
 | Package overlay | `make package-overlay-test` |
 | Package store activation | `make package-store-test` |

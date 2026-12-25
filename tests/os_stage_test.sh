@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# os_stage_test.sh — OS-3b acceptance: /bin/swos-stagebase streams a base image
+# os_stage_test.sh — acceptance: /bin/swos-stagebase streams a base image
 # from a file into the INACTIVE A/B slot through the capability-gated kernel
 # staging syscalls (update_stage_begin/write/commit), and the kernel enforces the
 # monotonic anti-rollback floor.
@@ -120,7 +120,7 @@ fi
 exec 3>&-; stop_qemu; QP=""
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-3b stage — swos-stagebase streams a base image into the inactive slot; anti-rollback + bad-header rejected, valid image staged"
+  echo "PASS: stage — swos-stagebase streams a base image into the inactive slot; anti-rollback + bad-header rejected, valid image staged"
   exit 0
 fi
 echo "--- serial ---" >&2

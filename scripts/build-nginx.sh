@@ -167,7 +167,7 @@ exec "\$real_cc" "\${compile_flags[@]}" "\$@" "\${link_flags[@]}"
 EOF
 chmod +x "$CC_WRAPPER"
 
-# W3: link against the swift-os openssl port (static) for TLS.
+# Link against the swift-os openssl port (static) for TLS.
 OPENSSL_ROOT="${NGINX_OPENSSL_ROOT:-$ROOT/build/openssl-root/usr}"
 CC_OPT="-I $OPENSSL_ROOT/include"
 LD_OPT="-L $OPENSSL_ROOT/lib"

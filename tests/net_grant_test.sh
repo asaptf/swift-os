@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# net_grant_test.sh - NS1: virtio-net MMIO grant reaches userland, alongside the
+# net_grant_test.sh - virtio-net MMIO grant reaches userland, alongside the
 # live in-kernel net stack.
 #
 # First step of network serviceization. Boots the base image with a virtio-net
@@ -35,4 +35,4 @@ guest_forbid \
   "netmmapprobe: MMIO magic mismatch" \
   "netmmapprobe: MMIO device-id mismatch" \
   "netmmapprobe: no virtio-net device"
-guest_pass "NS1 virtio-net MMIO grant reached userland alongside the live net stack"
+guest_pass "virtio-net MMIO grant reached userland alongside the live net stack"

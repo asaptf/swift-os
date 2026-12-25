@@ -169,14 +169,14 @@ Use `/tmp` for runtime scratch state.
 
 ## Programs In `/bin`
 
-The base image stages native Swift programs, C diagnostic programs, and busybox. The C5
-service smoke is available as `/bin/drvsvcdemo`; it starts and restarts the
+The base image stages native Swift programs, C diagnostic programs, and busybox. The driver-service
+smoke is available as `/bin/drvsvcdemo`; it starts and restarts the
 driver-service worker `/bin/drvinputd` over endpoint IPC, then transfers an
 opaque input-device handle to prove device ownership can move to a restartable
-service. In the focused C5 gate that handle is the
+service. In the focused test that handle is the
 metadata-only `virtio-input-meta.0` when QEMU exposes a keyboard device, and
-C5e/C5f prove that this demo grant carries no MMIO, IRQ, DMA, or queue
-authority. The real keyboard driver is `/bin/inputd` (C5h–C5j): it receives a
+the test proves that this demo grant carries no MMIO, IRQ, DMA, or queue
+authority. The real keyboard driver is `/bin/inputd`: it receives a
 mappable MMIO grant for `virtio-input.0`, runs the virtqueue in userland, and
 injects keystrokes into the tty. IRQ and DMA grants do not exist yet. Headless
 boots use the `pseudo-input.0` fallback so the same lifecycle remains testable.

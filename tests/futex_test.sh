@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# futex_test.sh — TH8: direct-futex boundary probe (val-mismatch fast path,
+# futex_test.sh — direct-futex boundary probe (val-mismatch fast path,
 # wake-empty, and the 16-slot wait table full -> EAGAIN). Runs at -smp 4 (via
 # SMP_CPUS / SMP_DTB) so the slot-table races (cross-CPU wait/wake) matter.
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// llm_bundle_test.swift — host unit test for userland/lib/modelbundle.swift
-// (I5): manifest TOML-subset parsing, payload integrity verification, and the
+// llm_bundle_test.swift — host unit test for userland/lib/modelbundle.swift:
+// manifest TOML-subset parsing, payload integrity verification, and the
 // newest-first generation policy. Compiled with the host Swift toolchain
 // against the same pure sources /bin/llmd links (modelbundle.swift +
 // kernel/crypto/sha256.swift). Mirrors tests/llm_engine_test.swift in style.
@@ -113,7 +113,7 @@ struct LLMBundleTest {
         check(order == [7, 3, 2, 1], "generation order wrong: \(order)")
         check(modelGenerationsNewestFirst([]) == [], "empty generations mishandled")
 
-        // 7. I7 signature plumbing: the [signature] table parses into
+        // 7. signature plumbing: the [signature] table parses into
         // signatureHex, the signed range stops at the table header line, and
         // the hex decoder round-trips / rejects malformed input.
         let sigHex = String(repeating: "ab", count: 64)
@@ -136,7 +136,7 @@ struct LLMBundleTest {
               "non-hex accepted")
         check(modelSignatureDecode("abcd") == nil, "short hex accepted")
 
-        // 8. I8 streaming SHA-256 must agree with the one-shot for sizes that
+        // 8. streaming SHA-256 must agree with the one-shot for sizes that
         // exercise the tail buffer (empty, sub-block, block-spanning, and a
         // multi-chunk update pattern like the kernel's 4 KiB verify loop).
         for size in [0, 1, 55, 56, 64, 65, 4096, 4097, 13000] {

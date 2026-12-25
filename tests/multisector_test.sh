@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# multisector_test.sh — U1f-2a acceptance: the virtio-blk driver now serves every
+# multisector_test.sh — acceptance: the virtio-blk driver now serves every
 # base-image read through multi-sector requests (blkDoMulti / virtioBlkReadRange),
 # moving whole runs of sectors per virtio request instead of one at a time.
 #

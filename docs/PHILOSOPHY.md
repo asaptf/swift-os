@@ -36,7 +36,7 @@ decides otherwise.
    clever machinery when a smaller explicit mechanism is enough.
 3. **Secure by construction.** Reduce ambient authority, global mutable state, unchecked sharing, and
    unnecessary privileged code. Fewer privileged components means fewer failure and attack points.
-4. **Correctness proven by tests.** Each milestone must ship executable checks. Important invariants should be
+4. **Correctness proven by tests.** Each change must ship executable checks. Important invariants should be
    tested at the lowest practical layer and again through integration or QEMU boot assertions.
 5. **Modern over legacy.** Support modern server workloads and intentionally rebuilt userland tools. Do not
    add legacy ABIs, old platform quirks, or compatibility layers unless they directly serve the project's
@@ -103,7 +103,7 @@ swift-os should move toward explicit authority:
 
 - one address space per process;
 - capability-like handles for files, devices, IPC endpoints, clocks, and process control;
-- cells as isolation and resource domains (delivered in C6–C7 as userland composition over a kernel `CellId` tag);
+- cells as isolation and resource domains (delivered as userland composition over a kernel `CellId` tag);
 - identity as principals, sessions, cells, and capabilities rather than Unix `root` as the primary authority;
 - private namespaces where isolation requires them;
 - restartable userland driver services where possible;
@@ -181,17 +181,17 @@ When choosing between designs:
 - choose dynamic resource accounting over baked-in boot-time capacity assumptions;
 - choose a typed kernel object over an unstructured integer or pointer;
 - choose one well-tested path over multiple partially working paths;
-- choose post-M8 documentation over premature implementation for long-horizon features.
+- choose documentation over premature implementation for long-horizon features.
 
 ## Current focus
 
 The implementation target is aarch64 (QEMU `virt`, plus a UEFI+GPT disk path). Work is organized in phases:
 
-- **Phase 0 — bring-up (done, historical).** M0–M13 + the N-series network stack. The system boots,
+- **Phase 0 — bring-up (done, historical).** The kernel, the first userland and the network stack. The system boots,
   isolates each process with the MMU, runs a native Swift userland, and has an in-kernel TCP/IP stack. The
   bring-up userland was a statically linked busybox `sh`; the native Swift userland is now the direction.
-- **Phase 1 — hardening for the product profile.** The capability/handle model (C1–C7, including Cells)
-  and SMP (S0–S5) are delivered, and the first drivers run as restartable userland services (virtio-input,
+- **Phase 1 — hardening for the product profile.** The capability/handle model (including Cells)
+  and SMP are delivered, and the first drivers run as restartable userland services (virtio-input,
   and a userland net service on a secondary NIC). The block driver, the primary NIC driver, and the TCP/IP
   stack still live in the kernel. See `docs/RISK_REMEDIATION_ROADMAP.md`.
 - **Phase 2 — full-OS capabilities.** Partly built: A/B kernel + base updates with rollback and kernel-slot

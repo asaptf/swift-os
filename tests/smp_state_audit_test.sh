@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smp_state_audit_test.sh - S0c executable coverage check for the SMP globals audit.
+# smp_state_audit_test.sh - executable coverage check for the SMP globals audit.
 
 set -euo pipefail
 

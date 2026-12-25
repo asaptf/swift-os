@@ -31,10 +31,10 @@ fetch() { # name min_bytes url
     fi
 }
 
-# Tiny test checkpoint + its 512-entry tokenizer (I0/I1 goldens).
+# Tiny test checkpoint + its 512-entry tokenizer (for the golden-output tests).
 fetch stories260K.bin 1000000 "$HF/stories260K/stories260K.bin"
 fetch tok512.bin 6000 "$HF/stories260K/tok512.bin"
-# The served model (I4): stories15M + the full 32000-entry Llama-2 tokenizer.
+# The served model: stories15M + the full 32000-entry Llama-2 tokenizer.
 fetch stories15M.bin 60000000 "$HF/stories15M.bin"
 fetch tokenizer.bin 400000 "$GH/tokenizer.bin"
 echo "model fetch OK -> $DIR"

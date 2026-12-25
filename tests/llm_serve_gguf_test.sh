@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# llm_serve_gguf_test.sh — LM5d acceptance: serve the TinyLlama Q4_K_M GGUF end
+# llm_serve_gguf_test.sh — acceptance: serve the TinyLlama Q4_K_M GGUF end
 # to end off the dedicated model disk (the mainstream GGUF / k-quant format).
 #
 # Boots the inference profile, the base disk, the signed GGUF model disk
 # (build/model-gguf.img, bundle tinyllama-gguf, mounted read-only at /srv/models
-# by LM3b), and a slirp NIC hostfwd'ing host TCP to guest 8080. Logs in, starts
+# by the kernel), and a slirp NIC hostfwd'ing host TCP to guest 8080. Logs in, starts
 # /bin/llmd, and asserts:
 #   - llmd serves from the disk, selects the tinyllama-gguf bundle, and loads the
 #     GGUF k-quant engine (GGUFLlama), and

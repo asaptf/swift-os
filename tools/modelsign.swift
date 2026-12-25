@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// modelsign.swift — host-side Ed25519 signing for model-bundle manifests (I7).
+// modelsign.swift — host-side Ed25519 signing for model-bundle manifests.
 //
 // Subcommands:
 //   keygen <seed-out> <pub-out>      generate a keypair (raw 32-byte files)

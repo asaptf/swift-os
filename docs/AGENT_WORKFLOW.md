@@ -112,9 +112,9 @@ and mostly need to not be eroded.
 ## 6. What must be measured before this is advertised
 
 The positioning rests on a latency and cost claim that is currently
-**unmeasured**. SwiftCube's control plane (SC0–SC9b) is implemented and covered
+**unmeasured**. SwiftCube's control plane is implemented and covered
 host-side by `make swiftcube-test`, but the on-device data-plane wiring is not
-finished: the C6 adapter reports `.unavailable` rather than creating a Cell, so
+finished: the Cell adapter reports `.unavailable` rather than creating a Cell, so
 no instance has yet been started on hardware through the orchestrator. Until
 that lands there is no number to quote.
 

@@ -115,7 +115,7 @@ export formatter can also include `pid=` and `principal=` when available.
 | Level | Letter | Meaning |
 | --- | --- | --- |
 | `debug` | `D` | Verbose diagnostic detail; filtered by default |
-| `info` | `I` | Normal progress, boot milestones, service readiness |
+| `info` | `I` | Normal progress, boot progress, service readiness |
 | `warn` | `W` | Recoverable anomaly or degraded path |
 | `error` | `E` | Operation failed but the system continues |
 | `panic` | `P` | Fatal path; never filtered |
@@ -329,7 +329,7 @@ make test
 - No production central log ingestion service.
 - No per-cell log namespace yet.
 - No high-cardinality metrics or histograms in the logger.
-- Most historical milestone banners still use direct UART output.
+- Most older banners still use direct UART output.
 - Service metrics remain service-specific.
 - `capLogExport` is supported for local ring export but not seeded by default.
 
@@ -340,7 +340,7 @@ should describe them directly.
 
 The implemented logging arc is:
 
-| Milestone | State | Result |
+| Step | State | Result |
 | --- | --- | --- |
 | L0 | Done | Kernel log facade and live UART line shape |
 | L1 | Done | Fixed ring buffer and panic tail dump |
@@ -362,5 +362,5 @@ Future work:
 - integration with future health checks and rollback decisions;
 - richer metrics and tracepoints that share the same source discipline.
 
-Logging work follows the repository milestone rule: build, boot, test, commit,
+Logging work follows the repository rule: build, boot, test, commit,
 then review before the next slice.

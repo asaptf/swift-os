@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# mc_test.sh — MC1 Midnight Commander port acceptance.
+# mc_test.sh — Midnight Commander port acceptance.
 #
 # Boots the base image, logs into the root shell, and runs /bin/mc (the static
 # Midnight Commander, ncurses backend + glib). MC has no plain-text markers (it

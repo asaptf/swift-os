@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_lifecycle_test.sh - C6d: cell lifecycle (resource cap + enumerate + teardown).
+# cell_lifecycle_test.sh - cell lifecycle (resource cap + enumerate + teardown).
 #
-# Logs in as root and lets /bin/cellcapprobe exercise the full C6d lifecycle: create
+# Logs in as root and lets /bin/cellcapprobe exercise the full lifecycle: create
 # a cell with a hard resident-page cap, spawn members until the cap refuses further
 # growth (ENOMEM), enumerate the live members by tag (cell_pids), prove cell_destroy
 # is refused while members live (EBUSY), then release the members (pipe barrier
@@ -30,4 +30,4 @@ guest_expect \
   "cellcapprobe: stale handle to destroyed cell rejected" \
   "cellcapprobe: OK: page cap enforced, members enumerated, cell torn down and CellId reclaimed"
 guest_forbid "cellcapprobe: FAIL:"
-guest_pass "C6d cell resident-page cap enforced, members enumerated + torn down, CellId reclaimed"
+guest_pass "cell resident-page cap enforced, members enumerated + torn down, CellId reclaimed"

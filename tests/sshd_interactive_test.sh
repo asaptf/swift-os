@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# sshd_interactive_test.sh — HC35 interactive PTY shell over SSH.
+# sshd_interactive_test.sh — interactive PTY shell over SSH.
 #
 # Boots the base image (autostarts /bin/sshd) behind a slirp NIC with a hostfwd
 # to guest TCP/22, then a real host OpenSSH client requests a pty + shell

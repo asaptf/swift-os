@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// loader_sha256.h — minimal FIPS 180-4 SHA-256 for the UEFI loader (U1g-3a).
+// loader_sha256.h — minimal FIPS 180-4 SHA-256 for the UEFI loader.
 //
 // Header-only static functions so the exact code the loader runs is also
 // host-tested (tests/loader_sha256_test.c) against the standard vectors. The

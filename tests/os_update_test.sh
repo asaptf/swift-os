@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# os_update_test.sh — OS-4 acceptance: reflash-free OS update over HTTPS.
+# os_update_test.sh — acceptance: reflash-free OS update over HTTPS.
 #
 # The operator path on a RUNNING store-booted box (no Rescue / no dd):
 #   /bin/swupdate os https://host/os.swsys
@@ -33,7 +33,7 @@ BASE="$ROOT/build/base.img"
 USTORE="$ROOT/build/updatestore"
 SYSPACK="$ROOT/build/syspack"
 FIXTURE="$ROOT/build/test-base.img"
-KSLOT="$ROOT/build/kernel-slot.bin"   # OS-1c-3: SWSYS v2 carries the real padded kernel slot
+KSLOT="$ROOT/build/kernel-slot.bin"   # SWSYS v2 carries the real padded kernel slot
 SEED="$ROOT/models/dev-image-signing.seed"
 QEMU="${QEMU:-qemu-system-aarch64}"
 OPENSSL="$(host_tool openssl "${OPENSSL:-}")" || true
@@ -161,7 +161,7 @@ fi
 exec 3>&-
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-4 update over HTTPS — fetch+verify SWSYS, anti-rollback + bad-sig rejected, base staged + activated"
+  echo "PASS: update over HTTPS — fetch+verify SWSYS, anti-rollback + bad-sig rejected, base staged + activated"
   exit 0
 fi
 echo "--- serial ---" >&2

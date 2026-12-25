@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kconfirm_test.sh — U1g-5c acceptance: confirm the booted ESP kernel slot.
+# uefi_kconfirm_test.sh — acceptance: confirm the booted ESP kernel slot.
 #
 # Boot 1: boot the default disk copy (slot A), reach a root shell, and run
 #         /bin/swos-kconfirm. The kernel marks the loader-recorded booted slot

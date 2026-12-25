@@ -180,15 +180,15 @@ deny_rc=$?
 id_rc=$?
 
 "$SSH" "${ssh_common[@]}" -i "$KEY_ALLOW" \
-  root@127.0.0.1 /bin/echo HC6-OK >"$SSHOUT" 2>"$SSHERR" </dev/null
+  root@127.0.0.1 /bin/echo SSHD-EXEC-OK >"$SSHOUT" 2>"$SSHERR" </dev/null
 ssh_rc=$?
 
 "$SSH" "${ssh_common[@]}" -i "$KEY_ALLOW" \
-  root@127.0.0.1 '/bin/echo HC18 "two words" '\''single quoted'\'' back\\slash "" tail' \
+  root@127.0.0.1 '/bin/echo QUOTED "two words" '\''single quoted'\'' back\\slash "" tail' \
   >"$QUOTEOUT" 2>"$QUOTEERR" </dev/null
 quote_rc=$?
 
-printf 'HC15-STDIN\nline-two\n' >"$CATEXPECT"
+printf 'SSHD-STDIN\nline-two\n' >"$CATEXPECT"
 "$SSH" "${ssh_common[@]}" -i "$KEY_ALLOW" \
   root@127.0.0.1 /bin/cat >"$CATOUT" 2>"$CATERR" <"$CATEXPECT"
 cat_rc=$?
@@ -277,11 +277,11 @@ grep -qF "principal=1(root)" "$IDOUT" \
   || { echo "FAIL: /bin/id did not run as root over SSH" >&2; ok=0; }
 [[ "$id_rc" -eq 0 ]] \
   || { echo "FAIL: ssh /bin/id exited with $id_rc, expected 0" >&2; ok=0; }
-grep -qFx "HC6-OK" "$SSHOUT" \
-  || { echo "FAIL: remote stdout was not HC6-OK" >&2; ok=0; }
+grep -qFx "SSHD-EXEC-OK" "$SSHOUT" \
+  || { echo "FAIL: remote stdout was not SSHD-EXEC-OK" >&2; ok=0; }
 [[ "$ssh_rc" -eq 0 ]] \
   || { echo "FAIL: ssh exited with $ssh_rc, expected 0" >&2; ok=0; }
-grep -qFx 'HC18 two words single quoted back\slash  tail' "$QUOTEOUT" \
+grep -qFx 'QUOTED two words single quoted back\slash  tail' "$QUOTEOUT" \
   || { echo "FAIL: quoted remote argv did not round-trip exactly" >&2; ok=0; }
 [[ "$quote_rc" -eq 0 ]] \
   || { echo "FAIL: ssh quoted argv command exited with $quote_rc, expected 0" >&2; ok=0; }

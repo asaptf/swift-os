@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# device_authority_cap_test.sh - C5g guest cannot enumerate or mint device grants.
+# device_authority_cap_test.sh - guest cannot enumerate or mint device grants.
 
 set -u
 
@@ -93,7 +93,7 @@ for marker in \
 done
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: C5g device discovery/claim authority is denied to the guest principal"
+  echo "PASS: device discovery/claim authority is denied to the guest principal"
   exit 0
 fi
 echo "--- serial (device authority probe region) ---" >&2

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kactivate_test.sh — U1g-5d acceptance: flip the active kernel slot from a
+# uefi_kactivate_test.sh — acceptance: flip the active kernel slot from a
 # running system via kernel-state, persisted, and boot the newly-activated slot.
 #
 # Boot 1: boot the default disk copy (active slot A), reach a root shell, run

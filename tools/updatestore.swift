@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// updatestore.swift — build a SWOSBOOT A/B update-store disk image (U1a).
+// updatestore.swift — build a SWOSBOOT A/B update-store disk image.
 //
 // Lays out a writable virtio-blk "update store" disk:
 //
 //   LBA 0     : SWOSBOOT manifest, copy 0
-//   LBA 1     : SWOSBOOT manifest, copy 1 (identical; double-buffer slot for U1b)
+//   LBA 1     : SWOSBOOT manifest, copy 1 (identical; double-buffer slot)
 //   LBA 2..7  : reserved (manifest region padded to 4 KiB)
 //   LBA 8     : slot 0 image  (a full signed SWOSBASE-v3 base image)
 //   LBA 8+|A| : slot 1 image
 //
 // Each slot holds a complete base image (the same artifact `basepack` produces),
-// so the kernel mounts and verifies it through the unchanged I8 path; this tool
+// so the kernel mounts and verifies it through the unchanged signed-image path; this tool
 // neither signs nor hashes — slot authenticity rides on the image's own Ed25519
 // signature. The manifest records which slot is active and which is the
 // known-good fallback, plus a CRC32 the kernel checks before trusting it.
@@ -59,19 +59,19 @@ private func buildManifest(active: Int, fallback: Int,
     putLE32(&m, 20, UInt32(active))
     putLE32(&m, 24, UInt32(fallback))
     putLE32(&m, 28, sequence)
-    // OS-3: anti-rollback floor (default 0). Slot system_version fields stay 0;
+    // Anti-rollback floor (default 0). Slot system_version fields stay 0;
     // the kernel records them when it stages a versioned image.
     putLE64(&m, SwosbootFormat.minSystemVersionOffset, minSystemVersion)
 
     func writeSlot(_ index: Int, lba: UInt64, len: UInt64, gen: UInt32, version: UInt64) {
         let o = SwosbootFormat.slotTableOffset + index * SwosbootFormat.slotEntrySize
         putLE32(&m, o + 0, 1)                              // present
-        putLE32(&m, o + 4, SwosbootFormat.stateUntried)    // state (U1b)
+        putLE32(&m, o + 4, SwosbootFormat.stateUntried)    // state
         putLE64(&m, o + 8, lba)                            // base_lba
         putLE64(&m, o + 16, len)                           // length_sectors
         putLE32(&m, o + 24, gen)                           // generation
-        putLE32(&m, o + 28, 0)                             // attempt_count (U1b)
-        putLE64(&m, o + SwosbootFormat.slotSystemVersionOffset, version) // system_version (OS-3)
+        putLE32(&m, o + 28, 0)                             // attempt_count
+        putLE64(&m, o + SwosbootFormat.slotSystemVersionOffset, version) // system_version
     }
     writeSlot(0, lba: slot0LBA, len: slot0Sectors, gen: slot0Gen, version: slot0Version)
     writeSlot(1, lba: slot1LBA, len: slot1Sectors, gen: slot1Gen, version: slot1Version)
@@ -88,7 +88,7 @@ struct UpdateStoreTool {
         let usageStr = "usage: updatestore <out.img> <active:A|B> <slot-A-image> <slot-B-image>"
             + " [--slot-bytes N] [--min-version N] [--slot-a-version N] [--slot-b-version N]"
         guard args.count >= 5 else { fail(usageStr) }
-        // Optional `--flag N` pairs after the four positional args (OS-3/OS-5).
+        // Optional `--flag N` pairs after the four positional args.
         var slotBytes: UInt64 = 0
         var minSystemVersion: UInt64 = 0
         var slot0Version: UInt64 = 0

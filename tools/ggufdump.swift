@@ -3,7 +3,7 @@
 // ggufdump.swift — host tool that parses a GGUF file with the shared reader
 // (userland/lib/gguf.swift) and prints the header, the llama hyperparameters,
 // the tokenizer summary, and the tensor table (name / shape / ggml type). Used
-// by the LM5a acceptance test to prove the reader understands a real
+// by gguf_dump_test.sh to prove the reader understands a real
 // TinyLlama Q4_K_M GGUF without pulling in any GGUF-specific host library.
 //
 // Usage: ggufdump <model.gguf>

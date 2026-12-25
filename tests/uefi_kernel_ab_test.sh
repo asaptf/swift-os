@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kernel_ab_test.sh — U1g-2 acceptance: the UEFI loader reads the kernel A/B
+# uefi_kernel_ab_test.sh — acceptance: the UEFI loader reads the kernel A/B
 # boot manifest from the ESP, loads the active slot, and rolls back to the other
 # slot when the active one is missing.
 #
@@ -21,7 +21,7 @@ source "$ROOT/scripts/host-tools.sh"
 DISK_IMG="$ROOT/build/swift-os.img"
 KERNELBOOT="$ROOT/build/kernelboot"
 KERNEL_BIN="$ROOT/build/kernel.bin"
-# OS-1c: the ESP slots are the kernel zero-padded to a fixed size; manifests and
+# The ESP slots are the kernel zero-padded to a fixed size; manifests and
 # corrupt-slot fixtures must use the SAME padded image so SHA-256 matches on disk.
 KERNEL_SLOT="$ROOT/build/kernel-slot.bin"
 SIGN_SEED="$ROOT/models/dev-image-signing.seed"
@@ -65,7 +65,7 @@ await() {  # await MARKER [MAXSEC]
 }
 
 drive_args() {  # echoes the QEMU drive args for $WORK + the base disk
-  # U1g-4: ESP/GPT disk on virtio-mmio (so AAVMF and the kernel can both reach it).
+  # ESP/GPT disk on virtio-mmio (so AAVMF and the kernel can both reach it).
   printf '%s\0' -global virtio-mmio.force-legacy=false \
     -drive "file=$WORK,format=raw,if=none,id=esp" \
     -device virtio-blk-device,drive=esp

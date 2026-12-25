@@ -126,12 +126,12 @@ Future driver service loading flow:
 7. Clients communicate with it through handle-based IPC.
 
 Current implementation (2026-12): the virtio-input driver runs entirely in
-userland (`/bin/inputd`, C5h–C5j): it claims a grant with the `.map` right, maps
+userland (`/bin/inputd`): it claims a grant with the `.map` right, maps
 the device MMIO window (`device_mmap`), sets up its virtqueue via `virt_to_phys`,
-and feeds keystrokes to the tty. NS1–NS3 do the same for a secondary NIC
+and feeds keystrokes to the tty. A test service does the same for a secondary NIC
 (`/bin/netsvc`). IRQ endpoints and DMA-window handles are not implemented;
 virtio-blk, the primary NIC and the TCP/IP stack remain in the kernel. The
-earlier C5a-C5f slice, kept as a regression smoke, is a restartable
+earlier smoke, kept as a regression smoke, is a restartable
 driver-service harness and device-discovery check without hardware handoff.
 `/bin/drvsvcdemo` supervises `/bin/drvinputd`, discovers the metadata-only
 `virtio-input-meta.0` registry entry (the inert sibling of the real
@@ -291,13 +291,13 @@ Explicit non-goals for the bring-up filesystem:
 
 ## Boot-time requirements
 
-> **Decision (2026-06-04):** after M8, the boot path gains a UEFI route so the OS can boot from a real
+> **Decision (2026-06-04):** after the first bring-up, the boot path gains a UEFI route so the OS can boot from a real
 > disk image under firmware (target: VirtualBox ARM on Apple Silicon, validated on QEMU+AAVMF), while
 > staying aarch64-only — amd64 remains a non-goal. The `-kernel` direct-boot path stays as a fallback.
-> Runtime hardware discovery (device tree, then UEFI config tables) replaces hardcoded constants
-> starting at M9. See the M9–M13 roadmap in `docs/NOTES.md`.
+> Runtime hardware discovery (device tree, then UEFI config tables) replaces hardcoded constants.
+> See the roadmap in `docs/NOTES.md`.
 
-Boot speed is a primary system quality, not a cosmetic optimization. Each milestone should avoid adding
+Boot speed is a primary system quality, not a cosmetic optimization. Each change should avoid adding
 unbounded work to the path between kernel entry and the first runnable user process.
 
 Design rules:
@@ -418,7 +418,7 @@ process_limit = 64
 
 swift-os deliberately avoids legacy ABIs and compatibility traps, but old research and workstation/server
 operating systems contain ideas that are modern again when stripped down and rebuilt around today's goals.
-These ideas guide interfaces and data model choices, but they do not expand the M0-M8 implementation scope.
+These ideas guide interfaces and data model choices, but they do not expand the scope of the first bring-up.
 
 - **Solaris-style observability.** Build toward lightweight kernel counters, tracepoints, structured event
   buffers, and per-process/per-cell/per-driver accounting. The goal is not full DTrace early on; the goal is
@@ -501,16 +501,16 @@ The long-term syscall shape should prefer `spawn` and explicit inherited handles
 central process primitive. `fork` may be emulated or partially supported for compatibility with selected
 ports, but swift-os should not make copy-on-write Unix process cloning the foundation of its design.
 
-## Isolation model: Cells (implemented as composition — C6)
+## Isolation model: Cells (implemented as composition)
 
-**Status: implemented (C6a–C6e, 2026-06).** swift-os uses capability-based **Cells**: lightweight isolated
+**Status: implemented (2026-06).** swift-os uses capability-based **Cells**: lightweight isolated
 execution domains designed around immutable base images, private tmpfs scratch, explicit capabilities,
 resource accounting, and **userland-supervised lifecycle management** — a composition over a cheap per-process
 `CellId` tag, **NOT a fat in-kernel object** (the deliberate departure from FreeBSD jails / Solaris zones; see
 the Cell-as-composition decision in CAPABILITIES.md §5).
 
 See [CAPABILITIES.md](CAPABILITIES.md) §5–§6 for the handle/capability ABI, the Cell-as-composition decision,
-and the C6a–C6e milestone record (per-cell accounting → creation + spawn-into-cell by handle → namespace root
+and the record of how they were built (per-cell accounting → creation + spawn-into-cell by handle → namespace root
 → resource cap + enumerate + teardown → one-service-per-cell end to end).
 
 Cells are not Docker compatibility. They do not depend on Linux namespaces, cgroups, overlayfs, privileged
@@ -527,29 +527,28 @@ A cell owns or references:
 - lifecycle state (`created`, `running`, `stopping`, `dead`);
 - observability counters and event streams.
 
-What C6 delivered (the bring-up constraints below are now satisfied):
+What exists (the bring-up constraints below are now satisfied):
 
 - the system still boots into the single default/global cell (`globalCell`); cells are created and populated
-  explicitly by a supervisor via `cell_create`/`cell_spawn` (C6b).
-- `ProcessSecurityContext` carries the `CellId` tag; per-cell resource accounting aggregates by it (C6a).
+  explicitly by a supervisor via `cell_create`/`cell_spawn`.
+- `ProcessSecurityContext` carries the `CellId` tag; per-cell resource accounting aggregates by it.
 - VFS lookup is rooted in the process/cell `root` + `cwd` — a cell confines its members to a namespace
-  subtree, reusing the C3 confinement machinery (C6c).
+  subtree, reusing the VFS confinement machinery.
 - process launch is the explicit-handle `cell_spawn(cell, path, argv, inheritedHandles)` shape with a
-  resident-page resource cap (C6b/C6d).
+  resident-page resource cap.
 - a cell's lifecycle (member enumeration + teardown + CellId reclamation) is the supervisor walking the
-  job tree, with the per-process tag as the kernel backstop — no atomic in-kernel destroy (C6d, §5.3).
+  job tree, with the per-process tag as the kernel backstop — no atomic in-kernel destroy (§5.3).
 
-Delivered since: an intra-member resident-page cap and a per-cell handle cap (C7a/C7b), and a persistent
-restart/FDIR cell supervisor (C7c/C7d).
+Delivered since: an intra-member resident-page cap and a per-cell handle cap, and a persistent
+restart/FDIR cell supervisor.
 
 Still postponed (further cell work / Phase 2): per-cell CPU caps, network isolation, OCI image compatibility, image registries, overlay layers, seccomp-like
 policy VMs, multi-user accounting, nested cells, live migration, and SMP-aware resource scheduling.
 
 ## Identity and login model
 
-> **Decision (2026-06-04):** this capability/principal model is the chosen path for the post-M8 login
-> milestone (M12). Traditional Unix `uid==0` authority was explicitly rejected; `/etc/passwd`/`/etc/group`
-> are generated compatibility views only. See the M9–M13 roadmap in `docs/NOTES.md`.
+> **Decision (2026-06-04):** this capability/principal model is the chosen path for login. Traditional Unix `uid==0` authority was explicitly rejected; `/etc/passwd`/`/etc/group`
+> are generated compatibility views only. See the roadmap in `docs/NOTES.md`.
 
 swift-os should not build its security architecture around Unix `/etc/passwd`, `/etc/group`, numeric UIDs,
 or a privileged `root` identity. Those concepts may be exposed later as compatibility views for ported tools,
@@ -575,7 +574,7 @@ Kernel authorization should be based on explicit capabilities and object ownersh
 `uid == 0`. Example capability categories include filesystem rights, console/TTY access, process spawning,
 cell management, clock access, IPC endpoints, and later network rights.
 
-The implemented model (M12/M13):
+The implemented model:
 
 - `/bin/swos-init` is the first user process when present; it starts allowlisted boot services and then
   runs `/bin/console-login` as a child (interactive profile) or supervises services headless (production).
@@ -726,13 +725,13 @@ Hosting build-out priority order (Phase 1/2):
 
 Status (2026-12): the N-series is built. The sans-IO stack (Ethernet, ARP, IPv4/IPv6, ICMP, UDP, TCP, DHCP,
 DNS) and the virtio-net driver run in the kernel behind capability-gated sockets and `poll()`; TLS 1.3 runs in
-userland. The stack runs under SMP behind the S4e network lock, so the "single core" arguments below record the
+userland. The stack runs under SMP behind the network lock, so the "single core" arguments below record the
 original design rationale rather than a current constraint. Still open: moving the stack and the primary NIC
-into userland services (NS1–NS3 prove the pattern on a secondary NIC) and the zero-copy/batching data path
+into userland services (a service on a secondary NIC proves the pattern) and the zero-copy/batching data path
 described below.
 
 swift-os will need TCP/IP to host server and AI workloads (see the AI-hosting and metrics sections
-above). The implementation strategy is decided, but no networking code is built during the M9–M13 arc;
+above). The implementation strategy is decided, but no networking code is built during the hardware and login work;
 networking is the next major arc only after identity/permissions land.
 
 **Decision: write our own stack in Embedded Swift. Do NOT fork the FreeBSD in-kernel stack.** netgraph
@@ -767,11 +766,11 @@ Architecture (matches restartable driver services + capabilities already in this
   all-nodes and solicited-node. See the net-ipv6 section in `docs/NOTES.md` (implemented on the net/ipv6
   branch after the N-series base). **TLS in userland.** (The long-horizon "userland service" model for the
   stack itself is still recorded below; the current bring-up keeps the sans-IO core + driver in-kernel for
-  simplicity, exactly as the N milestones did.)
+  simplicity, exactly as it was first built.)
 
-Indicative future milestone sequence (N-series, after M13; one at a time, each builds/boots/tests):
+Indicative future milestone sequence (N-series; one at a time, each builds/boots/tests):
 
-- **N0 — virtio-net driver service.** Discovered via the M9 HAL; raw frame TX/RX; loopback/host test.
+- **N0 — virtio-net driver service.** Discovered via the HAL; raw frame TX/RX; loopback/host test.
 - **N1 — sans-IO L2/L3.** Ethernet/ARP/IPv4/ICMP as a pure engine; acceptance: `ping` replies.
 - **N2 — UDP + socket syscall surface.** Datagram send/recv wired to the capability-gated service.
 - **N3 — TCP.** sans-IO state machine: handshake, RTO, windows, basic congestion control; host unit
@@ -844,15 +843,15 @@ Design constraints to keep this possible:
 
 Bring-up policy:
 
-- M0-M8 stay single-core and do not implement cloud resize.
-- After M8, memory ballooning is the preferred first step.
+- The first bring-up stays single-core and does not implement cloud resize.
+- After that, memory ballooning is the preferred first step.
 - Later, implement memory hot-add/hot-remove.
 - Much later, after SMP is stable, implement vCPU hotplug.
 
 ## Future hot update model (record, don't build yet)
 
 swift-os should keep a path open for updating drivers and the kernel without rebooting the whole OS, but this
-must not compromise simplicity or early milestone reliability.
+must not compromise simplicity or early reliability.
 
 The preferred driver strategy is **restartable driver services**, not a Linux-style pile of binary kernel
 modules. The kernel keeps the minimal trusted substrate for MMU, interrupts, scheduling, and safe device
@@ -924,6 +923,6 @@ compatibility, a broad kernel-module ABI, and hot kernel updates. (A network sta
 today.)
 
 **SMP and restartable driver services are not non-goals.** The Phase 1 risk remediation roadmap (see
-`docs/RISK_REMEDIATION_ROADMAP.md`) completed the C-arc (explicit handles + IPC), delivered SMP (S0–S5g), and
+`docs/RISK_REMEDIATION_ROADMAP.md`) completed explicit handles + IPC, delivered SMP, and
 moved the virtio-input driver into userland. virtio-blk, the primary NIC driver, and the network stack remain
 in the kernel today.

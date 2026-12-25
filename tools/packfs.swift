@@ -5,7 +5,7 @@ import Foundation
 
 let swosPackedMagic = Array("SWOSBASE".utf8)
 let swosPackedVersion: UInt32 = 2
-// I8: version 3 is the signed layout — each entry carries a 32-byte SHA-256 of
+// Version 3 is the signed layout — each entry carries a 32-byte SHA-256 of
 // its file data (zero for directories), and a 64-byte Ed25519 signature over
 // [header | entries | strings] sits between the string table and the payload.
 // swpkg payloads stay on version 2 (SWPKG_FORMAT.md); the base image is v3.

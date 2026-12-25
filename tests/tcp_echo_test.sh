@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tcp_echo_test.sh — net-c2 acceptance: a native Swift /bin/tcpecho round-trip.
+# tcp_echo_test.sh — acceptance: a native Swift /bin/tcpecho round-trip.
 #
 # Boots with a slirp NIC that hostfwds host TCP 5555 to the guest. After logging
 # in, the shell runs /bin/tcpecho, which opens a TCP socket (net capability),
@@ -141,7 +141,7 @@ grep -qF "$MSG" "$NCOUT" \
   || { echo "FAIL: host did not receive the echoed data back" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /bin/tcpecho TCP round-trip over slirp hostfwd (net-c2 acceptance)"
+  echo "PASS: /bin/tcpecho TCP round-trip over slirp hostfwd"
   exit 0
 fi
 echo "--- serial (tcpecho region) ---" >&2

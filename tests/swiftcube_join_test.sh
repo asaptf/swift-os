@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# swiftcube_join_test.sh — SC2 on-device acceptance (case 8): node join + lease expiry.
+# swiftcube_join_test.sh — on-device acceptance (case 8): node join + lease expiry.
 #
 # Boots swift-os in QEMU with a virtio-net NIC (so the real network stack is up),
 # logs in, and runs /bin/sctld, which executes the SC2 control-plane self-test
@@ -36,8 +36,8 @@ if [[ ! -f "$DTB" ]]; then
 fi
 
 LOG="$(mktemp -t swiftos-sc2.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-sc2-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-sc2-in.XXXXXX)"; mkfifo "$INFIFO"
+PIDFILE="$(mktemp -t swiftos-swiftcube-join-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-swiftcube-join-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
 stop_qemu() {
   if [[ -f "$PIDFILE" ]]; then
@@ -90,13 +90,13 @@ await "SC2: SELFTEST PASS" 240 || drive_fail "/bin/sctld self-test did not pass"
 send_line '/bin/slet'
 await "slet: node identity OK" 60 || drive_fail "/bin/slet identity self-check did not pass"
 # SC3: the reconcile loop + Cell seam compile into slet; the self-check runs the image
-# verifier + C6 adapter on-device. Kernel C6 exists, but the SwiftCube adapter is not yet
-# wired to it (SC3), so it still returns .unavailable and the real Cell path is deferred —
+# verifier + Cell adapter on-device. Kernel Cells exist, but the SwiftCube adapter is not yet
+# wired to it, so it still returns .unavailable and the real Cell path is deferred —
 # assert that honest marker, not a faked Cell.
 await "slet: SC3 reconcile loop" 60 || drive_fail "/bin/slet SC3 cell-seam self-check did not run"
 # SC8: the persistent-volume object + datafs PV provisioning/binding/fencing compile into
 # slet; the self-check runs the VolumeRecord codec, the (app,ordinal) id derivation, and the
-# single-writer/fencing-token logic on-device. The live /data PV-into-Cell path needs C6
+# single-writer/fencing-token logic on-device. The live /data PV-into-Cell path needs Cells
 # (no real Cell to mount into yet), so assert the honest deferred marker, not a faked PV.
 await "slet: SC8 PV record" 60 || drive_fail "/bin/slet SC8 volume-seam self-check did not run"
 
@@ -122,7 +122,7 @@ for marker in \
 done
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: SC2 node join + lease expiry on-device (sctld + slet under Embedded Swift, QEMU)"
+  echo "PASS: node join + lease expiry on-device (sctld + slet under Embedded Swift, QEMU)"
   exit 0
 fi
 echo "--- serial (SC2 region) ---" >&2

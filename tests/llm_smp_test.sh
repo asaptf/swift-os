@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# llm_smp_test.sh — LM2 acceptance: multi-thread matmul under -smp 4.
+# llm_smp_test.sh — acceptance: multi-thread matmul under -smp 4.
 #
 # Boots with processes placed on every CPU, runs /bin/llm, and asserts:
 #   - the matmul pool starts with more than one worker;
@@ -23,7 +23,7 @@ QEMU="${QEMU:-qemu-system-aarch64}"
 SMP_CPUS="${SMP_CPUS:-4}"
 
 if [[ ! "$SMP_CPUS" =~ ^[0-9]+$ ]] || (( 10#$SMP_CPUS < 2 )); then
-  echo "FAIL: SMP_CPUS must be >= 2 for LM2, got '$SMP_CPUS'." >&2
+  echo "FAIL: SMP_CPUS must be >= 2 for this test, got '$SMP_CPUS'." >&2
   exit 2
 fi
 SMP_CPU_COUNT=$((10#$SMP_CPUS))
@@ -92,7 +92,7 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llm'
-await "matmul pool: workers=" 90 || drive_fail "LM2 pool banner missing"
+await "matmul pool: workers=" 90 || drive_fail "matmul pool banner missing"
 await "llm: done" 360 || drive_fail "llm did not finish generating"
 
 send_line 'echo BACK-IN-SHELL'
@@ -120,7 +120,7 @@ grep -qF "BACK-IN-SHELL" <<<"$CLEAN" || fail "did not return to a working shell"
 if [[ "$ok" -eq 1 ]]; then
   WORKERS="$(grep -oE 'matmul pool: workers=[0-9]+' <<<"$CLEAN" | head -1)"
   TPS="$(grep -oE '\([0-9]+ tok/s\)' <<<"$CLEAN" | head -1)"
-  echo "PASS: LM2 multi-thread matmul under -smp $SMP_CPU_COUNT ($WORKERS) ${TPS:+$TPS}, golden output intact"
+  echo "PASS: multi-thread matmul under -smp $SMP_CPU_COUNT ($WORKERS) ${TPS:+$TPS}, golden output intact"
   exit 0
 fi
 echo "--- serial (llm smp region) ---" >&2

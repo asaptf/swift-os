@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // syspack.swift — host tool that packs a kernel image + signed base image into a
-// signed "SWSYS" system-update bundle for reflash-free OS updates (OS-2), and
+// signed "SWSYS" system-update bundle for reflash-free OS updates, and
 // verifies / inspects one.
 //
 // The on-disk format (the trust anchor: Ed25519 signature over the body, plus a
 // monotonic systemVersion) lives in the shared, I/O-free userland/lib/sysbundle.swift
-// so the host packer and the on-box verifier (userland/swupdate.swift, OS-4) can
+// so the host packer and the on-box verifier (userland/swupdate.swift) can
 // never drift. This file owns only the host-side concerns: reading files, building
 // the body, signing it (ed25519Sign), and the CLI.
 //

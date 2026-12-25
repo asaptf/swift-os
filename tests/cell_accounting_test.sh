@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_accounting_test.sh - C6a: per-cell resource accounting domain.
+# cell_accounting_test.sh - per-cell resource accounting domain.
 #
 # Logs in as root and runs /bin/cellstatprobe, which forks N children in globalCell,
 # each blocked on a pipe barrier, and reads SYS_cell_stat around the fork/reap. It
@@ -26,4 +26,4 @@ guest_expect \
   "cellstatprobe: after-reap" \
   "cellstatprobe: OK: per-cell accounting tracks live processes and reclaims reaped charge"
 guest_forbid "cellstatprobe: FAIL:"
-guest_pass "C6a per-cell resource accounting tracked live processes and reclaimed reaped charge"
+guest_pass "per-cell resource accounting tracked live processes and reclaimed reaped charge"

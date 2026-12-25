@@ -47,7 +47,7 @@ specific audience.
 | Choose, run, interpret, and add validation tests | [Testing Guide](TESTING_GUIDE.md) |
 | Operate boot profiles, networking workflows, driver-service smoke, package overlays, and verification gates | [Operations Guide](OPERATIONS_GUIDE.md) |
 | Run and verify virtio-net, host forwarding, DNS, TCP, UDP, TLS, and IPv6 paths | [Networking Guide](NETWORKING_GUIDE.md) |
-| Run, observe, test, and design SwiftOS services and the C5 driver-service/device-authority smoke | [Service Guide](SERVICE_GUIDE.md) |
+| Run, observe, test, and design SwiftOS services and the driver-service/device-authority smoke | [Service Guide](SERVICE_GUIDE.md) |
 | Host TinyStories inference with model bundles, health checks, and metrics | [AI Hosting Guide](AI_HOSTING_GUIDE.md) |
 | Measure resource usage, throughput guards, service metrics, and sizing limits | [Performance And Sizing Guide](PERFORMANCE_GUIDE.md) |
 | Read boot health, service metrics, process snapshots, and log evidence | [Observability Guide](OBSERVABILITY_GUIDE.md) |
@@ -191,7 +191,7 @@ restartable services.
 There is no stable external ABI version number yet. Treat the current syscall
 numbers and structure layouts as the ABI for this repository revision. When the
 ABI is changed, update the headers, the API reference, tests, and the relevant
-milestone notes in the same commit.
+notes in the same commit.
 
 For package metadata, the documented ABI fields are in
 [PACKAGE_MANAGEMENT.md](PACKAGE_MANAGEMENT.md) and

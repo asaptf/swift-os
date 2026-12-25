@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ipc_badge_test.sh — QW4 endpoint-badge acceptance.
+# ipc_badge_test.sh — endpoint-badge acceptance.
 #
 # Boots the base image, logs in, and runs /bin/ipc-badge, which stamps a distinct
 # server-chosen badge into two clients' send handles on otherwise-identical
@@ -114,12 +114,12 @@ grep -qF "BADGE-MIXED-OK" <<<"$clean" \
 grep -qF "BADGE-REUSE-CLEAN-OK" <<<"$clean" \
   || { echo "FAIL: a stale badge bled across endpoint slot reuse" >&2; ok=0; }
 grep -qF "ipc-badge: OK: badges distinguish clients on a shared endpoint" <<<"$clean" \
-  || { echo "FAIL: final QW4 marker missing" >&2; ok=0; }
+  || { echo "FAIL: final badge marker missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: endpoint badges distinguish clients on a shared endpoint (QW4 acceptance)"
+  echo "PASS: endpoint badges distinguish clients on a shared endpoint"
   exit 0
 fi
 echo "--- serial (ipc-badge region) ---" >&2
-sed -n '/ipc-badge\|QW4/,$p' <<<"$clean" | head -80 >&2
+sed -n '/ipc-badge\|BADGE/,$p' <<<"$clean" | head -80 >&2
 exit 1

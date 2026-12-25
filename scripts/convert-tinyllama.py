@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # convert-tinyllama.py — host-side HF -> llama2.c v0 (legacy fp32) converter for
-# the swift-os inference engine (LM4a).
+# the swift-os inference engine.
 #
 # Why Python (not Swift, the project default): the only way to read a Hugging
 # Face Llama checkpoint and undo its RoPE weight permutation is the PyTorch /

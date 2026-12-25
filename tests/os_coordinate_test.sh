@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# os_coordinate_test.sh — OS-1 acceptance: the single coordinated A/B selector.
+# os_coordinate_test.sh — acceptance: the single coordinated A/B selector.
 #
 # This is the only topology where BOTH A/B mechanisms coexist: a UEFI/GPT disk
 # (kernel A/B on the ESP, selected by the loader) PLUS a SWOSBOOT update-store as
-# the base disk (base A/B). OS-1 makes the kernel put the base on the SAME slot
+# the base disk (base A/B). The kernel must put the base on the SAME slot
 # the loader booted the kernel from (read from ESP kernel-state.lastBooted), so
 # kernel and base never drift — one selector drives both.
 #
@@ -25,7 +25,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/host-tools.sh"
 KERNELBOOT="$ROOT/build/kernelboot"
 KERNEL_BIN="$ROOT/build/kernel.bin"
-# OS-1c: ESP kernel slots are padded to a fixed size; a rebuilt manifest must sign
+# ESP kernel slots are padded to a fixed size; a rebuilt manifest must sign
 # the same padded image so the slot verifies on disk.
 KERNEL_SLOT="$ROOT/build/kernel-slot.bin"
 USTORE="$ROOT/build/updatestore"
@@ -107,7 +107,7 @@ await "read-only base mounted from disk" 60 || fail "caseB: coordinated base did
 stop_qemu
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-1 coordinated selector — base follows the loader-booted kernel slot via ESP kernel-state (A and B)"
+  echo "PASS: coordinated selector — base follows the loader-booted kernel slot via ESP kernel-state (A and B)"
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2

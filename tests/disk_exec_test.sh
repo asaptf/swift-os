@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# disk_exec_test.sh - M11d acceptance: exec programs from the packed base image.
+# disk_exec_test.sh - acceptance: exec programs from the packed base image.
 #
 # Attaches build/base.img as a modern virtio-blk disk. The image contains real
 # ELFs under /bin, so the kernel should launch the final busybox shell from
@@ -95,7 +95,7 @@ grep -qF "exec: loaded from disk /bin/ps" "$LOG" || { echo "FAIL: /bin/ps was no
 grep -qE "PID +PPID +STATE +CMD" "$LOG" || { echo "FAIL: ps output missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: busybox and /bin/ps executed from packed base image (M11d acceptance)"
+  echo "PASS: busybox and /bin/ps executed from packed base image"
   exit 0
 fi
 echo "--- serial (disk exec region) ---" >&2

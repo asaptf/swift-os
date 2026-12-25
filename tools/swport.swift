@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swport.swift - host-side ports and recipe bootstrap tool (P6).
+// swport.swift - host-side ports and recipe bootstrap tool.
 
 import Foundation
 

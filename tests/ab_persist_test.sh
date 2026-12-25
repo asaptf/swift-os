@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_persist_test.sh — U1b acceptance: the kernel DURABLY writes the SWOSBOOT
+# ab_persist_test.sh — acceptance: the kernel DURABLY writes the SWOSBOOT
 # boot manifest across reboots. It boots the SAME writable update-store disk
 # three times and asserts the active slot's boot-attempt counter increments
 # 1 -> 2 -> 3, proving virtio-blk write + atomic double-buffered manifest

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swpkg.swift - host-only swift-os package artifact tool (P1).
+// swpkg.swift - host-only swift-os package artifact tool.
 
 import Foundation
 
@@ -179,7 +179,7 @@ private func readPackage(_ url: URL) throws -> (Header, Data, Data, [String: Any
     let data = try Data(contentsOf: url)
     let h = try decodeHeader(data)
     guard h.signatureOffset == 0, h.signatureSize == 0 else {
-        throw ToolError.message("package signatures are reserved for a later milestone")
+        throw ToolError.message("package signatures are not supported yet")
     }
     guard h.manifestOffset == UInt64(pkgHeaderSize), h.payloadOffset == h.manifestOffset + h.manifestSize else {
         throw ToolError.message("bad package section order")

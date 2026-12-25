@@ -161,7 +161,7 @@ Minimum verification:
 ./tests/ab_stage_test.sh
 ./tests/ab_activate_test.sh
 ./tests/ab_confirm_test.sh
-./tests/os_confirm_test.sh   # OS-5 unified confirm + floor bump
+./tests/os_confirm_test.sh   # unified confirm + floor bump
 ```
 
 Rollback is automatic for the checked base-image A/B path when a trial slot

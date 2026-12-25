@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# datafs_sqlite_test.sh — D3 acceptance: a SQLite database on /data survives reboot.
+# datafs_sqlite_test.sh — acceptance: a SQLite database on /data survives reboot.
 #
 # The headline of the persistent-storage arc. Boots the base image (with the
 # baked-in sqlite3 shell) plus a writable data disk, logs in, creates a table and
@@ -164,5 +164,5 @@ send 'exit'
 sleep 0.3
 stop_qemu
 
-echo "PASS: SQLite database on /data survived reboot (D3 acceptance)"
+echo "PASS: SQLite database on /data survived reboot"
 exit 0

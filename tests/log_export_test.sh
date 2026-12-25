@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# log_export_test.sh — L5 acceptance: userland log tail export/stats are gated
+# log_export_test.sh — acceptance: userland log tail export/stats are gated
 # by capLogExport and produce stable local diagnostics when granted.
 #
 # Uses a dedicated base image whose root login shell is /bin/logtail-probe so

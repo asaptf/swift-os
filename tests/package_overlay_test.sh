@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# package_overlay_test.sh - P2 acceptance: mount and execute a package payload.
+# package_overlay_test.sh - acceptance: mount and execute a package payload.
 #
 # The test boots with the base image plus a pkghello package payload image, then
 # logs in and runs /usr/bin/pkghello from the mounted package namespace.
@@ -98,7 +98,7 @@ grep -qF "read-only base mounted from disk" "$LOG" || { echo "FAIL: base was not
 grep -qF "pkghello: hello from package overlay" "$LOG" || { echo "FAIL: pkghello output missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /usr/bin/pkghello executed from package payload overlay (P2 acceptance)"
+  echo "PASS: /usr/bin/pkghello executed from package payload overlay"
   exit 0
 fi
 echo "--- serial (package overlay region) ---" >&2

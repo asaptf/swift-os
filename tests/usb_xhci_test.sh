@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# usb_xhci_test.sh — USB M1 acceptance: bring up the xHCI controller over PCIe
+# usb_xhci_test.sh — acceptance: bring up the xHCI controller over PCIe
 # and detect an attached USB keyboard.
 #
 # Boots the kernel on QEMU `virt` with a real xHCI controller (`-device
-# qemu-xhci`) and a USB keyboard plugged into it (`-device usb-kbd`). The USB M1
+# qemu-xhci`) and a USB keyboard plugged into it (`-device usb-kbd`). The
 # probe finds the controller through the PCIe ECAM window, resets and runs it,
 # then scans the root-hub ports. Success means the controller reached the
 # running state AND the keyboard was seen on a port — proving we drove real xHCI
@@ -66,7 +66,7 @@ grep -qF "usb: xHCI up" "$LOG"        || { echo "FAIL: xHCI controller did not r
 grep -qF "usb: device connected on xHCI port" "$LOG" || { echo "FAIL: USB keyboard not detected on any port" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: xHCI brought up over PCIe, USB keyboard detected (USB M1 acceptance)"
+  echo "PASS: xHCI brought up over PCIe, USB keyboard detected"
 else
   echo "----- guest log -----" >&2
   grep -E "usb:|platform:|panic" "$LOG" >&2 || true

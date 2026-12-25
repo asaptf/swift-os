@@ -311,7 +311,7 @@ The syscall numbers below must match `userland/lib/syscall.h` and
 | 113 | `kernel_install_write` | `buf`, `count` | 0 or negative error (append kernel-image bytes to the inactive ESP slot; needs `capConsole`) |
 | 114 | `kernel_install_commit` | `entry` | 0 or negative error (verify hash + per-slot signature and write the signed manifest entry; needs `capConsole`) |
 | 115 | `kernel_install_abort` | none | 0 or negative error (discard an in-progress kernel install; needs `capConsole`) |
-| 116 | `recovery_mode` | none | 1 if the kernel booted in recovery mode (K4), else 0 |
+| 116 | `recovery_mode` | none | 1 if the kernel booted in recovery mode, else 0 |
 | 117 | `get_winsize` | none | `(rows<<16)|cols` of the framebuffer text console (0 if serial-only); backs `ioctl(TIOCGWINSZ)` |
 | 118 | `mount` | `selector`, `mountpoint`, `flags` | 0 or negative error (runtime capability-gated datafs mount; needs `capConsole`) |
 | 119 | `unmount` | `mountpoint` | 0 or negative error (tear down a runtime graft and release the datafs slot; needs `capConsole`) |
@@ -571,7 +571,7 @@ A **Cell** is a userland-supervisor composition over a cheap per-process `CellId
 tag — an isolation + resource-accounting domain assembled from primitives that
 already exist (a process tree, the handle table, a VFS namespace root, and
 per-domain accounting), **not** a fat in-kernel object. See
-[CAPABILITIES.md](CAPABILITIES.md) §5 for the design decision and the C6/C7 arc.
+[CAPABILITIES.md](CAPABILITIES.md) §5 for the design decision and the history of Cells.
 
 `userland/lib/swift_user.h` exposes the cell control surface for Embedded Swift
 supervisors:
@@ -595,30 +595,29 @@ int  swiftos_cell_destroy(int cell_fd);
 ```
 
 The caps are enforced kernel-side: the resident-page cap is checked both at
-spawn-into-cell time (C6d) and at every per-process growth site (C7a — `sbrk`,
+spawn-into-cell time and at every per-process growth site (`sbrk`,
 anon `mmap`/`mprotect` commit, shared-frame map), and the handle cap is enforced
-at the user-facing handle constructors (C7b — refused with `EMFILE`). A supervisor
+at the user-facing handle constructors (refused with `EMFILE`). A supervisor
 can drive deterministic, page-granular heap growth in a hosted workload with the
 heap bridge `swiftos_sbrk` (the previous-break primitive alongside
 `swiftos_heap_break`).
 
-The persistent restart/FDIR pattern (C7c) and a real in-tree service hosted in a
-cell (C7d, `/bin/kv` over pipes) are shown in `userland/cell-supervisor.swift` and
+The persistent restart/FDIR pattern and a real in-tree service hosted in a
+cell (`/bin/kv` over pipes) are shown in `userland/cell-supervisor.swift` and
 `userland/cell-kv-supervisor.swift`; assembly + one-service-per-cell is
 `userland/cellsvcprobe.swift`. Acceptance: `make cell-service-test`,
 `make cell-supervisor-test`, `make cell-kv-supervisor-test`.
 
 ## Device Grants
 
-C5b added an opaque device-handle scaffold for restartable driver services, and
-C5c connects that scaffold to real virtio-input discovery when QEMU exposes a
-`virtio-keyboard-device`. C5d keeps the virtio-mmio location visible as
-non-authoritative metadata through the public device-info ABI. C5h–C5j turned
-`virtio-input.0` into a real MMIO grant: the supervised userland driver
+A device grant is an opaque handle to a discovered device. With a QEMU
+`virtio-keyboard-device` attached, the virtio-mmio location is visible as
+non-authoritative metadata through the public device-info ABI.
+`virtio-input.0` is a real MMIO grant: the supervised userland driver
 (`/bin/svc-input`, then `/bin/inputd`) maps the window with `device_mmap`,
 resolves DMA addresses with `virt_to_phys`, owns the virtqueue, and feeds the tty
 through `tty_inject`; the kernel no longer drives the device. The metadata-only
-C5e path lives on in an inert sibling grant, `virtio-input-meta.0`, over the same
+path lives in an inert sibling grant, `virtio-input-meta.0`, over the same
 transport window: `drvsvcdemo` claims it, checks the manifest metadata, surfaced
 virtio-mmio base/length, and withheld authority mask, transfers the handle to
 `/bin/drvinputd`, and reclaims it after service exit. Headless boots without an
@@ -633,7 +632,7 @@ The registry publishes these grant names:
 | `virtio-input-meta.0` | yes | metadata only (`SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`) |
 | `pseudo-input.0` | yes | metadata only; registered instead of the two above when no input device exists |
 | `virtio-net.0` | no (claim by name) | MMIO grant; the in-kernel net driver keeps operating this NIC |
-| `virtio-net.1` | no (claim by name) | MMIO grant for a second NIC, driven entirely by the userland net driver (NS2/NS3) |
+| `virtio-net.1` | no (claim by name) | MMIO grant for a second NIC, driven entirely by the userland net driver |
 
 There are no IRQ or DMA-window grants: userland drivers poll, and
 `virt_to_phys` is the only DMA-related primitive.
@@ -665,7 +664,7 @@ Contract:
   device fd when the platform exposes one. `kind` is
   `SWIFTOS_DEVICE_KIND_VIRTIO_INPUT`, `bus` is
   `SWIFTOS_DEVICE_BUS_VIRTIO_MMIO`, `mmio_base`/`mmio_len` identify the transport
-  window, and `SWIFTOS_DEVICE_FLAG_DISCOVERED` (also exported as the C5d
+  window, and `SWIFTOS_DEVICE_FLAG_DISCOVERED` (also exported as the
   `SWIFTOS_DEVICE_FLAG_DISCOVERED_MMIO` alias) is set.
 - `device_claim("pseudo-input.0", &info)` remains the headless fallback when no
   real input device is discovered.
@@ -760,8 +759,6 @@ by `make mmio-grant-test`, `make userland-driver-test`, and
 `make tty-inject-test`. `make driver-service-test` validates the discovery
 metadata, withheld-authority envelope, handoff, busy-claim, and release markers
 under `-smp 4`.
-`make driver-service-test` and `make driver-service-test` remain
-compatible aliases for the same harness.
 
 ## Terminal API
 
@@ -1012,7 +1009,7 @@ Behavior:
 - Endpoint receive requires read rights.
 - Moving or importing a handle through an endpoint requires transfer rights where
   enforced by the endpoint policy.
-- **Rights attenuation (QW5).** The handle installed in the receiver gets
+- **Rights attenuation.** The handle installed in the receiver gets
   `effective = held ∩ requested_rights` — a fresh, attenuated handle. A grant can
   only narrow the sender's authority, never widen it. Pass
   `SWIFTOS_RIGHTS_ALL_INHERIT` to grant everything held (the identity intersection).
@@ -1101,7 +1098,7 @@ Behavior:
 
 ### Shared-memory ring (`shmring_create` / `shmring_map` / `shmring_close`)
 
-LA3 adds a single-producer/single-consumer shared-memory data path for IPC that
+The shared-memory ring is a single-producer/single-consumer shared-memory data path for IPC that
 moves payloads with no syscall per record — the prerequisite for relocating the
 network stack to a userland service, and reusable by the Node.js / AI data
 planes. A channel owns N physically-contiguous pages laid out as a full-duplex
@@ -1459,7 +1456,7 @@ struct swiftos_ps_entry {
 
 `sysinfo(buffer, capacity)` writes a system stats blob for `/bin/top` and other
 observability tools. A capacity of 0 requests the legacy 64-byte layout.
-A capacity of at least 200 bytes requests the full S5 layout with per-CPU timer
+A capacity of at least 200 bytes requests the full layout with per-CPU timer
 and idle counters.
 
 The first 64 bytes are stable:
@@ -1596,7 +1593,7 @@ int swiftos_mount(const char *selector, const char *mountpoint, unsigned long fl
 int swiftos_unmount(const char *mountpoint);
 ```
 
-`swiftos_mount` and `swiftos_unmount` implement the V3 runtime datafs graft
+`swiftos_mount` and `swiftos_unmount` implement the runtime datafs graft
 path. `selector` names a volume by 32-hex UUID or label; `mountpoint` must be
 `/mnt/<name>`. `flags` combines `SWIFTOS_MOUNT_RO`, `SWIFTOS_MOUNT_PERSIST`, and
 `SWIFTOS_MOUNT_FORMAT_IF_BLANK` from `userland/lib/syscall.h`. Both need
@@ -1689,7 +1686,7 @@ int swiftos_recovery_mode(void);
 ```
 
 `swiftos_recovery_mode` reports whether the kernel booted with the recovery
-command line (K4). In recovery mode, `console-login` and `/bin/passwd`
+command line. In recovery mode, `console-login` and `/bin/passwd`
 authenticate against the read-only base identity store only and ignore any
 credential overlay on `/data`.
 
@@ -2044,7 +2041,7 @@ one booting acceptance path:
 
 Documentation must move with the code. If a syscall number, structure layout,
 constant, or bridge helper changes, update this reference, the relevant guide,
-and the acceptance test in the same milestone.
+and the acceptance test in the same change.
 
 ## Error Codes
 

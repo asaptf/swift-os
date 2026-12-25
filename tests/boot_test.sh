@@ -5,7 +5,7 @@
 # every required substring appears within a timeout. The kernel keeps running
 # (it waits at the login prompt), so we poll the log and then kill QEMU.
 #
-# Required strings cover M6 (ELF load + exit) and M8a (argv delivery). Override
+# Required strings cover ELF load + exit and argv delivery. Override
 # the list with EXPECTS (newline-separated) if needed.
 
 set -u
@@ -215,7 +215,7 @@ if [[ "$found" -eq 1 ]]; then
 fi
 
 if [[ "$found" -eq 2 ]]; then
-    echo "FAIL: forbidden C2 line seen. Serial log was:" >&2
+    echo "FAIL: forbidden line seen. Serial log was:" >&2
     echo "---------------------------------------------" >&2
     cat -v "$LOG" >&2
     echo "---------------------------------------------" >&2

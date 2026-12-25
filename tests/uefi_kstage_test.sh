@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kstage_test.sh — U1g-4c acceptance: the kernel writes the inactive kernel
+# uefi_kstage_test.sh — acceptance: the kernel writes the inactive kernel
 # slot on the ESP (FAT32) in place, verified.
 #
 # Setup: a disk copy whose INACTIVE slot (kernelB.bin; the manifest is active=A)
@@ -21,7 +21,7 @@ source "$ROOT/scripts/host-tools.sh"
 DISK_IMG="$ROOT/build/swift-os.img"
 BASE="$ROOT/build/base.img"
 KERNEL_BIN="$ROOT/build/kernel.bin"
-# OS-1c: ESP slots are the kernel padded to a fixed size; the corrupt slot-B
+# ESP slots are the kernel padded to a fixed size; the corrupt slot-B
 # fixture must match that size so swos-kstage's same-size in-place copy applies.
 KERNEL_SLOT="$ROOT/build/kernel-slot.bin"
 QEMU="${QEMU:-qemu-system-aarch64}"

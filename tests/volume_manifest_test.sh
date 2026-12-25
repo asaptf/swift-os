@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# volume_manifest_test.sh — V2b acceptance: the declarative mount manifest
+# volume_manifest_test.sh — acceptance: the declarative mount manifest
 # /data/.system/mounts drives where labeled volumes mount, with guardrails.
 #
-# Boot 1 (no manifest): the "media"-labeled disk auto-mounts at /mnt/media (V2a
+# Boot 1 (no manifest): the "media"-labeled disk auto-mounts at /mnt/media (the
 #   default). A file is written under it, then a manifest `media /mnt/store` is
 #   created on /data.
 # Boot 2 (manifest present): the manifest is authoritative — the media disk now
@@ -123,5 +123,5 @@ send 'cat /etc/motd >/dev/null 2>&1 && echo V2B-ETC-OK-b3'
 await "V2B-ETC-OK-b3" 30 || fail "boot 3: /etc was overmounted/clobbered by the manifest"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: mount manifest remaps by label + /mnt-only guardrail refuses bad mountpoints (V2b acceptance)"
+echo "PASS: mount manifest remaps by label + /mnt-only guardrail refuses bad mountpoints"
 exit 0

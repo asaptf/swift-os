@@ -29,7 +29,7 @@ SwiftOS uses three test shapes:
 | Test shape | What it proves | Example |
 | --- | --- | --- |
 | Host unit test | Pure algorithms, parsers, formats, and low-level libraries | `tests/net_test.swift` |
-| Static guard | Source-level invariants and milestone contracts | `tests/smp_release_guard_test.sh` |
+| Static guard | Source-level invariants and contracts | `tests/smp_release_guard_test.sh` |
 | QEMU acceptance test | Boot, userland, VFS, networking, packages, services, and devices | `tests/boot_test.sh` |
 
 The primary full gate is:
@@ -42,7 +42,7 @@ It builds the kernel and key artifacts, runs host-side Swift tests, boots QEMU
 through direct and UEFI paths, exercises networking and package flows, and runs
 the current user-visible command and service checks.
 It also runs a full-gate coverage guard so memory/resource, hardware/SMP,
-security/isolation, network, package, update/rollback, C5, and UEFI coverage
+security/isolation, network, package, update/rollback, driver-service, and UEFI coverage
 cannot silently fall out of the shipped gate.
 
 Heavy optional app/shell ports (ncurses, GLib, Midnight Commander, bash, zsh)
@@ -74,7 +74,7 @@ touches shared behavior or a release candidate.
 | Package or ports workflow | Matching package/ports make target | Repository metadata, package-store activation, or seed catalog changes |
 | Optional heavy app/shell ports (ncurses, GLib, MC, bash, zsh) | `make ports-test` (or a focused `make ncurses-test` / `glib-test` / `mc-test` / `bash-test` / `zsh-test`) | Runtime shim, newlib syscalls, or those port build scripts change |
 | Update-store or kernel-slot workflow | Matching `ab_*` or `uefi_k*` test | Boot selection, rollback, or release-candidate policy changes |
-| Security boundary | Focused capability, handle, mmap, package, or C5 test | The boundary touches syscall, VFS, process, or driver-service internals |
+| Security boundary | Focused capability, handle, mmap, package, or driver-service test | The boundary touches syscall, VFS, process, or driver-service internals |
 | Release candidate | `make test` plus the deployment validation matrix; run `make ports-test` when those ports matter to the candidate | Always |
 
 ## Quick Start
@@ -211,13 +211,13 @@ Current full-gate coverage includes:
 - VFS, disk exec, console login, capability enforcement, redirection, core
   commands, busybox shell, `vi`, `top`, threads, mmap, packages, LLM
   serving, and SSHD SFTP.
-- C6/C7 Cells: accounting, namespace roots, caps, teardown, and supervision.
-- C5 driver-service/device-authority readiness, including restartable
+- Cells: accounting, namespace roots, caps, teardown, and supervision.
+- Driver-service/device-authority readiness, including restartable
   supervision, device grant transfer, discovery metadata, authority
   withholding, metadata-only rights, and guest denial before grant minting.
 - Framebuffer/input smoke.
 - Full-gate coverage guard for the required stability, hardware, security,
-  update, package, network, C5, and SMP categories.
+  update, package, network, driver-service, and SMP categories.
 
 If `make test` fails, keep the first failing command and its log. Do not keep
 rerunning the whole suite before understanding the first failure.
@@ -331,9 +331,9 @@ Run the narrowest test that proves the path you changed.
 | Device authority envelope | `make driver-service-test` |
 | Metadata-only device grant rights | `make device-rights-test` |
 | Device discovery/claim capability gate | `make device-authority-cap-test` |
-| C5 aggregate driver-service readiness | `make device-authority-test` |
+| Aggregate driver-service readiness | `make device-authority-test` |
 | Phase 1 roadmap/test alignment | `make phase1-roadmap-test` |
-| SMP readiness | `make smp-readiness-test`, `make smp-readiness-test`, or the active milestone target |
+| SMP readiness | `make smp-readiness-test` |
 
 When a focused test passes but the full gate fails, the failure is probably in a
 neighboring subsystem or in integration ordering. Keep both results.
@@ -562,23 +562,17 @@ make el0-fault-backtrace-test
 make qemu-virt-hardware-map-test
 make smp-cpu-utilization-test
 make smp-readiness-test
-make smp-state-audit
-make smp-readiness-test
-make driver-service-test
-make driver-service-test
-make driver-service-test
 make driver-service-test
 make device-rights-test
 make device-authority-test
 make swpkg-header-integrity-test
 ```
 
-Use the active roadmap milestone to choose the exact target. `smp-release-contract`
+Pick the target that covers the change. `smp-release-contract`
 is the review-facing alias for `smp-release-guard`; `smp-state-audit` is the narrow
-state-audit target. For broad SMP readiness, `make smp-readiness-test` covers the S0/S1
-foundation gates and `make smp-readiness-test` runs the kernel self-tests and the per-CPU
-utilization gate.
-For broad C5 driver-service/device-authority readiness, use `make device-authority-test`.
+state-audit target. For broad SMP readiness, `make smp-readiness-test` runs
+the static gates, the kernel self-tests, and the per-CPU utilization gate.
+For broad driver-service/device-authority readiness, use `make device-authority-test`.
 
 ## Self-Tests Inside The Kernel
 

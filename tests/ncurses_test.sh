@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ncurses_test.sh — NC1 ncurses port acceptance.
+# ncurses_test.sh — ncurses port acceptance.
 #
 # Boots the base image, logs into the root shell, and runs /bin/ncdemo, which
 # links the cross-built static libncurses.a. The demo resolves its terminal

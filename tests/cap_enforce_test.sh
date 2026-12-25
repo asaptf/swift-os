@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cap_enforce_test.sh — M13 acceptance: VFS access is checked against the
+# cap_enforce_test.sh — acceptance: VFS access is checked against the
 # process capability mask.
 #
 # Logs in as `guest`, whose principal has only capSpawn (no capFsRead /
@@ -94,7 +94,7 @@ grep -qF "can't open '/'" "$LOG"      || { echo "FAIL: listing / was not denied"
 grep -qF "principal=3 session=3 caps=0x2" "$LOG" || { echo "FAIL: /bin/id did not report the guest context" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: VFS enforced capabilities — capless guest denied FS reads (M13 acceptance)"
+  echo "PASS: VFS enforced capabilities — capless guest denied FS reads"
   exit 0
 fi
 echo "--- serial (guest session) ---" >&2

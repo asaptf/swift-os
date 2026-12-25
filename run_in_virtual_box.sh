@@ -10,7 +10,7 @@
 #   3. runs:  make disk
 #             VBoxManage convertfromraw build/swift-os.img build/swift-os.vdi --format VDI
 #
-# Target host: macOS on Apple Silicon (VirtualBox ARM is the M10.5 validation
+# Target host: macOS on Apple Silicon (VirtualBox ARM is the validation
 # target). See docs/VIRTUALBOX.md for creating the VM and capturing the console.
 #
 # Flags:

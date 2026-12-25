@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_create_test.sh - C6b: cell creation + spawn-into-cell.
+# cell_create_test.sh - cell creation + spawn-into-cell.
 #
 # Logs in as root and lets /bin/cellcreateprobe act as a minimal cell supervisor. It
 # refuses a spawn into a fd that is not a cell control handle, creates a cell
@@ -28,4 +28,4 @@ guest_expect \
   "cellcreateprobe: after-reap" \
   "cellcreateprobe: OK: cell created, child charged to it (not globalCell), and reclaimed on reap"
 guest_forbid "cellcreateprobe: FAIL:"
-guest_pass "C6b cell created, child charged to the new cell (not globalCell), reclaimed on reap"
+guest_pass "cell created, child charged to the new cell (not globalCell), reclaimed on reap"

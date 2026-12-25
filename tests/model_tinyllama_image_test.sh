@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# model_tinyllama_image_test.sh — LM4b host acceptance for the real-model disk.
+# model_tinyllama_image_test.sh — host acceptance for the real-model disk.
 #
-# Same packed-SWOSBASE model disk as LM3a (model_image_test.sh), but carrying the
+# Same packed-SWOSBASE model disk as the test disk (model_image_test.sh), but carrying the
 # TinyLlama-1.1B Q8 bundle instead of the stories15M proof. This host check (no
 # QEMU) verifies the image was built correctly: a valid signed SWOSBASE packed FS,
 # big enough to actually hold the ~1.1 GB model, carrying the tinyllama bundle
 # entries + the provenance sentinel. The Ed25519 image signature is verified by
-# the kernel at mount time (LM3b), like the base image.
+# the kernel at mount time, like the base image.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

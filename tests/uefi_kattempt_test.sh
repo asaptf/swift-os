@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kattempt_test.sh — U1g-5a acceptance: the loader DURABLY records a per-slot
+# uefi_kattempt_test.sh — acceptance: the loader DURABLY records a per-slot
 # kernel boot-attempt counter on the ESP (its first EFI write).
 #
 # Boots the SAME writable disk copy three times under AAVMF (ESP on virtio-mmio,

@@ -8,7 +8,8 @@ code itself. `make kernel-style-test` checks the parts a program can check.
 
 Milestone codes (`S4a`, `C5b`, `U1d`) belong in [NOTES.md](NOTES.md) and in commit
 messages. A reader of the code does not know them and should not have to. This holds
-for the programs in `userland/` too, and the check covers them.
+for the programs in `userland/`, for tests, scripts, host tools and make targets too, and
+the check covers them.
 
 | Instead of | Write |
 | --- | --- |

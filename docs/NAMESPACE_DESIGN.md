@@ -38,7 +38,7 @@ they exist in [`kernel/vfs/vfs.swift`](../kernel/vfs/vfs.swift) and
   unconfined paths reset the slot to `0`.
 - **Enforcement is pervasive, not advisory.** `confineRootForCurrentProcess()`
   and `confinedAllows(_)` feed confinement checks into `vfsOpen` and into the
-  mutating and stat paths. This is the **C3** capability described in
+  mutating and stat paths. This is the confinement capability described in
   [Capabilities](CAPABILITIES.md) §6.
 
 What is **missing** for true per-process namespaces is the structure underneath:
@@ -48,7 +48,7 @@ What is **missing** for true per-process namespaces is the structure underneath:
   is a single shared graph. The existing mount machinery grafts into that
   **one tree**: `buildBaseFromDisk`, `mountPackageImages`, and `vfsMountDataFs`
   attach the base image, package images, and the `/data` datafs tier at boot,
-  and the runtime, capability-gated `mount`/`unmount` syscalls (118/119, V3,
+  and the runtime, capability-gated `mount`/`unmount` syscalls (118/119,
   `vfsMount`/`vfsUnmount`) graft further datafs volumes at `/mnt/<name>`. Every
   graft is global: there is no `(namespaceId, mountpoint) → subtree` mapping and
   no per-process view divergence.
@@ -97,7 +97,7 @@ Three pieces, sketched as a proposal — not a build plan.
    diagnostic convention** — e.g. how `ps`, logs, or a shell prompt might render
    a confined process's root — and **not** as a kernel parsing rule. The kernel
    never parses `::` to grant or restrict access. Authority stays
-   capability/handle-based (C1–C3 and handles remain the only authority); the
+   capability/handle-based (capabilities and handles remain the only authority); the
    syntax is cosmetic naming for humans and tools, never a security boundary.
    Path strings neither grant nor restrict reach.
 
@@ -111,9 +111,9 @@ wired now.
 ## Relationship to existing docs
 
 [Capabilities](CAPABILITIES.md) already covers the surrounding picture: §6
-documents the C3 object-scoped confinement summarized above, and the **Cells**
+documents the object-scoped confinement summarized above, and the **Cells**
 discussion (§5, including §5.4 on the `CellId` tag) covers the per-cell
-namespace root and resource domain that C6/C7 delivered. Its §5.2 notes that
+namespace root and resource domain that Cells delivered. Its §5.2 notes that
 "the **namespace** already lives per-process (cwd/root in `vfs.swift`)". This
 note does not restate that; it points
 to it and focuses specifically on the mount-table + per-process-root

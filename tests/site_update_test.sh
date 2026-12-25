@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# site_update_test.sh — SU-C acceptance: reflash-free site update over SSH.
+# site_update_test.sh — acceptance: reflash-free site update over SSH.
 #
 # The full operator path on a RUNNING box (no Rescue / no dd):
 #   operator --(SSH, pinned key)--> /bin/swupdate site https://host/bundle.swsite
@@ -167,5 +167,5 @@ start_nginx
 poll_for "$WORK/body2" "$NEWMARK" 60 || fail "updated content did NOT survive reboot"
 echo "ok: SSH-applied content survived reboot"
 
-echo "PASS: reflash-free site update over SSH (fetch+verify+swap) + persistence (SU-C)"
+echo "PASS: reflash-free site update over SSH (fetch+verify+swap) + persistence"
 exit 0

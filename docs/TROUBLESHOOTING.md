@@ -760,11 +760,11 @@ path, not as a throughput target.
 
 ### `make driver-service-test` Fails
 
-The C5 gate boots QEMU with `SMP_CPUS=4` and `virtio-keyboard-device`, starts
+The gate boots QEMU with `SMP_CPUS=4` and `virtio-keyboard-device`, starts
 `/bin/drvsvcdemo`, expects `/bin/drvinputd` to recover across two generations,
-and validates the discovered `virtio-input-meta.0` device grant plus C5d/C5e
+and validates the discovered `virtio-input-meta.0` device grant plus its
 metadata and withheld-authority markers. `virtio-input-meta.0` is the
-metadata-only sibling of `virtio-input.0`; since C5h, `virtio-input.0` itself is
+metadata-only sibling of `virtio-input.0`; `virtio-input.0` itself is
 mappable and goes to the userland keyboard driver. The test starts the
 demo from a root shell. Rebuild the normal prerequisites and run the focused gate:
 

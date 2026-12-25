@@ -36,7 +36,7 @@ Current supported support targets:
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, `./tests/uefi_krollback_test.sh` |
 | LLM local and serving inference paths | `./tests/llm_run_test.sh`, `./tests/llm_serve_test.sh` |
 | Driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` or aggregate `make device-authority-test` |
-| SMP readiness | milestone-specific SMP targets from [RISK_REMEDIATION_ROADMAP.md](RISK_REMEDIATION_ROADMAP.md), starting with `make smp-readiness-test` and the aggregate S5 gate `make smp-readiness-test` |
+| SMP readiness | `make smp-readiness-test` |
 
 Current non-support targets:
 
@@ -86,7 +86,7 @@ Then run the narrowest acceptance test that proves the failing path:
 | Kernel-image A/B ESP slots | `./tests/uefi_kernel_ab_test.sh`, then `./tests/uefi_kstage_test.sh`, `./tests/uefi_kactivate_test.sh`, `./tests/uefi_kattempt_test.sh`, `./tests/uefi_kconfirm_test.sh`, or `./tests/uefi_krollback_test.sh` for runtime staging, boot-state persistence, confirmation, and rollback |
 | UEFI boot | `UEFI_BOOT=disk ./tests/uefi_boot_test.sh` |
 | Driver-service/device-authority smoke (`-smp 4`) | `make driver-service-test` or aggregate `make device-authority-test` |
-| SMP readiness | `make smp-readiness-test`, `make smp-readiness-test`, or the active milestone target |
+| SMP readiness | `make smp-readiness-test` |
 
 If the narrow test passes, record that too. It narrows the problem and prevents
 the next person from retesting the wrong layer.
@@ -109,7 +109,7 @@ that failed, and the first failing line.
 | Package install or repository failure | Package fixture output and `/bin/pkg` transcript | Matching package test from [Package Guide](PACKAGE_GUIDE.md) |
 | Base-image A/B update failure | Stage, activate, confirm, rollback test logs as applicable | `./tests/ab_stage_test.sh`, `./tests/ab_activate_test.sh`, `./tests/ab_confirm_test.sh`, `./tests/ab_rollback_test.sh` |
 | Kernel-slot update failure | ESP build output, loader log, `kernel-state` context if available | Matching `uefi_k*` test from [Update And Rollback Guide](UPDATE_GUIDE.md) |
-| Driver-service/device-authority failure | C5 test output and markers around `drvsvc:` | `make driver-service-test` |
+| Driver-service/device-authority failure | Test output and markers around `drvsvc:` | `make driver-service-test` |
 | Documentation mismatch | `make docs-test` output and the exact guide section | `git diff --check`, `make docs-test` |
 
 Example support bundle for a networking issue:
@@ -227,7 +227,7 @@ Exit QEMU serial with `Ctrl-A X`.
 
 This command boots the normal kernel, so the lines of the self-tests (`log: recent`,
 `LOG-EXPORT-BEGIN`, `selftest: ...`) do not appear. Use `make boot-test` when you need
-them: it boots `build/kernel-selftest.elf`. The C5 driver-service lines come from
+them: it boots `build/kernel-selftest.elf`. The driver-service lines come from
 `/bin/drvsvcdemo`.
 
 For network services, include the host client output and the serial log:
@@ -253,12 +253,12 @@ These markers help locate the failing subsystem.
 | `llmd: generation 2 rejected (model size/sha256 mismatch)` | Deliberately corrupt model generation was rejected |
 | `llmd: bundle stories15M generation 1 verified (ed25519+sha256)` | Signed model fallback selected generation 1 |
 | `llmd: served` | LLM request completed and metrics were logged |
-| `drvsvc: OK: restartable driver service recovered over IPC` | `drvsvcdemo`: C5a pseudo driver service restarted and recovered |
-| `drvsvc: OK: opaque device handle transferred and released` | `drvsvcdemo`: C5b device grant moved to the service and reclaimed |
+| `drvsvc: OK: restartable driver service recovered over IPC` | `drvsvcdemo`: pseudo driver service restarted and recovered |
+| `drvsvc: OK: opaque device handle transferred and released` | `drvsvcdemo`: device grant moved to the service and reclaimed |
 | `drvsvc: OK: device discovery manifest matched pseudo input` | `drvsvcdemo`: Headless fallback registry metadata was discovered and matched before claiming |
-| `drvsvc: OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: Focused C5c gate discovered and matched the metadata-only `virtio-input-meta.0` grant |
-| `drvsvc: OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: Focused C5d gate surfaced virtio-input discovery metadata without granting MMIO authority |
-| `drvsvc: OK: device authority withheld until explicit handoff` | `drvsvcdemo`: Focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
+| `drvsvc: OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: discovered and matched the metadata-only `virtio-input-meta.0` grant |
+| `drvsvc: OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: surfaced virtio-input discovery metadata without granting MMIO authority |
+| `drvsvc: OK: device authority withheld until explicit handoff` | `drvsvcdemo`: proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `pkghello: hello from package overlay` | Package overlay was visible and executable |
 | `LOG-EXPORT-BEGIN` | Self-test kernel: Kernel log serialization smoke path ran |
 | `panic` | Fatal kernel path; include surrounding register/log lines |

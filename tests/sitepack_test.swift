@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// sitepack_test.swift — fast host proof of the signed SWSITE bundle format (SU-B).
+// sitepack_test.swift — fast host proof of the signed SWSITE bundle format.
 //
 // The reflash-free site-update path has a trust-critical seam: the host tool
 // `sitepack` (tools/sitepack.swift) WRITES a signed SWSITE bundle and the on-box

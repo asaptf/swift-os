@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# userland_driver_test.sh - C5i: the virtio-input driver runs entirely in
+# userland_driver_test.sh - the virtio-input driver runs entirely in
 # userland; the kernel no longer owns the device.
 #
 # Boots with a virtio-input window (-device virtio-keyboard-device) under -smp 4,
@@ -11,7 +11,7 @@
 #     the event virtqueue ready, in BOTH supervisor generations;
 #   * the supervisor killed the driver and a restarted instance recovered, re-
 #     mapping and re-initializing the device;
-#   * the C5i success marker is emitted.
+#   * the success marker is emitted.
 # Forbids any panic or driver/supervisor failure marker.
 
 set -u
@@ -45,4 +45,4 @@ guest_forbid \
   "svc-supervisor: device claim failed" \
   "svc-supervisor: device ack mismatch" \
   "svc-supervisor: generation failed"
-guest_pass "C5i userland virtio-input driver owns the device + recovers"
+guest_pass "userland virtio-input driver owns the device + recovers"

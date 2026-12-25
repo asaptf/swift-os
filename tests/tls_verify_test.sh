@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tls_verify_test.sh — V2b acceptance: tls13.swift authenticates a TLS 1.3
+# tls_verify_test.sh — acceptance: tls13.swift authenticates a TLS 1.3
 # server when verification is enabled. The same sans-IO engine the guest runs is
 # driven on the host (tls_verify_driver) over a POSIX socket against openssl
 # s_server, so the cert-verification path is exercised without QEMU.
@@ -46,7 +46,7 @@ CURVE="${TLS_VERIFY_CURVE:-prime256v1}"
 DIGEST=sha256
 [[ "$CURVE" == secp384r1 ]] && DIGEST=sha384
 "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:"$CURVE" -nodes \
-  -keyout "$W/ca.key" -out "$W/ca.crt" -days 3650 -subj '/CN=SwiftOS V2b CA' \
+  -keyout "$W/ca.key" -out "$W/ca.crt" -days 3650 -subj '/CN=SwiftOS Test CA' \
   -addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1 || { echo "SKIP: openssl ca" >&2; exit 0; }
 "$OPENSSL" req -newkey ec -pkeyopt ec_paramgen_curve:"$CURVE" -nodes \
   -keyout "$W/leaf.key" -out "$W/leaf.csr" -subj "/CN=$HOSTNAME_OK" >/dev/null 2>&1

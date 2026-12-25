@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ptysig_test.sh — HC36 PTY job-control SIGINT acceptance.
+# ptysig_test.sh — PTY job-control SIGINT acceptance.
 #
 # Boots the base image, logs into the root shell, and runs /bin/ptysigprobe,
 # which allocates a PTY pair, marks a forked child as the foreground process,

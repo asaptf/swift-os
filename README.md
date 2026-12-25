@@ -63,7 +63,7 @@ userland services (see [docs/RISK_REMEDIATION_ROADMAP.md](docs/RISK_REMEDIATION_
 
 What exists today, in the order it was built:
 
-- **Phase 0 — bring-up (historical, M0–M8):** the kernel boots at EL1 on QEMU
+- **Phase 0 — bring-up (historical):** the kernel boots at EL1 on QEMU
   `virt`; UART, exceptions, GIC timer interrupts, the MMU, and preemptive EL0
   scheduling are up; each process has its own address space; fork/exec/waitpid
   work; a VFS exposes a read-only base FS plus a writable tmpfs; static ELF64
@@ -72,22 +72,22 @@ What exists today, in the order it was built:
   **native Swift userland is now the direction** (see below). `make test` covers
   host-side unit checks and QEMU boot assertions.
 
-- **M9 — HAL + device tree:** the kernel reads its own DTB at boot and populates
+- **HAL + device tree:** the kernel reads its own DTB at boot and populates
   a global `Platform` struct; UART/GIC/RAM addresses come from the device tree
   instead of being hardcoded.
 
-- **M10 (a/b/c) — UEFI boot from GPT disk:** a minimal AArch64 PE32+ EFI loader
+- **UEFI boot from GPT disk:** a minimal AArch64 PE32+ EFI loader
   (`BOOTAA64.EFI`) calls `ExitBootServices` and hands off to the Swift kernel.
   `make disk` produces `build/swift-os.img`, a sparse GPT image with an EFI
   System Partition. `make disk-run` boots it under QEMU+AAVMF (edk2) with no
   `-kernel`. The direct `-kernel` path is kept as a fallback and both are tested
   by `make test`.
 
-- **M10.5 — VirtualBox ARM prep:** the EFI loader emits diagnostics before
+- **VirtualBox ARM prep:** the EFI loader emits diagnostics before
   handoff; a procedure for manually testing on VirtualBox ARM is in
   `docs/VIRTUALBOX.md`.
 
-- **M11 (a–d) — virtio-blk + packed read-only base FS from disk:** a
+- **virtio-blk + packed read-only base FS from disk:** a
   deterministic signed packed base image format (`SWOSBASE v3`); a host packer
   (`tools/basepack.swift`); a polled virtio 1.0 block driver; the VFS mounts the
   packed image at boot and serves `/bin`, `/etc`, and other base files directly
@@ -95,14 +95,14 @@ What exists today, in the order it was built:
   from ~1.4 MiB to ~208 KiB. Every `make run` / `make test` invocation attaches
   `build/base.img` as a virtio-blk device.
 
-- **M12 (a–d) — capability/principal security + console-login as init:** a
+- **Capability/principal security + console-login as init:** a
   typed `ProcessSecurityContext` (principal, session, capability mask — not
   Unix uid==0); a base-image identity store `/etc/swos/passwd` with
   SHA-256-hashed passwords; `console-login` authenticates a principal, calls
   `SYS_LOGIN`, and `execve`s the shell with the adopted context; when a session
   ends, init loops back to a fresh login prompt.
 
-- **M13 (a–c) + follow-ups — VFS capability enforcement, file ownership, shell
+- **VFS capability enforcement, file ownership, shell
   redirection:** `vfsOpen` checks the caller's capability mask at open time
   (`capFsRead`, `capTmpWrite`); tmpfs namespace mutations (`mkdir`/`rm`/`mv`)
   require `capTmpWrite`; vnodes carry an owner (principal) and mode written at
@@ -134,7 +134,7 @@ What exists today, in the order it was built:
   X25519 and ChaCha20-Poly1305. DNS queries resolve against slirp's nameserver
   by default.
 
-- **Restartable driver-service and device-discovery smoke:** the C5a-C5f path
+- **Restartable driver-service and device-discovery smoke:** this path
   stages `/bin/drvsvcdemo` and `/bin/drvinputd`. The supervisor starts an
   input-driver service, exchanges endpoint IPC messages, discovers and claims
   the metadata-only `virtio-input-meta.0` entry when QEMU exposes a keyboard device, falls back to
@@ -147,8 +147,8 @@ What exists today, in the order it was built:
   virtio-input device grant discovered and matched`, `drvsvc: OK: virtio input
   discovery metadata surfaced`, `drvsvc: OK: device authority withheld until
   explicit handoff`, and `drvsvc: OK: device grant rights stayed metadata-only`.
-  The aggregate acceptance gate is `make device-authority-test`. The real handoff followed in
-  C5h–C5j: `/bin/inputd` maps the virtio-input MMIO window through its grant,
+  The aggregate acceptance gate is `make device-authority-test`. The real handoff followed
+  later: `/bin/inputd` maps the virtio-input MMIO window through its grant,
   drives the virtqueue from userland, and feeds the tty (`make
   userland-driver-test`). IRQ and DMA-window grants are still roadmap work.
 
@@ -169,7 +169,7 @@ What exists today, in the order it was built:
   root that can be served to QEMU, and proves install from a DNS-resolved
   hosted-style repository URL.
 
-- **Product-profile hardening (post-M13):** **SMP** across cores (S0–S5: per-CPU
+- **Product-profile hardening:** **SMP** across cores (per-CPU
   scheduling, cross-CPU TLB shootdown, spinlock-protected kernel state; boots and
   runs the existing workloads at `-smp 4`); a persistent, `fsync`-durable **`/data`
   tier** (`datafs` on a dedicated virtio-blk disk, durable enough to back SQLite);
@@ -263,7 +263,7 @@ networking, AI hosting, and on-disk formats</summary>
 - [Networking Guide](docs/NETWORKING_GUIDE.md): virtio-net boot profiles,
   host forwarding, DNS, TCP/UDP, TLS, IPv6 smoke paths, and network tests.
 - [Service Guide](docs/SERVICE_GUIDE.md): run, observe, test, and design
-  SwiftOS services such as `httpd`, `llmd`, echo tools, and the C5a-C5f
+  SwiftOS services such as `httpd`, `llmd`, echo tools, and the
   driver-service smoke.
 - [AI Hosting Guide](docs/AI_HOSTING_GUIDE.md): run local TinyStories
   inference, serve completions over HTTP, and operate verified model bundles.
@@ -532,10 +532,10 @@ direction.
 ### Phase 1 — hardening for the product profile
 
 The dedicated plan lives in `docs/RISK_REMEDIATION_ROADMAP.md`. Delivered: the
-capability/handle model (C1–C7, including Cells as userland composition), **SMP**
-(S0–S5g, default multi-CPU EL0 placement), lock-protected kernel state, and the
-first userland driver (virtio-input, C5h–C5j) plus a userland NIC service on a
-secondary NIC (NS1–NS3). Still open: moving virtio-blk, the primary NIC and the
+capability/handle model (including Cells as userland composition), **SMP**
+(default multi-CPU EL0 placement), lock-protected kernel state, and the
+first userland driver (virtio-input) plus a userland NIC service on a
+secondary NIC. Still open: moving virtio-blk, the primary NIC and the
 network stack out of the kernel, IRQ/DMA device grants, and the remaining signal
 semantics. Each sub-milestone follows the strict rule: builds, boots (including
 `-smp N`), has tests, is committed, then review.
@@ -574,7 +574,7 @@ constrain *how* it serves them.
 (See the risk remediation roadmap for the current status of SMP and restartable
 driver services — they are no longer blanket non-goals.)
 
-**SMP is a delivered capability, not a non-goal.** The S0–S5 series in
+**SMP is a delivered capability, not a non-goal.** The SMP work in
 `docs/RISK_REMEDIATION_ROADMAP.md` brought up per-CPU scheduling, cross-CPU TLB shootdown, and
 spinlock-protected kernel state; the system boots and runs the existing workloads at `-smp N`
 (tested at `-smp 4`). `make run` still defaults to one CPU for speed. What remains of Phase 1

@@ -1,6 +1,6 @@
 # SMP Mutable State Audit
 
-S0c records the kernel's top-level mutable storage before S1/S2 begin moving
+This audit records the kernel's top-level mutable storage before the scheduler and drivers begin moving
 work onto secondary CPUs. The point is not to lock everything here; it is to
 make the sharing decisions visible and mechanically checked while CPU 0 still
 owns all kernel execution.
@@ -14,16 +14,16 @@ manifest entries left behind after globals move or disappear.
 
 ## Disposition
 
-| Area | Current state | S1/S2 disposition |
+| Area | Current state | Disposition |
 | --- | --- | --- |
-| Boot/platform/MMU tables | Written during early boot, then read as platform truth. S0g also records post-MMU DTB CPU/PSCI discovery fields in `platform`. | Keep primary-only until secondary entry is defined; later publish with barriers before CPU release. Treat PSCI method/function IDs and enable masks as read-only boot-published facts until S1 review enables CPU_ON. |
-| Secondary mailbox/stacks | Fixed 64-byte per-CPU mailbox slots are initialized in `.data`; fixed secondary stacks live in static storage and are used only for the S1 early-online path. | CPU0 publishes release metadata with release/acquire ordering plus `sev`/PSCI. Secondary CPUs may run early per-CPU init and heartbeat only; scheduler, PMM allocation, VFS, drivers, and EL0 work remain S2+ guarded. |
-| Runtime heap/PMM | S4c protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock. S4a protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, and adds atomic last-ref release and host concurrent PageAllocator stress. The self-test kernel churns frames on every CPU and checks that none is lost. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
-| SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry in S0. S3b adds a fixed mask of the CPUs that answered an IPI and the last sender for each. S3d routes VM invalidation through active CPU masks with broadcast TLB invalidates, so no IPI is needed for it. | Reuse the fixed storage for S1 secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep the IPI records atomic and side-effect-free. |
+| Boot/platform/MMU tables | Written during early boot, then read as platform truth. It also records post-MMU DTB CPU/PSCI discovery fields in `platform`. | Keep primary-only until secondary entry is defined; later publish with barriers before CPU release. Treat PSCI method/function IDs and enable masks as read-only boot-published facts until S1 review enables CPU_ON. |
+| Secondary mailbox/stacks | Fixed 64-byte per-CPU mailbox slots are initialized in `.data`; fixed secondary stacks live in static storage and are used only for the early-online path. | CPU0 publishes release metadata with release/acquire ordering plus `sev`/PSCI. Secondary CPUs may run early per-CPU init and heartbeat only; scheduler, PMM allocation, VFS, drivers, and EL0 work remain S2+ guarded. |
+| Runtime heap/PMM | A lock protects the kernel heap cursor/limit/init state, free lists and live-byte count with an IRQ-save C spinlock. Another protects PMM allocation/free/refcount entry points with an IRQ-save coarse spinlock, and adds atomic last-ref release and host concurrent PageAllocator stress. The self-test kernel churns frames on every CPU and checks that none is lost. | The heap reuses freed blocks by size class and never merges them. Add per-CPU caches or merging later if profiles need lower contention or fragmentation. |
+| SMP per-CPU scaffold | Fixed per-CPU state exists, but CPU0 is the only initialized entry at boot. There is a fixed mask of the CPUs that answered an IPI and the last sender for each. The kernel routes VM invalidation through active CPU masks with broadcast TLB invalidates, so no IPI is needed for it. | Reuse the fixed storage for secondary init; protect or atomically update shared readers before multi-CPU scheduling. Keep the IPI records atomic and side-effect-free. |
 | Scheduler/process/futex/timer | Global current process/thread, wait queues, per-process signal-frame metadata, per-process signal handlers and restorers, and per-process mapping metadata, including file-backed and anonymous mmap VMA tables. | Replace `current*` with per-CPU state; protect process table, wake queues, signal delivery/return state, restorer metadata, and mapping metadata with a small lock protocol before broad concurrent faults or shared-address-space mmap mutation. |
-| VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. S4b protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and the self-test kernel checks ref/accounting balance. C5b keeps the opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; C5c-C5f store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
-| Networking/virtio/TTY/framebuffer/logging | Driver and service globals owned by CPU 0 today. P3b gives each virtio-blk device its own queue state, and one lock serializes the polled requests of all of them. HC25 adds one polled virtio-rng queue for runtime entropy, also CPU0-owned. S4e protects the in-kernel network/socket engine (`gNet`, DHCP-published/static IPv4 config, static/RA-published IPv6 config, DNS scratch, socket/TCP tables, RX datagram rings, and the virtio-net poll/TX/RX boundary) with a short IRQ-save lock. The self-test kernel checks its balance. | Do not hold the network lock across blocking waits. Longer term move at least one driver or the network stack toward a service boundary before broad multi-CPU service work. |
-| Boot/demo flags | One-shot boot acceptance state. | Keep primary-only; do not let them influence S1 design. |
+| VFS/handles/pipes/endpoints/devices/package store | Shared fixed tables. One lock protects VFS node/fd/open-description/pipe/endpoint/eventfd/cwd/confinement tables with one IRQ-save lock, adds borrowed open-description lifetimes for long operations, and the self-test kernel checks ref/accounting balance. The opaque device registry under the same VFS lock and ties each claimed device to an open-description lifetime; the entries store discovered virtio-input metadata in that registry while keeping MMIO/IRQ/DMA authority bits clear and device-grant rights metadata-only. S4d protects package-store activation/append tables, active payload publication, streaming install scratch state, and record offsets with a short IRQ-save lock plus a writer gate for target-side installs. | Keep secondary EL0 disabled until scheduler/process state is ready; do not hold the VFS lock across peer waits. |
+| Networking/virtio/TTY/framebuffer/logging | Driver and service globals owned by CPU 0 today. Each virtio-blk device has its own queue state, and one lock serializes the polled requests of all of them. There is one polled virtio-rng queue for runtime entropy, also CPU0-owned. A lock protects the in-kernel network/socket engine (`gNet`, DHCP-published/static IPv4 config, static/RA-published IPv6 config, DNS scratch, socket/TCP tables, RX datagram rings, and the virtio-net poll/TX/RX boundary) with a short IRQ-save lock. The self-test kernel checks its balance. | Do not hold the network lock across blocking waits. Longer term move at least one driver or the network stack toward a service boundary before broad multi-CPU service work. |
+| Boot/demo flags | One-shot boot acceptance state. | Keep primary-only; do not let them influence secondary bring-up. |
 
 ## Machine-Checked Manifest
 
@@ -470,7 +470,7 @@ manifest entries left behind after globals move or disappear.
 - `kernel/vfs/vfs.swift:vfsSpinLock`
 - `kernel/vfs/vfs.swift:vfsVerifyScratch`
 
-## Immediate S1/S2 Risks
+## Risks
 
 - Kernel threads run on CPU 0 only: `currentThread` and the kernel run queue belong to it.
 - Every online CPU schedules processes from its own run queue. A per-CPU spinlock guards
@@ -513,12 +513,12 @@ manifest entries left behind after globals move or disappear.
   `virtio-blk` lock in the range read, write and flush functions. The update-store and
   ESP paths select a device and then make several calls; they do not take it.
 - Package-store activation/append state and streaming install scratch state are
-  now protected by the S4d lock boundary. Target-side installs are still
+  now protected by the package-store lock. Target-side installs are still
   serialized through one writer gate; package-management service work should
-  keep that single-writer contract unless a later milestone adds a transactional
+  keep that single-writer contract unless later work adds a transactional
   store journal.
-- The in-kernel network/socket engine is now protected by the S4e lock boundary,
-  including DHCP/static IPv4 and static/RA IPv6 publication state, and S4f keeps
+- The in-kernel network/socket engine is now protected by the network lock,
+  including DHCP/static IPv4 and static/RA IPv6 publication state, and the stress test keeps
   a dedicated `-smp 4` resource-stress test in `make test`.
 
 Device/service migration is still future work: before interrupts or network

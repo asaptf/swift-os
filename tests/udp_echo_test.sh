@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# udp_echo_test.sh — net-b acceptance: a native Swift /bin/udpecho round-trip.
+# udp_echo_test.sh — acceptance: a native Swift /bin/udpecho round-trip.
 #
 # Boots with a slirp NIC that hostfwds host UDP 5555 to the guest. After logging
 # in, the shell runs /bin/udpecho, which opens a UDP socket (net capability),
@@ -101,7 +101,7 @@ grep -qF "$MSG" "$NCOUT" \
   || { echo "FAIL: host did not receive the echoed datagram back" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /bin/udpecho UDP round-trip over slirp hostfwd (net-b acceptance)"
+  echo "PASS: /bin/udpecho UDP round-trip over slirp hostfwd"
   exit 0
 fi
 echo "--- serial (udpecho region) ---" >&2

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# model_image_test.sh — LM3a host acceptance for the packed "model disk".
+# model_image_test.sh — host acceptance for the packed "model disk".
 #
 # The model bundle is too big for the RAM-loaded base image and for datafs
 # (~4 MiB file cap), so it ships as its own signed SWOSBASE packed read-only
-# image (build/model.img), mounted read-only at /srv/models by LM3b and served
-# by LM3c. This host check verifies the image was built correctly — without
+# image (build/model.img), mounted read-only at /srv/models by the kernel and served
+# by llmd. This host check verifies the image was built correctly — without
 # QEMU — by asserting it is a valid SWOSBASE packed FS that carries the model
 # bundle entries and the provenance sentinel. The Ed25519 signature is verified
-# by the kernel at mount time (LM3c), the same way the base image is.
+# by the kernel at mount time, the same way the base image is.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -22,7 +22,7 @@ focused test output, and host client output for network services.
 
 | Signal | Current source | How to read it | Proved by |
 | --- | --- | --- | --- |
-| Boot milestones | Kernel UART and `klog` lines | QEMU serial output | `make boot-test` |
+| Boot progress | Kernel UART and `klog` lines | QEMU serial output | `make boot-test` |
 | Structured kernel ring tail | `kernel/log/log.swift` | Ring dump in serial boot log (self-test kernel only) | `make boot-test` |
 | Log export serialization sample | `logFormatRecentTail` | `LOG-EXPORT-BEGIN` block in boot log (self-test kernel only) | `make boot-test` |
 | Userland log export/stats | `/bin/logtail` over `SYS_LOG_READ` / `SYS_LOG_STATS` | Guest command output with `capLogExport` | `./tests/log_export_test.sh` |
@@ -131,7 +131,7 @@ Rows marked `drvsvcdemo` come from that program, started from a shell.
 | `reclaim OK: no frame leak across fork/exec/exit/reap` | *selftest:* process teardown reclaim self-test passed |
 | `init: starting /bin/swos-init` | Boot init was launched |
 | `swos-init: started sshd pid` | Boot init started the configured SSHD service (the default services file also starts `inputd` and `crond`) |
-| `drvsvc: supervisor starting` | `drvsvcdemo`: C5a driver-service supervisor smoke started |
+| `drvsvc: supervisor starting` | `drvsvcdemo`: driver-service supervisor smoke started |
 | `drvsvc: device manifest matched` | `drvsvcdemo`: registry metadata matched the expected pseudo or virtio-input manifest |
 | `drvsvc: discovery exhausted` | `drvsvcdemo`: device discovery reported end-of-registry after the current input grant |
 | `drvsvc: virtio-input metadata discovered` | `drvsvcdemo`: the focused metadata gate observed a discovered virtio-input MMIO transport |
@@ -140,9 +140,9 @@ Rows marked `drvsvcdemo` come from that program, started from a shell.
 | `drvsvc: OK: restartable driver service recovered over IPC` | `drvsvcdemo`: driver service restarted and recovered over endpoint IPC |
 | `drvsvc: OK: opaque device handle transferred and released` | `drvsvcdemo`: device grant was transferred and reclaimed |
 | `drvsvc: OK: device discovery manifest matched pseudo input` | `drvsvcdemo`: headless fallback discovery, claim, transfer, and release completed |
-| `drvsvc: OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: focused C5c gate matched the metadata-only `virtio-input-meta.0` grant and completed handoff/reclaim |
-| `drvsvc: OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: focused C5d gate surfaced virtio-input discovery metadata without MMIO authority |
-| `drvsvc: OK: device authority withheld until explicit handoff` | `drvsvcdemo`: focused C5e gate proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
+| `drvsvc: OK: virtio-input device grant discovered and matched` | `drvsvcdemo`: matched the metadata-only `virtio-input-meta.0` grant and completed handoff/reclaim |
+| `drvsvc: OK: virtio input discovery metadata surfaced` | `drvsvcdemo`: surfaced virtio-input discovery metadata without MMIO authority |
+| `drvsvc: OK: device authority withheld until explicit handoff` | `drvsvcdemo`: proved a metadata-only grant carries no MMIO/IRQ/DMA authority |
 | `swift-os login:` | Console login prompt reached |
 | `Welcome to swift-os, root` | Root login succeeded |
 | `init: session ended` | Login session exited and init recovered |
@@ -253,7 +253,7 @@ Acceptance coverage:
 | `ps` | `tests/busybox_test.sh`, `tests/disk_exec_test.sh` |
 | `top` | `./tests/top_test.sh`, `make smp-cpu-utilization-test` |
 | Process placement | `make smp-test` |
-| C5 driver-service/device-authority markers | `make driver-service-test` |
+| Driver-service/device-authority markers | `make driver-service-test` |
 
 ## Service Signals
 
@@ -267,7 +267,7 @@ socket and entered the serving path.
 | `/bin/sshd` | `sshd: listening on 22 (session exec preflight)` | Host OpenSSH command | Serial auth/session markers; stdin forwarding adds `sshd: exec stdin bytes N`; bounded output adds `sshd: exec output bytes N` and `sshd: exec output truncated`; opt-in supervision adds `swos-init: supervision active` and restart markers |
 | `/bin/tcpecho` | `tcpecho: listening on 5555` | One host TCP echo | Serial byte count |
 | `/bin/udpecho` | `udpecho: listening on 5555` | One host UDP echo | Serial byte count and peer |
-| `/bin/drvsvcdemo` | `drvsvc: OK: restartable driver service recovered over IPC`; C5e gate also expects `drvsvc: OK: device authority withheld until explicit handoff` | n/a | Serial supervisor markers |
+| `/bin/drvsvcdemo` | `drvsvc: OK: restartable driver service recovered over IPC`; with a device it also expects `drvsvc: OK: device authority withheld until explicit handoff` | n/a | Serial supervisor markers |
 
 For service operation and authoring rules, see
 [Service Guide](SERVICE_GUIDE.md).
@@ -403,4 +403,4 @@ curl -v http://127.0.0.1:8080/metrics >support/llmd-metrics.txt 2>&1
 
 When these limits change, update this guide, [LOGGING.md](LOGGING.md),
 [OPERATIONS_GUIDE.md](OPERATIONS_GUIDE.md), and the related acceptance tests in
-the same milestone.
+the same change.

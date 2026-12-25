@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_page_cap_test.sh - C7a: intra-member resident-page cap enforcement.
+# cell_page_cap_test.sh - intra-member resident-page cap enforcement.
 #
-# Logs in as root and lets /bin/cellgrowprobe exercise the C7a slice: create a cell
+# Logs in as root and lets /bin/cellgrowprobe exercise the page cap: create a cell
 # with a hard resident-page cap, launch /bin/cellgrower into it, and prove the
 # grower cannot grow its OWN heap past the cap. The grower sbrk()s until the kernel
 # refuses the grow (the cap bites mid-member, not just at spawn), confirms a fresh
@@ -30,4 +30,4 @@ guest_expect \
   "cellgrowprobe: uncapped global member unaffected by the cell cap" \
   "cellgrowprobe: OK: intra-member resident-page cap enforced, uncapped growth unaffected"
 guest_forbid "cellgrowprobe: FAIL:" "CELLGROWER FAIL:"
-guest_pass "C7a intra-member resident-page cap enforced (sbrk + mmap), uncapped growth unaffected"
+guest_pass "intra-member resident-page cap enforced (sbrk + mmap), uncapped growth unaffected"

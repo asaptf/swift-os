@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# ab_stage_test.sh — U1f-2b acceptance: /bin/swos-update copies the attached
+# ab_stage_test.sh — acceptance: /bin/swos-update copies the attached
 # read-only payload disk into the INACTIVE A/B slot, and the staged slot is a
 # valid, bootable image.
 #

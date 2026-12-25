@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# driver_service_test.sh - C5 restartable driver service.
+# driver_service_test.sh - restartable driver service.
 #
 # Runs /bin/drvsvcdemo as root: a supervisor starts /bin/drvinputd twice, talks to
 # it only over endpoints, hands it an input device grant, and takes the grant back
@@ -87,4 +87,4 @@ guest_forbid \
   "drvsvc: reclaim info mismatch" \
   "drvsvc: stop send failed" \
   "drvsvc: service wait failed"
-guest_pass "C5 restartable driver service recovered, $device grant moved and reclaimed"
+guest_pass "restartable driver service recovered, $device grant moved and reclaimed"

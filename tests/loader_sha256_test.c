@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// loader_sha256_test.c — host vector test for the UEFI loader's SHA-256 (U1g-3a).
+// loader_sha256_test.c — host vector test for the UEFI loader's SHA-256.
 //
 // Compiles the exact header-only SHA-256 the loader uses (boot/efi/loader_sha256.h)
 // with the host compiler and checks it against the standard FIPS 180-4 vectors.

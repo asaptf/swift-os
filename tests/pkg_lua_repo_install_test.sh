@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_lua_repo_install_test.sh - P6 smoke: install real Lua from a signed repo.
+# pkg_lua_repo_install_test.sh - smoke: install real Lua from a signed repo.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# hetzner_deploy_pipeline_test.sh — P1.2 local gate for the deploy build stage.
+# hetzner_deploy_pipeline_test.sh — local gate for the deploy build stage.
 #
 # Verifies hetzner-deploy-build produces a complete public handoff bundle without
 # touching a real server. Uses a fixture authorized key for reproducibility.

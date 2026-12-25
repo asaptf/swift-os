@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# shmring_test.sh — LA3 acceptance: the shared-memory SPSC ring data path.
+# shmring_test.sh — acceptance: the shared-memory SPSC ring data path.
 #
 # Boots at -smp 4 so a missed cross-CPU publish/consume ordering (producer on one
 # CPU, consumer on another) would corrupt a record or hang — caught as a mismatch
@@ -106,7 +106,7 @@ if grep -qF "panic:" <<<"$clean"; then
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: LA3 shmring — full-duplex record round-trip over mapped pages (smp=$SMP_CPU_COUNT)"
+  echo "PASS: shmring — full-duplex record round-trip over mapped pages (smp=$SMP_CPU_COUNT)"
   exit 0
 else
   exit 1

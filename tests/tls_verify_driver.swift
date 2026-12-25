@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// tls_verify_driver.swift — host driver that exercises the V2b certificate
+// tls_verify_driver.swift — host driver that exercises the certificate
 // verification in userland/lib/tls13.swift against a real openssl TLS 1.3
 // server. It is the same sans-IO engine the guest runs, driven here over a
 // POSIX socket so the verify path can be tested without QEMU.

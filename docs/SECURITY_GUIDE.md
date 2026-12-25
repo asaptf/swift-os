@@ -71,7 +71,7 @@ The checked-in system currently provides these practical guarantees:
 9. Device access goes through claimed device-grant handles. A mappable grant
    (`virtio-input.0`, and `virtio-net.0`/`virtio-net.1`) carries a `MAP` right
    that lets the holder map that device's MMIO window with `device_mmap`; the
-   userland keyboard driver `/bin/inputd` (C5h-C5j) works this way. Metadata-only
+   userland keyboard driver `/bin/inputd` works this way. Metadata-only
    grants such as `virtio-input-meta.0` or the headless `pseudo-input.0` cannot
    be mapped. There are no IRQ or DMA-window grants yet.
 10. Device discovery and claiming are gated to the boot authority; claimed
@@ -99,7 +99,7 @@ guarantee from roadmap language.
 | Explicit handle inheritance is attenuated | Run the spawn demo path or acceptance test | Child receives only listed handles and requested rights | `./tests/spawn_self_exec_test.sh` |
 | IPC handle transfer moves ownership | Run the socket-transfer acceptance test | Sender fd is cleared and receiver gets the transferred handle | `./tests/ipc_socket_transfer_test.sh` |
 | Device authority minting is capability-gated | Log in as `guest`, then run `/bin/deviceauthdemo` | Discovery and claim both fail with access denied | `make device-authority-cap-test` |
-| Metadata-only grants stay metadata-only | Run the C5 device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make driver-service-test` |
+| Metadata-only grants stay metadata-only | Run the device-authority gate | Discovery metadata is visible, hardware authority bits stay clear, and grant rights do not expand | `make driver-service-test` |
 | Mappable grants reach a userland driver | Run the MMIO grant and userland driver gates | The driver maps its device window, and the kernel stops driving the keyboard | `make mmio-grant-test`, `make userland-driver-test` |
 | W^X memory policy is enforced | Run `/bin/mmapdemo` or the acceptance test | RW mapping can become RX, but RWX is rejected | `./tests/mmap_test.sh` |
 | Package content remains read-only and verified | Install or mount package fixtures, then run the package smoke | Payloads execute from read-only `/usr` paths and repository metadata is verified | `make package-overlay-test`, `make package-repo-install-test` |
@@ -118,8 +118,8 @@ architecture.
 | Coarse persistent storage | `/data` persists across reboot but is gated by the same `capTmpWrite` bit as `/tmp`; there are no per-user data areas |
 | `capSpawn` is a scaffold bit | It is part of the identity model but not an enforcement boundary yet. `capProcessInspect` is enforced only for `cell_stat` |
 | `capLogExport` is explicit | Local log export exists, but no seeded account receives the bit by default |
-| Most drivers and networking are still in kernel | The keyboard driver runs in userland on an MMIO grant (C5h-C5j), and NS2/NS3 run a userland NIC service on a secondary NIC. The main NIC, block devices, and the TCP/IP stack stay in the kernel, and there are no IRQ or DMA grants |
-| Cells implemented (C6a–C7d) | The `CellId` tag is a real isolation/accounting domain: per-cell resource accounting, resident-page and handle caps, namespace-root confinement, handle-gated spawn-into-cell, member enumerate + teardown, and a restarting cell supervisor. The system still boots into `globalCell`; services are placed in cells explicitly by a supervisor. Isolation strength depends on the supervisor + handle discipline (CAPABILITIES §5.3), with the per-process tag + namespace root as the kernel backstop. |
+| Most drivers and networking are still in kernel | The keyboard driver runs in userland on an MMIO grant, and a test runs a userland NIC service on a secondary NIC. The main NIC, block devices, and the TCP/IP stack stay in the kernel, and there are no IRQ or DMA grants |
+| Cells implemented  | The `CellId` tag is a real isolation/accounting domain: per-cell resource accounting, resident-page and handle caps, namespace-root confinement, handle-gated spawn-into-cell, member enumerate + teardown, and a restarting cell supervisor. The system still boots into `globalCell`; services are placed in cells explicitly by a supervisor. Isolation strength depends on the supervisor + handle discipline (CAPABILITIES §5.3), with the per-process tag + namespace root as the kernel backstop. |
 
 Do not describe the current system as a finished object-capability OS. It is a
 capability-aware OS with an active migration path toward object-scoped authority.
@@ -422,15 +422,15 @@ to a driver service over an IPC endpoint.
 There are two kinds of grant:
 
 - **Mappable grants** carry the MMIO-grant flag and a `MAP` right.
-  `virtio-input.0` is one (C5h): `/bin/svc-input` receives it, maps the device's
+  `virtio-input.0` is one: `/bin/svc-input` receives it, maps the device's
   MMIO window with `device_mmap`, and `/bin/inputd` drives the keyboard virtqueue
-  from EL0 while the kernel skips its own keyboard driver (C5i-C5j). The
-  `virtio-net.0`/`virtio-net.1` grants are mappable in the same way; NS2/NS3 use
+  from EL0 while the kernel skips its own keyboard driver. The
+  `virtio-net.0`/`virtio-net.1` grants are mappable in the same way; the userland NIC driver tests use
   the secondary NIC from a userland service. `virt_to_phys` gives a driver the
   physical address of its own buffers.
 - **Metadata-only grants** carry `SWIFTOS_DEVICE_FLAG_NO_MMIO_GRANT`.
   `virtio-input-meta.0` (an inert sibling over the same keyboard window) and the
-  headless `pseudo-input.0` fallback are of this kind. The C5 driver-service smoke
+  headless `pseudo-input.0` fallback are of this kind. The driver-service smoke
   (`drvsvcdemo` and `drvinputd`) claims `virtio-input-meta.0` to prove that
   authority stays withheld: `device_mmap` on it fails with `EACCES`, and its
   rights cannot expand.
@@ -452,8 +452,7 @@ make mmio-grant-test
 make userland-driver-test
 ```
 
-`make driver-service-test` and `make driver-service-test` remain
-compatible aliases through the same driver-service harness.
+`make driver-service-test` covers the metadata-only grant.
 
 ## Sudo And Setuid
 

@@ -30,7 +30,7 @@ runtime state around explicit capabilities and `/tmp` scratch storage.
 | Filesystem writes | `/tmp` tmpfs scratch plus the persistent `/data` datafs tier |
 | Installed software | Immutable base image plus read-only package overlays and package-store activations |
 | Networking | virtio-net, IPv4/IPv6 smoke, TCP, UDP, DNS, HTTP service smoke, TLS client smoke |
-| Driver-service model | C5 supervisor, opaque device handle, and virtio-input discovery metadata smoke over endpoint IPC |
+| Driver-service model | Supervisor, opaque device handle, and virtio-input discovery metadata smoke over endpoint IPC |
 | Packages | Host-built `.swpkg`, read-only payload overlays, package-store activation, signed repository install, static-host ports fixture, and hosted-style HTTP repository URL smoke |
 | Containers | No Docker/OCI compatibility |
 | Linux binaries | Not supported |
@@ -76,7 +76,7 @@ systems.
 | Does it need networking? | Works with `capNet` and QEMU virtio-net profiles | Guest command, host forwarding, and focused network test |
 | Does it need durable databases or queues? | Use `/data`, which is `fsync`-durable; the filesystem does not journal, so the application must (as SQLite does) | `./tests/datafs_sqlite_test.sh`-style reboot proof |
 | Does it need Linux `/proc`, `/sys`, ioctls, signals, or process groups? | No, or the dependency is removed or shimmed | Missing ABI list and proposed shim/test |
-| Does it need device or driver access? | Only through C5 device grants: MMIO mapping for supervised userland drivers, no IRQ or DMA grants yet | C5 evidence or roadmap gap |
+| Does it need device or driver access? | Only through device grants: MMIO mapping for supervised userland drivers, no IRQ or DMA grants yet | Driver-service evidence or roadmap gap |
 | How will it be delivered? | Base image, package overlay, package store, signed repository, or ports recipe | Matching package/build test |
 | What proves success? | A focused QEMU test or host unit test plus user-facing docs | Test command and expected marker |
 
@@ -118,7 +118,7 @@ Workload:
 | Raspberry Pi boards | Not supported |
 | PC BIOS boot | Not supported |
 | Production SMP load balancing | Not a product contract yet; use current SMP tests for readiness only |
-| Userland driver IRQ/DMA ownership | Not supported yet; C5h grants MMIO to a supervised userland driver and `/bin/inputd` owns the virtio-input queue, but IRQ and DMA windows are not granted |
+| Userland driver IRQ/DMA ownership | Not supported yet; the kernel grants MMIO to a supervised userland driver and `/bin/inputd` owns the virtio-input queue, but IRQ and DMA windows are not granted |
 
 Example primary boot:
 
@@ -505,9 +505,9 @@ Yes, with a virtio-net boot profile and `capNet`. Current examples are
 
 ### Can I run userland drivers?
 
-Partly. C5h grants a supervised userland driver real MMIO authority through
-`device_mmap`, and `/bin/inputd` (C5i/C5j) owns the virtio-input queue and feeds
-keystrokes into the tty; it is a default boot service. NS2 runs a userland
+Partly. The kernel grants a supervised userland driver real MMIO authority through
+`device_mmap`, and `/bin/inputd` owns the virtio-input queue and feeds
+keystrokes into the tty; it is a default boot service. A test runs a userland
 virtio-net driver on a secondary NIC. IRQ endpoints and DMA windows are not
 granted yet, and the main NIC, block devices, and TCP/IP stack stay in the
 kernel. Proofs: `make mmio-grant-test`, `make userland-driver-test`,
@@ -530,7 +530,7 @@ ports from depending on choices that would block it later.
 
 ### Can I use Docker containers?
 
-No. SwiftOS **Cells** are the native isolated execution domain (implemented, C6a–C6e:
+No. SwiftOS **Cells** are the native isolated execution domain (implemented:
 per-cell accounting + resident-page cap, namespace-root confinement, handle-gated
 spawn-into-cell, and teardown) — a capability composition over a per-process `CellId`
 tag, not Docker / Linux-namespace / cgroup / overlayfs compatibility and not a

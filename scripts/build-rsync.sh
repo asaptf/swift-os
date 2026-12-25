@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # build-rsync.sh - cross-build a static rsync CLI and publish a signed package repo.
 #
-# R1 scope: produce a static AArch64 rsync binary that runs `rsync --version`.
+# Scope: produce a static AArch64 rsync binary that runs `rsync --version`.
 # Local-filesystem sync and rsync-over-TCP/ssh transport are follow-up packages.
 #
 # Produces:

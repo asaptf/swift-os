@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# mmio_grant_test.sh - C5h: real MMIO authority reaches the supervised userland
+# mmio_grant_test.sh - real MMIO authority reaches the supervised userland
 # driver service.
 #
 # Boots the base image with a virtio-input window present (-device
-# virtio-keyboard-device). The LA1 supervisor (/bin/svc-supervisor) claims the now
+# virtio-keyboard-device). The supervisor (/bin/svc-supervisor) claims the now
 # mappable virtio-input.0 grant and transfers it over IPC to the restartable driver
 # service (/bin/svc-input). The service maps the MMIO window via sys_device_mmap and
 # reads the virtio identification registers through the userland mapping, proving the
 # metadata-only -> hardware-authority transition end to end. This test asserts the
-# C5h marker plus the surrounding LA1 lifecycle, and forbids any failure/panic
-# marker. Runs under -smp 4 by default (like the other C5 tests).
+# MMIO marker plus the surrounding supervisor lifecycle, and forbids any failure/panic
+# marker. Runs under -smp 4 by default (like the other driver tests).
 
 set -u
 
@@ -39,4 +39,4 @@ guest_forbid \
   "svc-supervisor: device grant send failed" \
   "svc-supervisor: device ack mismatch" \
   "svc-supervisor: generation failed"
-guest_pass "C5h userland MMIO authority grant verified"
+guest_pass "userland MMIO authority grant verified"

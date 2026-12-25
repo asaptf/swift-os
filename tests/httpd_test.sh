@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# httpd_test.sh — net-e/net-g/net-h2 acceptance: a concurrent static-file HTTP server.
+# httpd_test.sh — acceptance: a concurrent static-file HTTP server.
 #
 # Boots with a slirp NIC that forwards two host TCP ports, HTTPD_HOST_PORT and the
 # next one, to guest port 8080. Each of the two simultaneous clients gets its own
@@ -140,10 +140,10 @@ if [[ "$listening" -eq 1 ]]; then
       break
     fi
   done
-  # A non-index file (body + headers, for the net-h2 Content-Type check).
+  # A non-index file (body + headers, for the Content-Type check).
   curl "${curl_args[@]}" "${base_url}/hello.txt" > "$OH" 2>/dev/null || true
   curl "${curl_args[@]}" -D - -o /dev/null "${base_url}/hello.txt" > "$OHH" 2>/dev/null || true
-  # A directory with no index → generated listing (net-h2).
+  # A directory with no index → generated listing.
   curl "${curl_args[@]}" "${base_url}/sub/" > "$OD" 2>/dev/null || true
   # A missing path → 404.
   code404="$(curl "${curl_args[@]}" -o /dev/null -w '%{http_code}' "${base_url}/nope" 2>/dev/null || true)"
@@ -161,9 +161,9 @@ if [[ "$HTTPD_IPV6_HOSTFWD" == "1" ]]; then
 fi
 [[ -z "$conc_fail" ]] || { echo "FAIL: two concurrent requests did not both get the index page ($conc_fail)" >&2; ok=0; }
 grep -qF "$HELLO_MARK" "$OH" || { echo "FAIL: /hello.txt was not served" >&2; ok=0; }
-# net-h2: a .txt file must carry a text/plain Content-Type (header match, case-insensitive).
+# A .txt file must carry a text/plain Content-Type (header match, case-insensitive).
 grep -qiF "Content-Type: text/plain" "$OHH" || { echo "FAIL: /hello.txt missing 'Content-Type: text/plain'" >&2; ok=0; }
-# net-h2: a directory with no index returns a listing mentioning its entries.
+# A directory with no index returns a listing mentioning its entries.
 grep -qF "note.txt" "$OD" || { echo "FAIL: /sub/ listing did not contain note.txt" >&2; ok=0; }
 [[ "$code404" == "404" ]] || { echo "FAIL: missing path returned '$code404', expected 404" >&2; ok=0; }
 served=$(grep -c "httpd: 200" <<<"$clean")

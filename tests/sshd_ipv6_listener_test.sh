@@ -164,7 +164,7 @@ if [[ "$drive_openssh" -eq 1 ]]; then
     -o MACs=hmac-sha2-256
   )
   "$SSH" "${ssh_common[@]}" -i "$KEY_ALLOW" \
-    root@::1 /bin/echo HC24-V6-OK >"$SSHOUT" 2>"$SSHERR" </dev/null
+    root@::1 /bin/echo SSHD-V6-OK >"$SSHOUT" 2>"$SSHERR" </dev/null
   ssh_rc=$?
 else
   ssh_rc=0
@@ -186,7 +186,7 @@ grep -qF "sshd: listening on 22 (IPv6 session exec preflight)" <<<"$clean" \
 
 if [[ "$drive_openssh" -eq 1 ]]; then
   [[ "$ssh_rc" -eq 0 ]] || { echo "FAIL: host OpenSSH IPv6 command failed with rc=$ssh_rc" >&2; ok=0; }
-  grep -qF "HC24-V6-OK" "$SSHOUT" \
+  grep -qF "SSHD-V6-OK" "$SSHOUT" \
     || { echo "FAIL: host OpenSSH IPv6 command did not receive expected stdout" >&2; ok=0; }
   grep -qF "sshd: publickey auth accepted for root" <<<"$clean" \
     || { echo "FAIL: guest did not accept root publickey auth over IPv6 listener" >&2; ok=0; }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# mount_deny_test.sh — V3c acceptance: mount()/unmount() are capability-gated, so an
+# mount_deny_test.sh — acceptance: mount()/unmount() are capability-gated, so an
 # unprivileged principal is denied with EACCES while a privileged one still works.
 #
-# Boot 1 (no manifest): the "media" disk auto-mounts at /mnt/media (V2a default);
+# Boot 1 (no manifest): the "media" disk auto-mounts at /mnt/media;
 #   we write a comment-only manifest so media is NOT auto-mounted next boot.
 # Boot 2 (manifest lists nothing): media is enumerated but unmounted.
 #   * `mountprobe denytest` drops capConsole (login to a non-console principal),
@@ -99,8 +99,8 @@ send 'mountprobe denytest media /mnt/store'
 await "MP: mount rc=-13" 30 || fail "unprivileged mount was NOT denied with EACCES"
 await "MP: unmount rc=-13" 30 || fail "unprivileged unmount was NOT denied with EACCES"
 # The denied mount created nothing.
-send 'cat /mnt/store/x 2>/dev/null || echo V3-DENY-NO-STORE'
-await "V3-DENY-NO-STORE" 30 || fail "denied mount still created /mnt/store"
+send 'cat /mnt/store/x 2>/dev/null || echo DENY-NO-STORE'
+await "DENY-NO-STORE" 30 || fail "denied mount still created /mnt/store"
 
 # Privileged (fresh process, still root): the same mount now succeeds — the disk
 # was mountable, so the denial above was purely the capability gate.
@@ -109,5 +109,5 @@ await "MP: mount rc=0" 30 || fail "privileged mount of the same volume failed"
 await "mount: mounted at run time" 30 || fail "kernel did not report the privileged mount"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: unprivileged mount/unmount denied (EACCES), privileged mount allowed (V3c acceptance)"
+echo "PASS: unprivileged mount/unmount denied (EACCES), privileged mount allowed"
 exit 0

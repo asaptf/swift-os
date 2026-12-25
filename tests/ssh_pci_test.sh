@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# ssh_pci_test.sh — H4 acceptance: a bounded SSH command succeeds end-to-end
+# ssh_pci_test.sh — acceptance: a bounded SSH command succeeds end-to-end
 # over virtio-net on the PCI transport.
 #
-# Boots on the Hetzner network/IRQ model — GICv3 (H1) with the NIC on
-# virtio-net-pci (H2 transport + H4 driver port) and virtio-rng-pci for KEX
+# Boots on the Hetzner network/IRQ model — GICv3 with the NIC on
+# virtio-net-pci (PCI transport) and virtio-rng-pci for KEX
 # entropy. The guest brings the NIC up over PCIe, gets a DHCP lease, autostarts
 # /bin/sshd, and a host OpenSSH client runs a bounded `/bin/id` over the network
 # (QEMU hostfwd → guest :22). Proves the full path: PCI NIC → DHCP → TCP → SSH
 # publickey auth → bounded remote exec.
 #
 # The root FS comes from the virtio-blk base here so the boot is fast; booting
-# the same userland from a RAM base on virtio-scsi is the separate H3 gate. This
+# the same userland from a RAM base on virtio-scsi is uefi_ramdisk_test.sh. This
 # gate isolates "virtio-net over PCI + SSH".
 
 set -u
@@ -43,12 +43,12 @@ command -v "$SSH" >/dev/null 2>&1 || { echo "FAIL: ssh client not found" >&2; ex
 [[ -f "$HOST_SEED_SRC" ]] || { echo "FAIL: $HOST_SEED_SRC missing" >&2; exit 2; }
 
 LOG="$(mktemp -t swiftos-h4.XXXXXX)"
-SSHOUT="$(mktemp -t swiftos-h4-out.XXXXXX)"
-SSHERR="$(mktemp -t swiftos-h4-err.XXXXXX)"
-KEY_ALLOW="$(mktemp -t swiftos-h4-key.XXXXXX)"
-KNOWN_HOSTS="$(mktemp -t swiftos-h4-known.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-h4-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-h4-in.XXXXXX)"
+SSHOUT="$(mktemp -t swiftos-ssh-pci-out.XXXXXX)"
+SSHERR="$(mktemp -t swiftos-ssh-pci-err.XXXXXX)"
+KEY_ALLOW="$(mktemp -t swiftos-ssh-pci-key.XXXXXX)"
+KNOWN_HOSTS="$(mktemp -t swiftos-ssh-pci-known.XXXXXX)"
+PIDFILE="$(mktemp -t swiftos-ssh-pci-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-ssh-pci-in.XXXXXX)"
 mkfifo "$INFIFO"
 cp "$KEY_ALLOW_SRC" "$KEY_ALLOW"; chmod 600 "$KEY_ALLOW"
 "$SSHKEY" known-host --host "[127.0.0.1]:$HOST_PORT" --seed-file "$HOST_SEED_SRC" >"$KNOWN_HOSTS" \

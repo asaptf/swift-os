@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# net_service_test.sh - NS3: a restartable userland net service relays frames
+# net_service_test.sh - a restartable userland net service relays frames
 # over an shmring data plane, driving a secondary NIC from EL0.
 #
 # Boots with TWO virtio-net (slirp) devices under -smp 4. The supervisor/client
@@ -11,7 +11,7 @@
 #   * the service came up and relayed the ARP reply in generation 1;
 #   * the service was stopped and a RESTARTED instance recovered in generation 2
 #     (kill+restart recovery over the same data plane);
-#   * the NS3 success marker; and the primary kernel NIC stays up (ICMP echo).
+#   * the success marker; and the primary kernel NIC stays up (ICMP echo).
 # Forbids panic / service failure markers.
 
 set -u
@@ -43,4 +43,4 @@ guest_forbid \
   "netsvc-demo: shmring create failed" \
   "netsvc: virtio-net init failed" \
   "netsvc: shmring map failed"
-guest_pass "NS3 restartable userland net service relayed frames over shmring"
+guest_pass "restartable userland net service relayed frames over shmring"

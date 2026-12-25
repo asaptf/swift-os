@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# datafs_fsync_test.sh — D2 acceptance: the durable-sync path is wired.
+# datafs_fsync_test.sh — acceptance: the durable-sync path is wired.
 #
 # fsync(fd)/fdatasync(fd)/sync() now issue a real virtio-blk cache flush of the
 # /data disk (instead of the old no-op fsync stub). This boots the kernel with a
 # data disk attached and asserts the post-mount self-test confirms the flush
 # mechanism runs ("datafs: data disk flush works"). The userland fsync()->SYS_FSYNC
-# path is exercised end-to-end by durable SQLite (D3, freshly built against the
+# path is exercised end-to-end by durable SQLite (freshly built against the
 # new stubs).
 
 set -u
@@ -68,6 +68,6 @@ if grep -qF "datafs: data disk flush works" "$LOG"; then
   echo "PASS: $(sed 's/\r//' "$LOG" | grep -F 'datafs: data disk flush works' | tail -1)"
   exit 0
 fi
-echo "FAIL: D2 durable-sync path not confirmed" >&2
+echo "FAIL: durable-sync path not confirmed" >&2
 sed 's/\r//' "$LOG" 2>/dev/null | grep -F "datafs:" >&2 || true
 exit 1

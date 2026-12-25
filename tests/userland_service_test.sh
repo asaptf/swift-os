@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# userland_service_test.sh - LA1 persistent Swift supervisor + UserlandService
+# userland_service_test.sh - persistent Swift supervisor + UserlandService
 # boot smoke under SMP. Proves: a PID-1-style supervisor publishes a service in
 # the in-kernel name registry, resolves it back by lookup, spawns a native Swift
-# service over the C2 explicit-handle ABI, restarts it across generations, and
+# service over the explicit-handle ABI, restarts it across generations, and
 # transfers + reclaims a metadata-only device grant over IPC. Mirrors the
 # driver_service_test.sh convention (QEMU -M virt -smp 4 + virtio-keyboard-device).
 
@@ -54,4 +54,4 @@ guest_forbid \
   "svc-supervisor: reclaim info mismatch" \
   "svc-supervisor: restart cap reached; giving up" \
   "svc-supervisor: generation failed"
-guest_pass "LA1 persistent Swift supervisor + userland service boot smoke passed"
+guest_pass "persistent Swift supervisor + userland service boot smoke passed"

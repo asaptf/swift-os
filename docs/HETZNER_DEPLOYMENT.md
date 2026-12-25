@@ -46,19 +46,19 @@ The single thing that matched out of the box was the PL011 base address — but 
 Hetzner Cloud console is graphical (virtio-gpu), so the serial log is invisible
 there anyway.
 
-## How SwiftOS got here: the H-series
+## How SwiftOS got here
 
-`H0–H5` (pre-this-session, already on `main` before today) made the QEMU model of
+The first steps made the QEMU model of
 this VM boot end-to-end:
 
-- **H0** `make hetzner-run` — a local QEMU profile reproducing the VM (AAVMF, GICv3, virtio-pci, virtio-scsi). Found: no FDT in ACPI mode; GICv2 panic; etc.
-- **H1** GICv3 driver (dual-path v2/v3) — `kernel/drivers/gic.swift`.
-- **H2** PCIe ECAM enumeration + a `VirtioTransport` (mmio|pci) — `kernel/drivers/pci.swift`, `kernel/drivers/virtio_transport.swift`.
-- **H3** root FS from a RAM base image loaded by the EFI loader from the ESP (no kernel disk driver) — `boot/efi/loader.c`, `kernel/fs/ramdisk.swift`.
-- **H4** virtio-net over PCI + bounded SSH.
-- **H5** platform config parsed from ACPI (RSDP→MADT/MCFG/SPCR/GTDT), not FDT — `kernel/arch/aarch64/acpi.swift`.
+- `make hetzner-run` — a local QEMU profile reproducing the VM (AAVMF, GICv3, virtio-pci, virtio-scsi). Found: no FDT in ACPI mode; GICv2 panic; etc.
+- GICv3 driver (dual-path v2/v3) — `kernel/drivers/gic.swift`.
+- PCIe ECAM enumeration + a `VirtioTransport` (mmio|pci) — `kernel/drivers/pci.swift`, `kernel/drivers/virtio_transport.swift`.
+- Root FS from a RAM base image loaded by the EFI loader from the ESP (no kernel disk driver) — `boot/efi/loader.c`, `kernel/fs/ramdisk.swift`.
+- virtio-net over PCI + bounded SSH.
+- Platform config parsed from ACPI (RSDP→MADT/MCFG/SPCR/GTDT), not FDT — `kernel/arch/aarch64/acpi.swift`.
 
-`H6` (this session) = actually putting it on the metal. It surfaced **four real
+The last step was the real VM. It surfaced **four real
 bugs** that only appear on the true device model — these are the important part.
 
 ## The four bugs found on the real VM (the gold)
@@ -68,7 +68,7 @@ bus 0 and drove the serial console, so they never reproduced the real topology o
 the headless/console reality.** Each fix came with a test that *does* reproduce it.
 
 1. **Per-address-space PCI MMU map** (`ff7c7d2`, `kernel/mm/vm.swift`).
-   H2 mapped the PCIe ECAM and the 64-bit virtio MMIO window only in the kernel
+   The kernel mapped the PCIe ECAM and the 64-bit virtio MMIO window only in the kernel
    boot page tables (`vm_early.c`). `addressSpaceCreate()` rebuilds a fresh page
    table per process but replicated only the low device/RAM blocks. So once
    `/bin/sshd` (an EL0 process) was the current `TTBR0`, the kernel touching the
@@ -84,7 +84,7 @@ the headless/console reality.** Each fix came with a test that *does* reproduce 
    - SwiftOS is serial-first; `fb.swift` writes a linear framebuffer (works on
      ramfb/GOP where RAM is scanned directly) but **virtio-gpu needs explicit
      `TRANSFER_TO_HOST_2D` + `RESOURCE_FLUSH`** — so the screen stayed "Display
-     output is not active". Wrote a polled virtio-gpu 2D driver over the H2
+     output is not active". Wrote a polled virtio-gpu 2D driver over the
      PCI transport; `fb.swift` flushes per line + on a throttled timer.
    - The serial boot path runs `/bin/ttydemo` (a **blocking serial read**) BEFORE
      `swos-init` starts sshd. With no serial input, ttydemo blocked forever and

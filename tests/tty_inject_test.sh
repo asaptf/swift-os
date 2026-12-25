@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# tty_inject_test.sh - C5j: the userland virtio-input driver injects decoded
+# tty_inject_test.sh - the userland virtio-input driver injects decoded
 # keystrokes into the kernel tty, restoring interactive keyboard.
 #
 # Boots the base image with a virtio-input window. swos-init launches the persistent
 # /bin/inputd driver, which owns the device (the kernel skipped its polled driver at
-# C5i) and runs a forever poll+inject loop. The test waits for the
+# too) and runs a forever poll+inject loop. The test waits for the
 # login prompt, then uses QMP send-key to inject key events INTO the
 # virtio-input device (not the serial line). inputd decodes them and feeds them to the
 # kernel tty via SYS_tty_inject, where console-login reads them. Asserts:
@@ -37,9 +37,9 @@ QEMU="${QEMU:-qemu-system-aarch64}"
 command -v python3 >/dev/null || { echo "SKIP: python3 not found (needed for QMP send-key)" >&2; exit 0; }
 
 LOG="$(mktemp -t swiftos-c5j.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-c5j-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-c5j-in.XXXXXX)"; mkfifo "$INFIFO"
-QMP="$(mktemp -u -t swiftos-c5j-qmp.XXXXXX).sock"
+PIDFILE="$(mktemp -t swiftos-tty-inject-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-tty-inject-in.XXXXXX)"; mkfifo "$INFIFO"
+QMP="$(mktemp -u -t swiftos-tty-inject-qmp.XXXXXX).sock"
 QP=""
 stop_qemu() {
   if [[ -f "$PIDFILE" ]]; then
@@ -96,7 +96,7 @@ qemu_args+=(-drive "file=$DISK,format=raw,if=none,id=swosbase,readonly=on"
 QP=$!
 exec 3<>"$INFIFO"
 
-# 1. Kernel must have handed virtio-input to userland (C5i precondition).
+# 1. Kernel must have handed virtio-input to userland.
 # Early assertion, so a short ceiling.
 await "virtio-kbd: kernel skipped virtioKbdInit (userland driver owns virtio-input)" 60 \
   || fail "kernel did not skip its in-kernel virtio-input driver"
@@ -130,5 +130,5 @@ for marker in "panic:" "inputd: device_mmap failed" "inputd: virtio init failed"
   grep -qF "$marker" <<<"$clean" && { echo "FAIL: forbidden marker present: $marker" >&2; exit 1; }
 done
 
-echo "PASS: C5j userland driver injects virtio key events into the tty under -smp $SMP_CPU_COUNT"
+echo "PASS: userland driver injects virtio key events into the tty under -smp $SMP_CPU_COUNT"
 exit 0

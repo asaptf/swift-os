@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_service_test.sh - C6e: end-to-end one-service-per-cell.
+# cell_service_test.sh - end-to-end one-service-per-cell.
 #
 # Logs in as root and lets /bin/cellsvcprobe act as a cell supervisor: it assembles
 # a cell { a /www namespace root + a restricted handle set + a resident-page cap },
@@ -32,4 +32,4 @@ guest_expect \
   "cellsvcprobe: cell torn down, accounting reclaimed" \
   "cellsvcprobe: OK: a real service ran isolated in a cell (namespace + handles + cap) and tore down cleanly"
 guest_forbid "cellsvcprobe: FAIL:" "CELLHELLO FAIL:"
-guest_pass "C6e a real service ran isolated in a cell and tore down cleanly"
+guest_pass "a real service ran isolated in a cell and tore down cleanly"

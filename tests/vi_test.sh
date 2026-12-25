@@ -8,7 +8,7 @@
 #   cat /tmp/vitest       read it back  -> proves the bytes were saved
 # Asserts vi's alt-screen banner, the read-back content, and a trailing marker
 # (the latter proves the kernel did NOT panic and the shell kept running —
-# the bug this milestone fixed crashed the kernel inside poll()).
+# a fixed bug crashed the kernel inside poll()).
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

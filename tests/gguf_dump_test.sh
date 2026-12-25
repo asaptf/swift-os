@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# gguf_dump_test.sh — LM5a acceptance: the shared GGUF reader (userland/lib/gguf.swift)
+# gguf_dump_test.sh — acceptance: the shared GGUF reader (userland/lib/gguf.swift)
 # parses a real TinyLlama-1.1B-Chat Q4_K_M GGUF — header, llama hyperparameters,
 # tokenizer summary, and the tensor table with ggml quant types. No QEMU.
 set -u

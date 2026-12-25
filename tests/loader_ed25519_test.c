@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// loader_ed25519_test.c — host vector test for the UEFI loader's Ed25519 verify
-// (U1g-3b). Compiles the exact header (boot/efi/loader_ed25519.h) with the host
+// loader_ed25519_test.c — host vector test for the UEFI loader's Ed25519 verify.
+// Compiles the exact header (boot/efi/loader_ed25519.h) with the host
 // compiler and checks it against the RFC 8032 §7.1 test vectors, plus a negative
 // (tampered-signature) case. This is what lets us trust the kernel-image
 // signature check the loader performs before ExitBootServices.

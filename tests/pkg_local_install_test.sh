@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_local_install_test.sh - P3b/P4-local smoke: /bin/pkg installs a local swpkg.
+# pkg_local_install_test.sh - local install smoke: /bin/pkg installs a local swpkg.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# acpi_boot_test.sh — H5 acceptance: the kernel derives its platform config from
+# acpi_boot_test.sh — acceptance: the kernel derives its platform config from
 # ACPI, with no device tree.
 #
 # Boots the GPT disk under UEFI on the Hetzner device model (GICv3, virtio over
@@ -30,7 +30,7 @@ AAVMF_CODE="$(host_aavmf_code)" || true
 [[ -f "$DISK_IMG" ]]   || { echo "FAIL: $DISK_IMG missing (run 'make disk' after 'make base-image')" >&2; exit 2; }
 
 LOG="$(mktemp -t swiftos-h5.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-h5-pid.XXXXXX)"
+PIDFILE="$(mktemp -t swiftos-acpi-boot-pid.XXXXXX)"
 QP=""
 stop_qemu() {
   if [[ -f "$PIDFILE" ]]; then

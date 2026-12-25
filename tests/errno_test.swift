@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// errno_test.swift — host unit test for kernel/errno.swift (QW6).
+// errno_test.swift — host unit test for kernel/errno.swift.
 //
 // Compiled with the host Swift toolchain against the pure, dependency-free
 // Errno enum the kernel links (no MMIO/syscalls/heap), then run with no

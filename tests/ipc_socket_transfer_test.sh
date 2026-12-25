@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ipc_socket_transfer_test.sh — C4b endpoint transfer of a socket handle.
+# ipc_socket_transfer_test.sh — endpoint transfer of a socket handle.
 #
 # Boots with virtio-net + slirp hostfwd, runs /bin/ipc-sockxfer, and sends one
 # host UDP datagram to the socket the parent bound and then moved to the child
@@ -24,7 +24,7 @@ if [[ ! -f "$DISK" ]]; then
 fi
 command -v nc >/dev/null 2>&1 || { echo "FAIL: nc not found (needed to send the datagram)" >&2; exit 2; }
 
-LOG="$(mktemp -t swiftos-c4b-sock.XXXXXX)"
+LOG="$(mktemp -t swiftos-ipc-socket-transfer-sock.XXXXXX)"
 NCOUT="$(mktemp -t swiftos-c4b-sock-nc.XXXXXX)"
 PIDFILE="$(mktemp -t swiftos-c4b-sock-pid.XXXXXX)"
 INFIFO="$(mktemp -u -t swiftos-c4b-sock-in.XXXXXX)"; mkfifo "$INFIFO"
@@ -119,15 +119,15 @@ grep -qF "SOCKET-RECV-OK" <<<"$clean" \
 grep -qF "SOCKET-ECHO-OK" <<<"$clean" \
   || { echo "FAIL: child did not echo through transferred socket" >&2; ok=0; }
 grep -qF "ipc-sockxfer: OK: endpoint IPC moved socket handle safely" <<<"$clean" \
-  || { echo "FAIL: final C4b marker missing" >&2; ok=0; }
+  || { echo "FAIL: final socket marker missing" >&2; ok=0; }
 grep -qF "$MSG" "$NCOUT" \
   || { echo "FAIL: host did not receive socket-transfer echo" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: endpoint IPC moved a UDP socket handle and the child echoed a host datagram (C4b acceptance)"
+  echo "PASS: endpoint IPC moved a UDP socket handle and the child echoed a host datagram"
   exit 0
 fi
 echo "--- serial (ipc-sockxfer region) ---" >&2
-sed -n '/ipc-sockxfer\|C4B\|C4b/,$p' <<<"$clean" | head -80 >&2
+sed -n '/ipc-sockxfer\|SOCKET-/,$p' <<<"$clean" | head -80 >&2
 echo "--- nc output ---" >&2; cat "$NCOUT" >&2
 exit 1

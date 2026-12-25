@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 #
-# site_update_server.py — a tiny HTTPS file server for the SU-C site-update test.
+# site_update_server.py — a tiny HTTPS file server for the site-update test.
 # Serves files from a directory over TLS so the guest's `/bin/swupdate site <url>`
 # can fetch a signed SWSITE bundle. The guest does not verify the certificate (the
 # bundle's Ed25519 signature is the trust anchor), so a self-signed cert is fine.

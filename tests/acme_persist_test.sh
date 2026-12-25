@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# acme_persist_test.sh — A3 acceptance: /bin/acme persists its account key and
+# acme_persist_test.sh — acceptance: /bin/acme persists its account key and
 # issued cert/key to /data and is idempotent across reboot.
 #
 # Boots TWICE against the SAME stamped SWDATAFS data disk, with the mock ACME

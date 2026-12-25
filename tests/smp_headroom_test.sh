@@ -14,7 +14,7 @@ else
 fi
 
 for cpu in "${cpus[@]}"; do
-  echo "smp-headroom: checking S1 boot with -smp $cpu"
+  echo "smp-headroom: checking the boot with -smp $cpu"
   # Do not force a short TIMEOUT here — that would shrink smp_boot's boot
   # ceiling. Let BOOT_TIMEOUT / TIMEOUT from the environment flow through.
   SMP_CPUS="$cpu" SMP_DTB= "$ROOT/tests/smp_boot_test.sh"

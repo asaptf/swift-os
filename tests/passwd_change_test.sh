@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# passwd_change_test.sh — K2 acceptance: /bin/passwd changes the calling
+# passwd_change_test.sh — acceptance: /bin/passwd changes the calling
 # principal's password, written as a crash-safe overlay on the persistent /data
 # tier and read back within the same boot.
 #
@@ -149,7 +149,7 @@ for boot in $(seq 1 "$MAX_BOOTS"); do
 done
 
 if [[ "$rc" -eq 0 ]]; then
-  echo "PASS: /bin/passwd committed a crash-safe overlay change and read it back (K2 acceptance)"
+  echo "PASS: /bin/passwd committed a crash-safe overlay change and read it back"
   exit 0
 fi
 echo "FAIL: shell never started across $MAX_BOOTS boots (base+data race)" >&2

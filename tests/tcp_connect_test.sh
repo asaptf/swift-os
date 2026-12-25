@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tcp_connect_test.sh — net-d acceptance: a native Swift /bin/tcpget client.
+# tcp_connect_test.sh — acceptance: a native Swift /bin/tcpget client.
 #
 # The guest connects OUT to a host TCP server. QEMU slirp maps 10.0.2.2 to the
 # host, so a host `nc -l 5555` is reachable from the guest at 10.0.2.2:5555 with
@@ -96,7 +96,7 @@ strings "$PCAP" 2>/dev/null | grep -qF "GET swos" \
   || { echo "FAIL: client's request was not transmitted on the wire" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /bin/tcpget TCP active open + round-trip to a host server (net-d acceptance)"
+  echo "PASS: /bin/tcpget TCP active open + round-trip to a host server"
   exit 0
 fi
 echo "--- serial (tcpget region) ---" >&2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ipc_call_test.sh — QW1 acceptance: synchronous request/reply IPC over a kernel
+# ipc_call_test.sh — acceptance: synchronous request/reply IPC over a kernel
 # reply port (ipc_call / ipc_reply_recv).
 #
 # Boots at -smp 4 so a lost cross-CPU wakeup (caller parked on a reply port,
@@ -123,7 +123,7 @@ if grep -qF "panic:" <<<"$clean"; then
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: QW1 ipc_call/ipc_reply_recv — correlated replies, handle round-trip, EINVAL/EPIPE (smp=$SMP_CPU_COUNT)"
+  echo "PASS: ipc_call/ipc_reply_recv — correlated replies, handle round-trip, EINVAL/EPIPE (smp=$SMP_CPU_COUNT)"
   exit 0
 else
   exit 1

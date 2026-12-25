@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# resource_stress_test.sh - S4f restricted-SMP resource churn smoke.
+# resource_stress_test.sh - restricted-SMP resource churn smoke.
 #
 # Boots with -smp 4, keeps the usual SMP/timer scaffolding live, then runs the
 # /bin/resourcestress userland workload through the normal console-login path.
@@ -22,7 +22,7 @@ if [[ ! "$SMP_CPUS" =~ ^[0-9]+$ ]] || (( 10#$SMP_CPUS < 1 )); then
 fi
 SMP_CPU_COUNT=$((10#$SMP_CPUS))
 if (( SMP_CPU_COUNT < 2 )); then
-  echo "FAIL: S4f resource stress expects at least 2 CPUs, got '$SMP_CPUS'." >&2
+  echo "FAIL: resource stress expects at least 2 CPUs, got '$SMP_CPUS'." >&2
   exit 2
 fi
 if (( SMP_CPU_COUNT > 8 )); then
@@ -71,7 +71,7 @@ await() {
 
 drive_fail() {
   echo "FAIL: $1" >&2
-  echo "--- serial (S4f resource stress) ---" >&2
+  echo "--- serial (resource stress) ---" >&2
   sed 's/\r//' "$LOG" 2>/dev/null | tail -160 >&2 || true
   exit 1
 }
@@ -136,12 +136,12 @@ for marker in \
   grep -qF "$marker" <<<"$clean" || { echo "FAIL: missing marker: $marker" >&2; ok=0; }
 done
 grep -qF "resourcestress: FAIL" <<<"$clean" && { echo "FAIL: resourcestress reported a failure" >&2; ok=0; }
-grep -qF "panic:" <<<"$clean" && { echo "FAIL: kernel panic seen during S4f stress" >&2; ok=0; }
+grep -qF "panic:" <<<"$clean" && { echo "FAIL: kernel panic seen during stress" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: S4f resource stress exercised alloc/pipe/tmpfs/fork/spawn under -smp $SMP_CPU_COUNT"
+  echo "PASS: resource stress exercised alloc/pipe/tmpfs/fork/spawn under -smp $SMP_CPU_COUNT"
   exit 0
 fi
-echo "--- serial (S4f resource stress region) ---" >&2
+echo "--- serial (resource stress region) ---" >&2
 sed -n '/\/bin\/resourcestress/,$p' <<<"$clean" | head -80 >&2
 exit 1

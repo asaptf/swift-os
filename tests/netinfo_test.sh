@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# netinfo_test.sh - HC27 network status deploy preflight.
+# netinfo_test.sh - network status deploy preflight.
 #
 # Boots with the normal virtio-net slirp profile, logs in as root, runs
 # /bin/netinfo, and asserts that the guest can report the network state needed

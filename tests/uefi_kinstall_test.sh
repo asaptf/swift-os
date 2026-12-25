@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# uefi_kinstall_test.sh — OS-1c-2b acceptance: the kernel installs a genuinely NEW,
+# uefi_kinstall_test.sh — acceptance: the kernel installs a genuinely NEW,
 # host-signed kernel into the INACTIVE ESP slot, verified kernel-side, and the
 # loader then boots it.
 #
@@ -163,7 +163,7 @@ if [[ "$ok" -eq 1 ]]; then
 fi
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-1c-2b — swos-kinstall installs a NEW host-signed kernel into the inactive ESP slot (verified, per-slot sig + on-disk re-hash); wrong-index and bad-sig entries rejected; slot A untouched; loader boots the new slot B"
+  echo "PASS: swos-kinstall installs a NEW host-signed kernel into the inactive ESP slot (verified, per-slot sig + on-disk re-hash); wrong-index and bad-sig entries rejected; slot A untouched; loader boots the new slot B"
   exit 0
 fi
 echo "--- serial (last boot) ---" >&2

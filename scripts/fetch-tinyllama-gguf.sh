@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # fetch-tinyllama-gguf.sh — fetch a pre-quantized TinyLlama-1.1B-Chat GGUF
-# (Q4_K_M) for the swift-os inference engine (LM5). LM5 is about *reading* the
+# (Q4_K_M) for the swift-os inference engine. The point is *reading* the
 # mainstream GGUF / k-quant format, not producing it, so we pull a ready file
 # (like scripts/fetch-model.sh pulls the stories checkpoints). ~640 MB, kept out
 # of git (see .gitignore: /models/). Idempotent: a no-op when already present.

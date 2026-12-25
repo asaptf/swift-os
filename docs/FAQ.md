@@ -66,7 +66,7 @@ See [INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) and
 
 ### Can SwiftOS use more than one CPU?
 
-Yes. SMP is delivered (S0–S5g): with `-smp N`, every CPU runs EL0 code
+Yes. SMP is delivered: with `-smp N`, every CPU runs EL0 code
 on every boot path. New threads go to the CPUs in turn, new processes start on CPU 0.
 The checked gates boot QEMU with four CPUs:
 
@@ -320,7 +320,7 @@ boot-critical files remain part of the base image.
 ### Are packages signed?
 
 The current `.swpkg` format verifies hashes and deterministic structure, but
-package-level publisher signatures are future milestones. Signed static HTTP
+package-level publisher signatures are not implemented yet. Signed static HTTP
 repositories verify `catalog.signed` with Ed25519, reject expired or
 incompatible catalogs, validate dependency entries, and verify downloaded
 package blobs with SHA-256 before install. The Lua and ports seed repository
@@ -353,11 +353,10 @@ See [SERVICE_GUIDE.md](SERVICE_GUIDE.md) and
 
 ### Does SwiftOS have restartable driver services yet?
 
-C5a has the first checked-in restartable driver-service smoke, C5b adds an
-opaque transferable device handle, and C5c/C5d/C5e match that handle against a
-discovered QEMU virtio-input transport, surface its metadata, and prove hardware
-authority remains withheld when one is
-attached. `/bin/drvsvcdemo`
+Yes. The driver-service smoke restarts a service and hands it an opaque
+transferable device handle. When a QEMU virtio-input transport is attached, it
+matches the handle against it, surfaces its metadata, and proves that hardware
+authority stays withheld. `/bin/drvsvcdemo`
 supervises `/bin/drvinputd`, exchanges endpoint IPC, restarts the service, and
 verifies recovery:
 
@@ -366,7 +365,7 @@ make driver-service-test
 ```
 
 That smoke claims the metadata-only `virtio-input-meta.0` grant. The real
-handoff landed in C5h–C5j: `virtio-input.0` carries an MMIO grant, and
+handoff is separate: `virtio-input.0` carries an MMIO grant, and
 `/bin/inputd` owns the keyboard virtqueue from EL0 while the kernel skips its
 own driver (`make mmio-grant-test`, `make userland-driver-test`). IRQ and
 DMA grants do not exist yet; the block driver, the primary NIC, and the TCP/IP

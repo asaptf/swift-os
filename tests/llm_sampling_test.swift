@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// llm_sampling_test.swift — LM6a host oracle for the sampler + chat template
+// llm_sampling_test.swift — host oracle for the sampler + chat template
 // (llama2.swift). Uses the TinyLlama Q8 bundle (`make tinyllama`) and asserts:
 //   1. temperature 0 sampling reproduces greedy argmax exactly;
 //   2. a fixed seed is reproducible (same output twice) and two different seeds

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# build-ncurses.sh — cross-build static ncurses for swift-os (milestone NC1).
+# build-ncurses.sh — cross-build static ncurses for swift-os.
 #
 # Produces:
 #   build/ncdemo.elf                         — the proof-of-port demo (-> /bin/ncdemo)
@@ -10,7 +10,7 @@
 # ncurses is autotools, so this mirrors the cross-build pattern of
 # scripts/build-pcre2.sh (env exports + ac_cv_*/cf_cv_* cache-var overrides for
 # the compile-AND-run configure probes that cannot execute on the host), and the
-# busybox-style direct download (no swport package — NC1 only needs a baked
+# busybox-style direct download (no swport package — the demo only needs a baked
 # binary + a sysroot dev lib, not a signed repo package).
 #
 # Cross-compile truth (do not regress): always pass --host *and* --build, and

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# console_login_test.sh — M12b acceptance: authenticate a principal from the
+# console_login_test.sh — acceptance: authenticate a principal from the
 # base-image identity store and adopt its security context.
 #
 # Boots with the packed base image (which carries /etc/swos/passwd and
@@ -101,7 +101,7 @@ grep -qF "session: principal=2 session=2 caps=14" "$LOG" || { echo "FAIL: securi
 grep -qF "LOGGED-IN-SHELL" "$LOG"                || { echo "FAIL: user shell did not start" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: console-login authenticated a principal from the base image (M12b acceptance)"
+  echo "PASS: console-login authenticated a principal from the base image"
   exit 0
 fi
 echo "--- serial (login region) ---" >&2

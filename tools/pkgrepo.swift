@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pkgrepo.swift - static package repository builder for P5.
+// pkgrepo.swift - static package repository builder.
 
 import Foundation
 

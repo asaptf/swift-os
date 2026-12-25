@@ -8,7 +8,7 @@
 # models. Idempotent where the underlying steps are (skip installed toolchains,
 # skip present artifacts).
 #
-# Signing keys (P0): CI uses auto-generated dev keys under models/ (gitignored).
+# Signing keys: CI uses auto-generated dev keys under models/ (gitignored).
 # Production releases override via environment variables passed to make:
 #   SWOS_IMG_SIGNING_SEED   — base image / kernel trust root
 #   SWOS_SIGNING_SEED       — model bundle signing

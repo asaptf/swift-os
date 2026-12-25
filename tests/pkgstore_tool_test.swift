@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pkgstore_tool_test.swift - host test for the P3 package-store image tool.
+// pkgstore_tool_test.swift - host test for the package-store image tool.
 
 import Foundation
 
@@ -53,7 +53,7 @@ let tool = repo.appendingPathComponent("build/pkgstore")
 let swpkg = repo.appendingPathComponent("build/pkghello.swpkg")
 
 guard FileManager.default.isExecutableFile(atPath: tool.path) else {
-    fail("missing executable build/pkgstore; build the P3 host tool first")
+    fail("missing executable build/pkgstore; build the host tool first")
 }
 guard FileManager.default.isReadableFile(atPath: swpkg.path) else {
     fail("missing build/pkghello.swpkg; build package-fixture first")

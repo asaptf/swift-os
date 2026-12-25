@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // llm_tinyllama_engine_test.swift — host oracle for the first *real* model on the
-// swift-os Q8 inference path (LM4a): TinyLlama-1.1B-Chat, converted from Hugging
+// swift-os Q8 inference path: TinyLlama-1.1B-Chat, converted from Hugging
 // Face to the engine's v2 Q8 format by scripts/convert-tinyllama.py +
 // tools/quantize.swift (seqLen capped to 512).
 //
@@ -73,7 +73,7 @@ struct LLMTinyLlamaEngineTest {
                 check(c.nHeads == 32, "nHeads=\(c.nHeads), want 32")
                 check(c.nKVHeads == 4, "nKVHeads=\(c.nKVHeads), want 4 (GQA)")
                 check(c.vocabSize == 32000, "vocab=\(c.vocabSize), want 32000")
-                check(c.seqLen == 512, "seqLen=\(c.seqLen), want 512 (LM4 cap)")
+                check(c.seqLen == 512, "seqLen=\(c.seqLen), want 512 (the TinyLlama cap)")
                 check(model.gs == 64, "GS=\(model.gs), want 64")
 
                 let tok = LlamaTokenizer(tokenizerBytes: tptr.baseAddress!, vocabSize: c.vocabSize)

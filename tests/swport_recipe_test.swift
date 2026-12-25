@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swport_recipe_test.swift - host test for the first P6 port recipe workflow.
+// swport_recipe_test.swift - host test for the first port recipe workflow.
 
 import Foundation
 

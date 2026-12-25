@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# uefi_ramdisk_test.sh — H3 acceptance: boot to login from a RAM base image.
+# uefi_ramdisk_test.sh — acceptance: boot to login from a RAM base image.
 #
 # Boots the GPT disk under UEFI on the Hetzner-faithful device model — GICv3,
 # the boot disk on virtio-scsi-pci. The disk holds only an ESP: no raw base image
@@ -33,7 +33,7 @@ AAVMF_CODE="$(host_aavmf_code)" || true
 [[ -f "$DISK_IMG" ]]   || { echo "FAIL: $DISK_IMG missing (run 'make disk' after 'make base-image')" >&2; exit 2; }
 
 LOG="$(mktemp -t swiftos-h3.XXXXXX)"
-IN="$(mktemp -u -t swiftos-h3-in.XXXXXX)"
+IN="$(mktemp -u -t swiftos-uefi-ramdisk-in.XXXXXX)"
 mkfifo "$IN"
 QP=""
 cleanup() {
@@ -72,8 +72,8 @@ exec 3<>"$IN"
 if ! console_login root "$LOG" "$QP"; then
     echo "FAIL: $LOGIN_ERROR" >&2
 else
-    send_text $'echo H3''-RAMDISK-OK\n'
-    wait_for "H3-RAMDISK-OK" 240 || true
+    send_text $'echo RAMDISK''-LOGIN-OK\n'
+    wait_for "RAMDISK-LOGIN-OK" 240 || true
     send_text $'exit\n'
 fi
 exec 3>&-
@@ -91,7 +91,7 @@ fi                                             # ... and it holds no base image
 check "base image signature verified"          # RAM base read + ed25519-verified
 check "read-only base mounted from disk" # base FS mounted (from RAM)
 check "swift-os login:"                        # booted to login
-check "H3-RAMDISK-OK"                           # a command ran, served from the RAM base
+check "RAMDISK-LOGIN-OK"                           # a command ran, served from the RAM base
 
 if [[ "$ok" == 1 ]]; then
     echo "PASS: booted to login from a RAM base image; the only disk holds no base"

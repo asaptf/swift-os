@@ -3,7 +3,7 @@
 #
 # Builds a temporary signed base image with a generated deploy SSH public key in
 # /etc/ssh/authorized_keys, then proves that OpenSSH can authenticate with that
-# key while the default HC5 fixture key is rejected.
+# key while the default fixture key is rejected.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

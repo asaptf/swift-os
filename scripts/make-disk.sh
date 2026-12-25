@@ -14,7 +14,7 @@ source "$ROOT/scripts/host-tools.sh"
 BUILD="$ROOT/build"
 EFI_APP="$BUILD/BOOTAA64.EFI"
 KERNEL_BIN="$BUILD/kernel.bin"
-ESP_SRC="$BUILD/esp/EFI/swift-os"   # U1g-2: staged kernel A/B slots + signed manifest
+ESP_SRC="$BUILD/esp/EFI/swift-os"   # Staged kernel A/B slots + signed manifest
 IMG="${1:-$BUILD/swift-os.img}"
 SIZE_MB="${DISK_MB:-96}"
 PART_START_SECTOR=2048
@@ -56,12 +56,12 @@ export MTOOLS_SKIP_CHECK=1
 "$MFORMAT" -i "${IMG}@@${PART_OFFSET}" -F -v ESP ::
 "$MMD"     -i "${IMG}@@${PART_OFFSET}" ::/EFI ::/EFI/BOOT ::/EFI/swift-os
 "$MCOPY"   -i "${IMG}@@${PART_OFFSET}" "$EFI_APP" ::/EFI/BOOT/BOOTAA64.EFI
-# U1g-2/U1g-5d: the kernel A/B slots + signed slot metadata the loader reads
+# The kernel A/B slots + signed slot metadata the loader reads
 # from the ESP. Mutable active-slot selection is stored in kernel-state at boot.
 "$MCOPY"   -i "${IMG}@@${PART_OFFSET}" "$ESP_SRC/kernelA.bin"  ::/EFI/swift-os/kernelA.bin
 "$MCOPY"   -i "${IMG}@@${PART_OFFSET}" "$ESP_SRC/kernelB.bin"  ::/EFI/swift-os/kernelB.bin
 "$MCOPY"   -i "${IMG}@@${PART_OFFSET}" "$ESP_SRC/kernel-boot"  ::/EFI/swift-os/kernel-boot
-# H3: the packed read-only base image, loaded into RAM by the loader as a ramdisk
+# The packed read-only base image, loaded into RAM by the loader as a ramdisk
 # (the root-FS source on boards without a kernel-driven boot disk).
 if [[ -f "$ESP_SRC/base.img" ]]; then
     "$MCOPY" -i "${IMG}@@${PART_OFFSET}" "$ESP_SRC/base.img" ::/EFI/swift-os/base.img

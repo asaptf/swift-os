@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tls_test.sh — Track A4 acceptance: a native Swift /bin/tlsget HTTPS client.
+# tls_test.sh — a native Swift /bin/tlsget HTTPS client.
 #
 # The guest opens a TLS 1.3 connection OUT to a host server and fetches a page.
 # QEMU slirp maps 10.0.2.2 to the host, so a host TLS server bound on the host
@@ -138,7 +138,7 @@ grep -qF "HTTP/1.0 200 ok" <<<"$clean" \
   || { echo "FAIL: guest did not decrypt the HTTP response body" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /bin/tlsget TLS 1.3 handshake + decrypted HTTPS GET to a host server (Track A4 acceptance)"
+  echo "PASS: /bin/tlsget TLS 1.3 handshake + decrypted HTTPS GET to a host server"
   exit 0
 fi
 echo "--- serial (tlsget region) ---" >&2

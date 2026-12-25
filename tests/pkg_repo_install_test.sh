@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_repo_install_test.sh - P5 smoke: /bin/pkg installs from a signed HTTP repo.
+# pkg_repo_install_test.sh - smoke: /bin/pkg installs from a signed HTTP repo.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

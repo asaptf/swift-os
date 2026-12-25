@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# hetzner_data_pci_test.sh — H7 acceptance: /data (datafs) on virtio-blk-pci
+# hetzner_data_pci_test.sh — acceptance: /data (datafs) on virtio-blk-pci
 # survives reboot on the Hetzner QEMU device model.
 #
-# V4b proved a SWDATAFS volume over virtio-blk-pci on plain QEMU virt (mmio base +
+# volume_pci_test.sh proves a SWDATAFS volume over virtio-blk-pci on plain QEMU virt (mmio base +
 # PCI media disk). The real Hetzner Cloud server boots from virtio-scsi-pci with no
 # virtio-mmio block devices; extra disks (including /data) are virtio-blk-pci behind
 # the same ACPI/GICv3/PCIe topology. This gate boots the GPT disk under UEFI on the

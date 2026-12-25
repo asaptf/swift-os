@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// modelmanifest.swift — host-side model-bundle manifest generator (I5).
+// modelmanifest.swift — host-side model-bundle manifest generator.
 //
 // Emits the manifest.toml for a /models/<name>/<generation>/ bundle: the
 // TOML-subset schema parsed by userland/lib/modelbundle.swift, with SHA-256

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# panic_loop_test.sh — TH6: the panic auto-reboot loop guard.
+# panic_loop_test.sh — the panic auto-reboot loop guard.
 #
 # Boots a TEST-ONLY kernel (built with -D PANIC_LOOP_INJECT) whose hook faults on
 # every boot, BEFORE the healthy-boot marker. Each panic auto-reboots via PSCI; the

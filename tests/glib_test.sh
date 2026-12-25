@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# glib_test.sh — GL1 GLib port acceptance.
+# glib_test.sh — GLib port acceptance.
 #
 # Boots the base image, logs into the root shell, and runs /bin/glibdemo, which
 # links the cross-built static libglib-2.0.a and exercises GString, GList,

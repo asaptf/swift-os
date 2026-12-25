@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# datafs_sqlite_autocommit_test.sh — regression for D3 "readonly database".
+# datafs_sqlite_autocommit_test.sh — regression for the "readonly database" error.
 #
 # Diagnosis (fix/datafs-open-race): the CI failure was NOT an intermittent
 # datafs open/create race. Every /data primitive (O_RDWR open, create, ftruncate,
@@ -103,7 +103,7 @@ start_boot "$WORK/boot1.log" "$WORK/in1"
 await "datafs: mounted at /data" 60 || fail "datafs not mounted"
 login
 
-# The exact failing sequence from D3 probes: default DELETE journal, two
+# The exact sequence that failed: default DELETE journal, two
 # autocommit statements (CREATE then INSERT), no BEGIN EXCLUSIVE.
 send "sqlite3 /data/ac.db \"create table t(x text); insert into t values('$MARK');\""
 send 'echo AUTOCOMMIT-WROTE-rc=$?'
@@ -118,5 +118,5 @@ send 'exit'
 sleep 0.3
 stop_qemu
 
-echo "PASS: SQLite autocommit create+insert on /data (D3 readonly regression)"
+echo "PASS: SQLite autocommit create+insert on /data (readonly regression)"
 exit 0

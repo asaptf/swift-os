@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# signed_image_test.sh — negative acceptance for the signed base image (I8).
+# signed_image_test.sh — negative acceptance for the signed base image.
 #
 # Case A: a byte flipped inside the SIGNED metadata (the entry table) must make
 #         the kernel refuse the disk base at mount ("signature INVALID"), with

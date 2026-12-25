@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# edge_stress_test.sh - coarse memory edge-case smoke (milestone 3).
+# edge_stress_test.sh - coarse memory edge-case smoke.
 #
 # Boots, logs in as root, and runs /bin/edgestress, which stresses the two
 # memory edge cases ordinary churn misses and asserts graceful behaviour plus

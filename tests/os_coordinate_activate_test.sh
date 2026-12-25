@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# os_coordinate_activate_test.sh — OS-1b acceptance: `swupdate os` activates the
+# os_coordinate_activate_test.sh — acceptance: `swupdate os` activates the
 # single coordinated A/B selector.
 #
 # In the coordinated topology (UEFI kernel A/B on the ESP + a SWOSBOOT store as
 # the base disk), `swupdate os` must flip the ESP kernel-state (the single A/B
 # authority) — NOT the store's own SWOSBOOT active — so the loader boots the other
-# kernel slot and the base follows it (OS-1a). One boot, no reboot/network:
+# kernel slot and the base follows it. One boot, no reboot/network:
 #   boot (kernel A, base coordinated to A) -> shell ->
 #   swupdate os-apply-local <tiny SWSYS> -> stage base into slot B, then flip the
 #   ESP selector to kernel slot B.
@@ -85,7 +85,7 @@ fi
 exec 3>&-
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: OS-1b coordinated activate — swupdate os stages the base + flips the single ESP selector (kernel+base together)"
+  echo "PASS: coordinated activate — swupdate os stages the base + flips the single ESP selector (kernel+base together)"
   exit 0
 fi
 echo "--- serial ---" >&2

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# llm_serve_disk_test.sh — LM3c acceptance: /bin/llmd serves a model delivered
+# llm_serve_disk_test.sh — acceptance: /bin/llmd serves a model delivered
 # off the dedicated model disk (not the base), under a larger-RAM inference
 # profile.
 #
 # Boots the inference profile: a bigger -m (real models need RAM headroom), the
-# base disk, the signed model disk (LM3a/LM3b, mounted read-only at /srv/models),
+# base disk, the signed model disk (mounted read-only at /srv/models),
 # and a slirp NIC hostfwd'ing host TCP to guest 8080. Logs in, starts /bin/llmd,
 # and asserts:
-#   - llmd reports "serving from model disk /srv/models" (LM3c chose the disk
+#   - llmd reports "serving from model disk /srv/models" (it chose the disk
 #     bundle over the base bundle), and
 #   - a POST /completion returns the stories15M runq.c reference story — i.e. the
 #     disk-delivered model actually runs end to end.

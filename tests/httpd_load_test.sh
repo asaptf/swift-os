@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# httpd_load_test.sh - network overload + recovery smoke (milestone 4 of the
+# httpd_load_test.sh - network overload + recovery smoke (part of the
 # stress arc).
 #
 # Boots with a slirp NIC hostfwding host TCP to guest 8080, starts /bin/httpd

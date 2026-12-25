@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# mount_persist_test.sh — V3b acceptance: a PERSIST runtime mount survives reboot by
+# mount_persist_test.sh — acceptance: a PERSIST runtime mount survives reboot by
 # writing its entry through to the /data/.system/mounts manifest.
 #
-# Boot 1 (no manifest): the "media" disk auto-mounts at /mnt/media (V2a default).
+# Boot 1 (no manifest): the "media" disk auto-mounts at /mnt/media.
 #   We write a comment-only manifest to /data so media is NOT auto-mounted next
 #   boot — leaving it enumerated-but-unmounted for the runtime mount.
 # Boot 2 (manifest lists nothing): media is unmounted. /bin/mountprobe mounts it
@@ -97,8 +97,8 @@ start_boot "$WORK/b2.log" "$WORK/in2"
 await "mount: manifest applied" 60 || fail "boot 2: manifest not read"
 login
 # media must be unmounted at boot (manifest lists nothing for it).
-send 'cat /mnt/media/x 2>/dev/null || echo V3-MEDIA-UNMOUNTED'
-await "V3-MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot"
+send 'cat /mnt/media/x 2>/dev/null || echo MEDIA-UNMOUNTED'
+await "MEDIA-UNMOUNTED" 30 || fail "boot 2: media should be unmounted at boot"
 # Runtime mount with PERSIST.
 send 'mountprobe mount media /mnt/store persist'
 await "MP: mount rc=0" 30 || fail "persist mount failed"
@@ -120,5 +120,5 @@ send 'cat /mnt/store/keep.txt'
 await "$FILEMARK" 30 || fail "boot 3: persisted file missing after reboot"
 send 'exit'; sleep 0.3; stop_qemu
 
-echo "PASS: PERSIST runtime mount writes through to the manifest and re-mounts across reboot (V3b acceptance)"
+echo "PASS: PERSIST runtime mount writes through to the manifest and re-mounts across reboot"
 exit 0

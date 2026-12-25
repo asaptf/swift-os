@@ -46,7 +46,7 @@ capacity limit.
 
 | Signal | How to read it | Useful for |
 | --- | --- | --- |
-| Boot markers | Serial log or `make boot-test` | Boot regressions and milestone health |
+| Boot markers | Serial log or `make boot-test` | Boot regressions and boot health |
 | Memory and CPU snapshot | `/bin/top -b -n 1` | Current process and system resource view |
 | Process list | `/bin/ps` | Which programs are alive |
 | HTTP readiness and status | Host `curl` plus serial log | Service availability |
@@ -184,7 +184,7 @@ Current limits:
 - Process count is small and fixed by current kernel tables.
 - There is no persistent historical metrics database.
 - There is no per-cell view yet.
-- S5 per-CPU utilization is an observability signal; it is not a completed
+- Per-CPU utilization is an observability signal; it is not a completed
   load-balancing or capacity contract.
 - CPU numbers under QEMU are relative indicators, not production capacity
   promises.
@@ -368,7 +368,7 @@ When comparing LLM changes:
 ## SMP And CPU Count
 
 SMP is on by default: when QEMU starts with `-smp N`, the kernel enables
-multi-CPU EL0 placement at boot (S5g) on both the serial and the interactive
+multi-CPU EL0 placement at boot on both the serial and the interactive
 path. `make run` still starts one CPU for speed, so use a `-smp` QEMU command
 (or `SMP_CPUS=4` with the test scripts) when a measurement depends on CPU count. There is no load balancer
 beyond the run-any placement policy.
@@ -388,7 +388,7 @@ When recording CPU-count-sensitive results:
 - Include `SMP_CPUS`.
 - Include whether direct or UEFI boot was used.
 - Include boot markers for CPU discovery and online state.
-- Avoid claiming production load balancing or throughput scaling. S5g enables
+- Avoid claiming production load balancing or throughput scaling. The scheduler enables
   run-any placement, not a complete CPU policy.
 
 ## Package And Image Footprint

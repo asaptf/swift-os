@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# build-bash.sh — cross-build GNU bash 5.2 for swift-os (milestone SH1).
+# build-bash.sh — cross-build GNU bash 5.2 for swift-os.
 #
 # Produces build/bash.elf (→ /bin/bash): a static AArch64 bash with bundled
 # readline + ncurses for line-editing, history, and completion. Job control is

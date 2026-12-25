@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #!/usr/bin/env bash
-# net_zero_copy_throughput_test.sh — Track C network zero-copy throughput guard.
+# net_zero_copy_throughput_test.sh — network zero-copy throughput guard.
 #
 # Boots /bin/httpd with slirp hostfwd, drives a bounded concurrent HTTP burst,
 # and asserts the kernel observed the new RX-by-reference + batched drain path.

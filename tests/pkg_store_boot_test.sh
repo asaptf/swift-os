@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pkg_store_boot_test.sh - P3 acceptance: boot package payloads from a store.
+# pkg_store_boot_test.sh - acceptance: boot package payloads from a store.
 #
 # The test boots with the base image plus a preseeded package-store image. The
 # store's active generation names the pkghello payload, and the kernel mounts it
@@ -104,7 +104,7 @@ grep -qF "package store payload mounted" "$LOG" || { echo "FAIL: package store p
 grep -qF "pkghello: hello from package overlay" "$LOG" || { echo "FAIL: pkghello output missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
-  echo "PASS: /usr/bin/pkghello executed from active package-store generation (P3 acceptance)"
+  echo "PASS: /usr/bin/pkghello executed from active package-store generation"
   exit 0
 fi
 echo "--- serial (package store region) ---" >&2

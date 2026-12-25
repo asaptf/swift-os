@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Shared helpers for the Hetzner deploy pipeline (P1.2).
+# Shared helpers for the Hetzner deploy pipeline.
 
 set -euo pipefail
 

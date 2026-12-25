@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// x509_chain_test.swift — host unit test for the V2a chain/host/date validation
+// x509_chain_test.swift — host unit test for the chain/host/date validation
 // in userland/lib/x509_verify.swift: epoch→YYYYMMDDHHMMSS conversion, SAN
 // hostname matching (incl. wildcard), and x509VerifyChain anchoring a leaf to a
 // trusted root with validity-window and trust-anchor checks.

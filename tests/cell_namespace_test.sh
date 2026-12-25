@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# cell_namespace_test.sh - C6c: per-cell namespace root (VFS confinement by cell).
+# cell_namespace_test.sh - per-cell namespace root (VFS confinement by cell).
 #
 # Logs in as root and lets /bin/cellnsprobe create a cell rooted at /www and launch
 # /bin/cellnschild into it. The child must resolve a file inside the cell root
@@ -27,4 +27,4 @@ guest_expect \
   "CELLNS: global root unreachable (/ denied)" \
   "cellnsprobe: OK: cell namespace root confined the child; default cell unconfined"
 guest_forbid "cellnsprobe: FAIL:" "CELLNS FAIL:"
-guest_pass "C6c per-cell namespace root confined the cell child (escape denied), default cell unconfined"
+guest_pass "per-cell namespace root confined the cell child (escape denied), default cell unconfined"
