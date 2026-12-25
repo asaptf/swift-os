@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// secondary.c - secondary CPU mailbox + stack storage for S1.
+// secondary.c - secondary CPU mailbox + stack storage.
 
 #include "../arch/aarch64/io.h"
 

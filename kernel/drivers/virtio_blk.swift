@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // virtio_blk.swift — minimal polled virtio 1.0 (modern) block driver, over MMIO or PCI.
 //
-// M11b: gives the kernel synchronous, read-only access to a virtio-blk disk so
-// the packed read-only base image can be served from a real disk instead of
-// kernel literals (M11c). The QEMU `virt` board exposes virtio transports over
+// Gives the kernel synchronous access to a virtio-blk disk: the packed read-only
+// base image, the update store, the ESP and the data disks. The QEMU `virt` board exposes virtio transports over
 // virtio-mmio; we scan the device-tree-discovered window (kernel HAL) for a
 // block device (device id 2), negotiate VIRTIO_F_VERSION_1, bring up one
 // request virtqueue, and read 512-byte sectors one at a time by driving the
@@ -17,16 +16,15 @@
 // read-only base. We clean what the device reads and invalidate what it writes;
 // no-ops under TCG, real work under a caching accelerator.
 //
-// V4: the control/data plane runs through VirtioTransportOps (like virtio_rng/net),
+// The control/data plane runs through VirtioTransportOps (like virtio_rng/net),
 // so besides legacy virtio-mmio (QEMU `virt`) a device may sit on modern virtio-pci
 // (the GICv3/Hetzner profile) — e.g. a real Hetzner Cloud Volume. Each device
 // records isPci + (for pci) its configured transport; the ring/descriptor logic and
-// the polled used-ring completion are transport-independent. V4a is the mmio-path-
-// preserving refactor; V4b adds the virtio-blk-pci discovery scan.
+// the polled used-ring completion are transport-independent.
 
 // virtio-mmio identity registers, used only by the MMIO discovery scan
-// (virtioBlkInit). The control/data-plane registers moved behind VirtioTransportOps
-// in V4 (status/features/queue-setup/notify/ack — see virtio_transport.swift).
+// (virtioBlkInit). The control/data-plane registers are behind VirtioTransportOps
+// (status/features/queue-setup/notify/ack — see virtio_transport.swift).
 private let R_MAGIC: UInt      = 0x000
 private let R_VERSION: UInt    = 0x004
 private let R_DEVID: UInt      = 0x008
@@ -39,15 +37,15 @@ private let VIRTQ_DESC_F_NEXT: UInt16  = 1
 private let VIRTQ_DESC_F_WRITE: UInt16 = 2
 
 private let VIRTIO_BLK_T_IN: UInt32 = 0    // read from disk into memory
-private let VIRTIO_BLK_T_OUT: UInt32 = 1   // write from memory to disk (U1b)
-private let VIRTIO_BLK_T_FLUSH: UInt32 = 4 // flush the device write cache to media (U1h)
+private let VIRTIO_BLK_T_OUT: UInt32 = 1   // write from memory to disk
+private let VIRTIO_BLK_T_FLUSH: UInt32 = 4 // flush the device write cache to media
 private let VIRTIO_BLK_F_FLUSH: UInt32 = 1 << 9 // device feature: cache-flush command supported
 private let SECTOR_SIZE = 512
 
-// U1f-2a: multi-sector transfers. One request can move up to BLK_MULTI_SECTORS
+// Multi-sector transfers. One request can move up to BLK_MULTI_SECTORS
 // consecutive sectors via a single variable-length data descriptor, instead of
-// one sector per request. This is the prerequisite for staging a multi-MB image
-// (U1f-2b): copying it one sector at a time is far too slow under TCG. The DMA
+// one sector per request. This is the prerequisite for staging a multi-MB image:
+// copying it one sector at a time is far too slow under TCG. The DMA
 // region (blkMultiBase) is BLK_MULTI_PAGES contiguous PMM pages, allocated once.
 private let BLK_MULTI_SECTORS = 128   // 64 KiB per request
 private let BLK_MULTI_PAGES = (BLK_MULTI_SECTORS * SECTOR_SIZE + 4095) / 4096
@@ -96,7 +94,7 @@ private func blkRestoreServedDevice() {
 private var blkMmio: UInt = 0
 private var blkRingBase: UInt = 0   // PA of the page holding desc/avail/used
 private var blkDataBase: UInt = 0   // PA of the page holding bounce/hdr/status
-private var blkMultiBase: UInt = 0  // PA of the BLK_MULTI_PAGES-page multi-sector DMA region (U1f-2a)
+private var blkMultiBase: UInt = 0  // PA of the BLK_MULTI_PAGES-page multi-sector DMA region
 private var blkQn: UInt32 = 0
 private var blkAvailIdx: UInt16 = 0
 private var blkLastUsed: UInt16 = 0
@@ -115,7 +113,7 @@ private var blkDeviceAvailIdx = [UInt16](repeating: 0, count: maxBlkDevices)
 private var blkDeviceLastUsed = [UInt16](repeating: 0, count: maxBlkDevices)
 private var blkDeviceFlushOK = [Bool](repeating: false, count: maxBlkDevices)
 private var blkDeviceReady = [Bool](repeating: false, count: maxBlkDevices)
-// V4: transport binding per device. The block driver now drives its control/data
+// Transport binding per device. The block driver drives its control/data
 // plane through VirtioTransportOps (like virtio_rng/net), so a device can sit on
 // legacy virtio-mmio (QEMU `virt`, isPci=false — the base/store/ESP/data disks)
 // or modern virtio-pci (the GICv3/Hetzner profile, isPci=true — a real Hetzner
@@ -139,7 +137,7 @@ private var swosbaseCount = 0
 private var pkgStoreDevice = -1
 private var pkgStoreCapacity: UInt64 = 0
 
-// U1a (A/B update store): byte offset added to every base-image read
+// Byte offset added to every base-image read
 // (virtioBlkReadRange). 0 means "the base image starts at sector 0 of the
 // selected disk" (the legacy single-image case). On an A/B update-store disk
 // the kernel sets this to the active slot's image offset so the unchanged VFS
@@ -150,7 +148,7 @@ private let blkNoFallback: UInt64 = .max
 private var blkBaseByteOffset: UInt64 = 0
 private var blkFallbackByteOffset: UInt64 = blkNoFallback
 
-// U1f: when an A/B update-store disk is selected, blkStoreDevice is its index
+// When an A/B update-store disk is selected, blkStoreDevice is its index
 // and blkPayloadDevice is a separate SWOSBASE disk attached as the update
 // payload (-1 if none). Operations are serial on the single CPU; reads are
 // slot/offset-relative only on the store path. SMP: set once at boot before EL0
@@ -158,7 +156,7 @@ private var blkFallbackByteOffset: UInt64 = blkNoFallback
 private var blkStoreDevice = -1
 private var blkPayloadDevice = -1
 
-// U1g-4: the GPT/ESP boot disk (sector 1 is the "EFI PART" GPT header), when one
+// The GPT/ESP boot disk (sector 1 is the "EFI PART" GPT header), when one
 // is attached on virtio-mmio alongside the base/store. The kernel reads it to
 // find the kernel A/B manifest the loader uses (and, later, to stage kernels).
 // blkServedDevice is the device the base/store is served from, so we can
@@ -167,12 +165,12 @@ private var blkPayloadDevice = -1
 private var blkEspDevice = -1
 private var blkServedDevice = -1
 
-// D0: a writable persistent "data" disk, identified by the sector-0 magic
+// A writable persistent "data" disk, identified by the sector-0 magic
 // "SWDATAFS". Distinct from the read-only base/store/ESP; it hosts the /data tier
-// (datafs, D1+). SMP: set once at boot before EL0 runs.
+// (datafs). SMP: set once at boot before EL0 runs.
 private var blkDataDevice = -1
 
-// V1: every writable SWDATAFS "data" disk, in scan order, so additional disks /
+// Every writable SWDATAFS "data" disk, in scan order, so additional disks /
 // Hetzner Volumes can be mounted as further datafs volumes. blkDataDevices[0] is
 // the same device as blkDataDevice (= datafs volume 0 = /data); 1..N mount under
 // /mnt. SMP: set once at boot before EL0 runs.
@@ -180,7 +178,7 @@ private let maxDataVolumes = 4
 private var blkDataDevices = [Int](repeating: -1, count: maxDataVolumes)
 private var blkDataDeviceCount = 0
 
-// D2: count successful data-disk cache flushes (fsync/sync), for the boot self-test.
+// Count successful data-disk cache flushes (fsync/sync), for the boot log.
 private var blkDataFlushes: UInt64 = 0
 
 // --- cache maintenance ------------------------------------------------------
@@ -224,14 +222,14 @@ private func blkUsedIdx() -> UInt16 {
     UnsafeRawPointer(bitPattern: blkRingBase + OFF_USED)!.load(fromByteOffset: 2, as: UInt16.self)
 }
 
-// V4: ring the request-queue doorbell / ack the completion interrupt on the ACTIVE
+// Ring the request-queue doorbell / ack the completion interrupt on the ACTIVE
 // device's transport. mmio notifies by queue index; pci uses the per-queue notify
 // address recorded in the stored transport's setupQueue. Both are poll-completed by
 // the caller (the used-ring spin), so ack is only cache/register hygiene.
 private func blkActiveIsPci() -> Bool {
     blkActiveDevice >= 0 && blkActiveDevice < maxBlkDevices && blkDeviceIsPci[blkActiveDevice]
 }
-// V4b: is a device currently selected and brought up? Transport-independent (a
+// Is a device currently selected and brought up? Transport-independent (a
 // virtio-pci device has no mmio base, so the old `blkMmio == 0` sentinel would
 // wrongly reject it): a brought-up device always has its ring + data pages and a
 // valid active index.
@@ -298,7 +296,7 @@ private func blkBringUp(_ index: Int) -> UInt64 {
         blkMultiBase = mb
     }
 
-    // V4: run the virtio control plane (reset → feature negotiation → queue setup →
+    // Run the virtio control plane (reset → feature negotiation → queue setup →
     // capacity) through the transport abstraction, so the identical sequence brings
     // up an mmio device (QEMU `virt`) or a modern virtio-pci device (Hetzner). The
     // configured PCI transport is stored back so its notify doorbell survives; the
@@ -313,7 +311,7 @@ private func blkBringUp(_ index: Int) -> UInt64 {
     return blkBringUpXport(&t, index)
 }
 
-// V4: the transport-generic bring-up shared by the mmio and pci paths. Embedded
+// The transport-generic bring-up shared by the mmio and pci paths. Embedded
 // Swift monomorphizes every `t.` call (no witness table — see virtio_transport_ops).
 // The ring/bounce pages are already allocated by the caller (blkBringUp). This
 // negotiates VIRTIO_F_VERSION_1 (+ VIRTIO_BLK_F_FLUSH when offered), publishes the
@@ -423,7 +421,7 @@ private func blkBounceIsSwosboot() -> Bool {
 
 // True if the bounce buffer currently starts with the GPT header magic
 // "EFI PART" (the GPT header lives at LBA 1). Used to pick out the ESP/GPT boot
-// disk among several block devices (U1g-4).
+// disk among several block devices.
 private func blkBounceIsEfiPart() -> Bool {
     let bounce = UnsafeRawPointer(bitPattern: blkDataBase + OFF_BOUNCE)!
     let magic: StaticString = "EFI PART"
@@ -574,7 +572,7 @@ private func blkDoWrite(_ sector: UInt64, _ src: UnsafeRawPointer?) -> Int32 {
     return blkDoWriteBounce(sector)
 }
 
-// U1f-2a: transfer `count` (1...BLK_MULTI_SECTORS) consecutive sectors between
+// Transfer `count` (1...BLK_MULTI_SECTORS) consecutive sectors between
 // the disk and the multi-sector DMA region (blkMultiBase) in a single virtio
 // request, using one variable-length data descriptor (count*512 bytes). `write`
 // selects T_OUT — the data descriptor is device-READABLE, the device stores our
@@ -631,7 +629,7 @@ private func blkDoMulti(_ sector: UInt64, _ count: Int, write: Bool) -> Int32 {
     return 0
 }
 
-// U1h: ask the device to flush its write cache to stable media. A two-descriptor
+// Ask the device to flush its write cache to stable media. A two-descriptor
 // chain — header (device-read, type=FLUSH, sector 0) + status (device-write) —
 // with no data. Returns 0 on success (or when the device does not support FLUSH:
 // there is nothing to flush, so a write was already as durable as it gets). The
@@ -723,7 +721,7 @@ func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
 
     // Scan all block devices, classifying each by its sector-0 magic. A store
     // disk wins selection; a separate SWOSBASE disk is the base image, or — when
-    // a store is present — the A/B update payload (U1f).
+    // a store is present — the A/B update payload.
     var firstIndex = -1
     var baseDev = -1
     var storeDev = -1
@@ -767,12 +765,12 @@ func virtioBlkInit(_ base: UInt, _ stride: UInt, _ count: UInt32) -> UInt64 {
         }
     }
 
-    // V4b: also enumerate virtio-blk devices on the PCI transport (the GICv3 /
+    // Also enumerate virtio-blk devices on the PCI transport (the GICv3 /
     // Hetzner profile — a real Hetzner Cloud Volume is a virtio-blk-pci disk). Each
     // is registered in the same device table with isPci=true and its configured
     // transport stored, brought up, then classified by sector-0 magic exactly like
     // an mmio disk — so a SWDATAFS PCI volume joins blkDataDevices[] and mounts via
-    // the unchanged V0–V3 stack. (No ECAM → collect returns 0 and this is a no-op,
+    // the same datafs code. (No ECAM → collect returns 0 and this is a no-op,
     // so the plain virtio-mmio boot is untouched.)
     withUnsafeTemporaryAllocation(of: VirtioPciDevice.self, capacity: maxBlkDevices) { pcibuf in
         let found = virtioPciCollectDevices(deviceType: VIRTIO_ID_BLOCK,
@@ -916,7 +914,7 @@ func virtioBlkSwosbaseImageCount() -> Int { swosbaseCount }
 func virtioBlkPackageStoreAvailable() -> Bool { pkgStoreDevice >= 0 }
 func virtioBlkPackageStoreCapacityBytes() -> UInt64 { pkgStoreCapacity * UInt64(SECTOR_SIZE) }
 
-// --- generalized per-volume block I/O (V0: multi-volume datafs) --------------
+// --- generalized per-volume block I/O -----------------------------------
 // A "volume" is any writable virtio-blk device that carries a datafs. The
 // datafs layer is device-indexed: slot 0 binds the legacy persistent /data disk
 // (blkDataDevice), and later volumes bind additional writable disks/Hetzner
@@ -925,7 +923,7 @@ func virtioBlkPackageStoreCapacityBytes() -> UInt64 { pkgStoreCapacity * UInt64(
 
 // The device index of the legacy persistent /data disk (datafs volume 0), or -1.
 func virtioBlkDataDeviceIndex() -> Int { blkDataDevice }
-// V1: number of writable SWDATAFS data volumes discovered (>=1 when /data exists).
+// Number of writable SWDATAFS data volumes discovered (>=1 when /data exists).
 func virtioBlkDataVolumeCount() -> Int { blkDataDeviceCount }
 // The virtio-blk device backing data volume `ordinal` (0 = /data), or -1.
 func virtioBlkDataDeviceIndexAt(_ ordinal: Int) -> Int {
@@ -955,7 +953,7 @@ func virtioBlkVolumeWriteRange(_ dev: Int, _ byteOff: UInt64, _ buf: UnsafeRawPo
     return rc
 }
 // Flush `dev`'s write cache to stable media. Pairs with a preceding write so it
-// survives a host crash. The /data disk's success counter (D2) is preserved for
+// survives a host crash. The /data disk's success counter is preserved for
 // its compatibility wrapper below. 0 on success.
 func virtioBlkVolumeFlush(_ dev: Int) -> Int32 {
     if dev < 0 { return -1 }
@@ -972,10 +970,10 @@ func virtioBlkVolumeFlush(_ dev: Int) -> Int32 {
 // True if a writable persistent data disk (sector-0 magic "SWDATAFS") is present.
 func virtioBlkDataAvailable() -> Bool { blkDataDevice >= 0 }
 func virtioBlkDataFlush() -> Int32 { virtioBlkVolumeFlush(blkDataDevice) }
-// D2: number of successful data-disk flushes since boot.
+// Number of successful data-disk flushes since boot.
 func virtioBlkDataFlushCount() -> UInt64 { blkDataFlushes }
 
-// --- A/B update store: active/fallback slot offsets (U1a) --------------------
+// --- A/B update store: active/fallback slot offsets --------------------
 // True if the selected disk is an A/B update-store disk (sector 0 is SWOSBOOT).
 func virtioBlkIsUpdateStore() -> Bool {
     if blkStoreDevice < 0 { return false }
@@ -1002,7 +1000,7 @@ func virtioBlkUseFallbackBase() -> Bool {
     return true
 }
 
-// --- A/B update payload disk (U1f) ------------------------------------------
+// --- A/B update payload disk ------------------------------------------
 // True if a separate SWOSBASE disk is attached as the update payload.
 func virtioBlkHasPayload() -> Bool { blkPayloadDevice >= 0 }
 // Re-bring-up and select the payload device for reading; returns its capacity in
@@ -1018,7 +1016,7 @@ func virtioBlkSelectPayload() -> UInt64 {
 func virtioBlkReselectStore() {
     if blkStoreDevice >= 0 { _ = blkSelectDevice(blkStoreDevice) }
 }
-// OS-3b: write `buf` to [byteOff, byteOff+len) on the update-store disk
+// Write `buf` to [byteOff, byteOff+len) on the update-store disk
 // (read-modify-write for partial sectors), bounds-checked against the store
 // capacity. Used by the capability-gated slot-staging path to fill the inactive
 // A/B slot from a userland buffer. `byteOff` is absolute on the store disk (the
@@ -1032,7 +1030,7 @@ func virtioBlkStoreWriteRange(_ byteOff: UInt64, _ buf: UnsafeRawPointer?, _ len
     return rc
 }
 
-// --- ESP/GPT boot disk (U1g-4) ----------------------------------------------
+// --- ESP/GPT boot disk ----------------------------------------------
 // True if a GPT/ESP boot disk is attached on virtio-mmio (the loader's disk).
 func virtioBlkHasEsp() -> Bool { blkEspDevice >= 0 }
 // Re-bring-up and select the ESP disk for absolute reads; returns its capacity in
@@ -1071,7 +1069,7 @@ func virtioBlkRead(_ sector: UInt64, _ buf: UnsafeMutableRawPointer?) -> Int32 {
 }
 
 // Write one 512-byte sector from `buf` to absolute `sector`. Returns 0 on
-// success. Absolute (NOT slot-relative): U1b uses it to persist the SWOSBOOT
+// success. Absolute (NOT slot-relative): updatestore.swift uses it to persist the SWOSBOOT
 // boot manifest at LBA 0/1, which lives outside the A/B image slots.
 func virtioBlkWriteSector(_ sector: UInt64, _ buf: UnsafeRawPointer?) -> Int32 {
     if !blkActiveUsable() { return -1 }
@@ -1089,8 +1087,8 @@ func virtioBlkWriteSector(_ sector: UInt64, _ buf: UnsafeRawPointer?) -> Int32 {
 // Write one 512-byte sector to `sector` of the CURRENTLY-SELECTED device (no
 // re-select), the write-side mirror of virtioBlkReadCurrent. Used by ESP/FAT
 // writes after virtioBlkSelectEsp(): virtioBlkWriteSector would force the store
-// device, which mis-targets when a SWOSBOOT store is also attached (the OS-1
-// coordinated topology). Caller is responsible for selecting the device first.
+// device, which mis-targets when a SWOSBOOT store is also attached (a
+// box that updates kernel and base together). Caller is responsible for selecting the device first.
 func virtioBlkWriteCurrent(_ sector: UInt64, _ buf: UnsafeRawPointer?) -> Int32 {
     if !blkActiveUsable() { return -1 }
     guard let src = buf else { return -1 }
@@ -1103,10 +1101,10 @@ func virtioBlkWriteCurrent(_ sector: UInt64, _ buf: UnsafeRawPointer?) -> Int32 
     return blkDoWriteBounce(sector)
 }
 
-// U1f-2a: read `count` (1...BLK_MULTI_SECTORS) consecutive 512-byte sectors from
+// Read `count` (1...BLK_MULTI_SECTORS) consecutive 512-byte sectors from
 // absolute `sector` into `buf` in a single virtio request — far fewer round
 // trips than looping virtioBlkRead, which is what makes staging a multi-MB image
-// (U1f-2b) tractable under TCG. Absolute, like virtioBlkRead; the A/B slot offset
+// tractable under TCG. Absolute, like virtioBlkRead; the A/B slot offset
 // (blkBaseByteOffset) applies only to virtioBlkReadRange.
 func virtioBlkReadSectors(_ sector: UInt64, _ buf: UnsafeMutableRawPointer?, _ count: Int) -> Int32 {
     guard let dst = buf else { return -1 }
@@ -1116,7 +1114,7 @@ func virtioBlkReadSectors(_ sector: UInt64, _ buf: UnsafeMutableRawPointer?, _ c
     return 0
 }
 
-// U1f-2a: write `count` (1...BLK_MULTI_SECTORS) consecutive 512-byte sectors from
+// Write `count` (1...BLK_MULTI_SECTORS) consecutive 512-byte sectors from
 // `buf` to absolute `sector` in a single virtio request. Absolute, like
 // virtioBlkWriteSector.
 func virtioBlkWriteSectors(_ sector: UInt64, _ buf: UnsafeRawPointer?, _ count: Int) -> Int32 {
@@ -1126,7 +1124,7 @@ func virtioBlkWriteSectors(_ sector: UInt64, _ buf: UnsafeRawPointer?, _ count: 
     return blkDoMulti(sector, count, write: true)
 }
 
-// U1f-2b: the stage copy moves sectors disk-to-disk through the driver's own
+// The stage copy moves sectors disk-to-disk through the driver's own
 // multi-sector DMA buffer with NO intermediate kernel copy. blkMultiBase
 // survives a bring-up (only the ring page is re-initialized), so the caller can
 // read into it from the payload device, re-select the store, and write it back.
@@ -1139,11 +1137,11 @@ func virtioBlkFillMulti(_ sector: UInt64, _ count: Int) -> Int32 { blkDoMulti(se
 // the current device. Pair with virtioBlkFillMulti.
 func virtioBlkFlushMulti(_ sector: UInt64, _ count: Int) -> Int32 { blkDoMulti(sector, count, write: true) }
 
-// U1h: true if the currently-bound device negotiated VIRTIO_BLK_F_FLUSH, i.e. it
+// True if the currently-bound device negotiated VIRTIO_BLK_F_FLUSH, i.e. it
 // has a volatile write cache that virtioBlkFlush() can push to stable media.
 func virtioBlkFlushSupported() -> Bool { blkFlushOK }
 
-// U1h: flush the device write cache to stable media. 0 on success (also when the
+// Flush the device write cache to stable media. 0 on success (also when the
 // device exposes no flush, since the write is then already durable). Call after
 // committing a manifest or staged-slot write so it survives a host crash even
 // without a cache=writethrough host backend.
@@ -1151,8 +1149,8 @@ func virtioBlkFlush() -> Int32 { blkDoFlush() }
 
 // Read an arbitrary byte range [byteOff, byteOff+len) into `buf`, spanning
 // sectors as needed. Returns 0 on success, negative on error. Used to back the
-// read-only VFS with extents into the disk image (M11c). U1f-2a: pulls whole
-// runs of sectors per request (blkDoMulti) instead of one at a time — the signed
+// read-only VFS with extents into the disk image. Pulls whole
+// runs of sectors per request (blkDoMulti) instead of one at a time; the signed
 // base image's per-file content hashes (vfsInit) end-to-end verify these reads.
 func virtioBlkReadRange(_ byteOff: UInt64, _ buf: UnsafeMutableRawPointer?, _ len: UInt32) -> Int32 {
     if blkServedDevice < 0 { return -1 }
@@ -1170,7 +1168,7 @@ private func virtioBlkReadRangeFromDevice(_ device: Int, _ byteOff: UInt64,
         defer { blkUnlock(daif) }
         if !blkSelectDevice(device) { return -1 }
         let multi = UnsafeRawPointer(bitPattern: blkMultiBase)!
-        // U1a: reads are relative to the active A/B slot's image offset (0 for
+        // Reads are relative to the active A/B slot's image offset (0 for
         // the legacy single-image disk), so the VFS mount/verify path is slot
         // agnostic.
         let baseOff = applyBaseOffset ? blkBaseByteOffset : 0

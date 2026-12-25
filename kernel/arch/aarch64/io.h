@@ -69,7 +69,7 @@ uintptr_t address_space_translate(uintptr_t ttbr0, uintptr_t va);
 uintptr_t address_space_clone(uintptr_t parent); // COW fork clone
 void address_space_destroy(uintptr_t ttbr0);     // free a process's frames on teardown
 
-// Track B: mmap/munmap/mprotect over the EL0 half of an address space. The
+// mmap/munmap/mprotect over the EL0 half of an address space. The
 // caller (process.swift) owns the VA cursor + page accounting and passes an
 // aligned base VA and a page count; these do the frame work and TLB flush.
 // `prot` is a PROT_* bitmask (NONE=0, READ=1, WRITE=2, EXEC=4). W^X
@@ -94,11 +94,10 @@ uintptr_t user_copy_out(uintptr_t user_dst, const void *src, uintptr_t count);
 // builder are now Swift (kernel/user/elf.swift, ustack.swift), called only from
 // Swift, so they need no bridging declaration here.
 uintptr_t user_thread_launch_addr(void);
-// rt-a: EL0 thread first-run trampoline, entry(arg) — see user_entry.S.
+// EL0 thread first-run trampoline, entry(arg) — see user_entry.S.
 uintptr_t user_thread_launch_arg_addr(void);
 
-// Userland programs (busybox + demos) are no longer embedded in the kernel
-// image (M11d). They live in the packed base image on disk and are loaded via
+// Userland programs are not embedded in the kernel image. They live in the packed base image on disk and are loaded via
 // the VFS (vfsDiskImageExtent) + virtioBlkReadRange — see kernel/user/exec.swift.
 
 enum {
@@ -121,7 +120,7 @@ static inline uint32_t mmio_read32(uintptr_t addr) {
 }
 
 // 8/16/64-bit MMIO accessors. The GICv2/virtio-mmio paths only ever needed 32-bit
-// access; PCIe config space (H2) and the virtio-pci common-config structure have
+// access; PCIe config space and the virtio-pci common-config structure have
 // byte/halfword/quadword fields (device_status u8, queue_size/select u16,
 // queue_desc/driver/device u64), so the virtio-pci transport needs these widths.
 static inline void mmio_write8(uintptr_t addr, uint8_t value) {
@@ -157,9 +156,8 @@ static inline void dsb_sy(void) {
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-// S0b: SMP memory-order primitives exposed to Swift. The first users are
-// self-tests and future PMM/VFS synchronization; no secondary CPU is released
-// yet. Keep these as tiny C inlines so Embedded Swift does not need inline asm.
+// SMP memory-order primitives exposed to Swift. Keep these as tiny C
+// inlines so Embedded Swift does not need inline asm.
 static inline void smp_dmb_ish(void) {
     __asm__ volatile("dmb ish" ::: "memory");
 }
@@ -185,7 +183,7 @@ static inline bool smp_atomic_compare_exchange_u64(uint64_t *ptr,
                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
-// S1: secondary CPUs can either poll per-CPU mailbox slots in boot.S (eager
+// Secondary CPUs can either poll per-CPU mailbox slots in boot.S (eager
 // QEMU `-kernel` starts) or enter through PSCI CPU_ON. The mailbox table lives
 // in .data so pre-BSS parked CPUs can read it; CPU0 publishes entry/stack data
 // with a release-store once the kernel translation regime is ready.
@@ -279,7 +277,7 @@ static inline int64_t psci_call0_smc(uint64_t function_id) {
     return (int64_t)x0;
 }
 
-// --- C2: low-level barriers/TLB/TTBR0 bridges for the Swift VM port ---------
+// --- Low-level barriers/TLB/TTBR0 bridges for the Swift VM port ---------
 // kernel/mm/vm.swift (the per-process address-space half) drives stage-1 page
 // tables but cannot emit `isb`/`tlbi`/`msr ttbr0_el1` directly in Embedded
 // Swift, so it routes them through these inlines. tlbi_va/tlbi_all bundle the
@@ -383,15 +381,15 @@ static inline uint64_t read_cpacr_el1(void) {
     return value;
 }
 
-// Multiprocessor affinity. The S0 Swift helper uses Aff0 as the QEMU virt CPU
-// index; secondary CPUs still remain parked by boot.S.
+// Multiprocessor affinity. The Swift helper (cpu.swift) uses Aff0 as the CPU
+// index.
 static inline uint64_t read_mpidr_el1(void) {
     uint64_t value;
     __asm__ volatile("mrs %0, mpidr_el1" : "=r"(value));
     return value;
 }
 
-// H1: ID_AA64PFR0_EL1.GIC (bits [27:24]) is nonzero iff the GICv3+ system-
+// ID_AA64PFR0_EL1.GIC (bits [27:24]) is nonzero iff the GICv3+ system-
 // register CPU interface is implemented. The GIC driver uses this to choose the
 // GICv2 vs GICv3 path — fault-free, unlike probing the GICD_PIDR2 MMIO offset
 // (the v2 distributor aborts on the v3 PIDR2 location).
@@ -470,7 +468,7 @@ static inline void write_cntkctl_el1(uint64_t value) {
     __asm__ volatile("msr cntkctl_el1, %0; isb" :: "r"(value) : "memory");
 }
 
-// --- H1: GICv3 system-register CPU interface (ICC_*_EL1) --------------------
+// --- GICv3 system-register CPU interface (ICC_*_EL1) --------------------
 // The GICv3 CPU interface is a set of system registers, not an MMIO window
 // (that is the GICv2 model). Embedded Swift cannot emit `msr`/`mrs` directly,
 // so the GICv3 driver (kernel/drivers/gic.swift) routes the CPU-interface
@@ -512,7 +510,7 @@ static inline void gicv3_write_sgi1r(uint64_t v) {
     __asm__ volatile("msr ICC_SGI1R_EL1, %0; isb" :: "r"(v) : "memory");
 }
 
-// I8: the Ed25519 public key the packed base image must be signed with,
+// The Ed25519 public key the packed base image must be signed with,
 // embedded at build time (kernel/security/trust_root.S). The VFS verifies the
 // image's header/entry-table signature against it at mount.
 extern const uint8_t image_trust_root[32];

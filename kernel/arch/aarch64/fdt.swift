@@ -10,7 +10,7 @@
 // so the same code compiles for the kernel (Embedded Swift) and for a host unit
 // test (full Swift) - see tests/fdt_test.swift. It extracts only what bring-up
 // needs: the /memory reg, the PL011 UART reg + IRQ, the GICv2 dist/CPU regs,
-// virtio-mmio slots, and the S0f/S0g /cpus + PSCI discovery scaffold.
+// virtio-mmio slots, and the /cpus and PSCI nodes.
 //
 // FDT format reference: the Devicetree Specification, section "Flattened
 // Devicetree (DTB) Format". All header and token fields are big-endian u32.
@@ -32,7 +32,7 @@ private let platformInfoHaveGic: UInt32 = 1 << 4
 private let platformInfoHaveVirtio: UInt32 = 1 << 5
 private let platformInfoHaveCpuTopology: UInt32 = 1 << 6
 private let platformInfoHavePsci: UInt32 = 1 << 7
-// H1: the GIC node is "arm,gic-v3" — its second reg range is the redistributor
+// The GIC node is "arm,gic-v3" — its second reg range is the redistributor
 // base, not a GICC window. Kept in the flags word (not a stored Bool) so the
 // struct stays 8-byte aligned for the MMU-off early parse (strict-align).
 private let platformInfoGicV3: UInt32 = 1 << 8
@@ -292,7 +292,7 @@ private func regPair(_ base: UnsafePointer<UInt8>, _ index: Int,
 
 // ---- parser ----------------------------------------------------------------
 
-/// Walk the device tree at `base` in a single pass and extract the M9 hardware
+/// Walk the device tree at `base` in a single pass and extract the hardware
 /// map. Returns `valid == false` (and otherwise-empty info) if the header magic
 /// does not match, so the caller can fall back to defaults.
 func fdtParse(_ base: UnsafePointer<UInt8>) -> PlatformInfo {
@@ -309,7 +309,7 @@ func fdtParse(_ base: UnsafePointer<UInt8>) -> PlatformInfo {
 /// device tree). `platformInit` copies it into the kernel-wide `recoveryMode`.
 var fdtRecoveryRequested = false
 
-/// V2c: set by `fdtParseInto` when /chosen/bootargs carries `datafs.root=<hex>` —
+/// Set by `fdtParseInto` when /chosen/bootargs carries `datafs.root=<hex>` —
 /// the 128-bit UUID that pins which datafs disk serves the root /data tier (the
 /// single pinned identity). High 16 hex = uuidHi, next 16 = uuidLo. `platformInit`
 /// copies these into the kernel-wide anchor consulted by `vfsMountDataFs`.
@@ -324,7 +324,7 @@ private func fdtHexDigit(_ c: UInt8) -> Int {
     return -1
 }
 
-/// V2c: scan `bootargs` for `datafs.root=<hex>` and parse up to 32 hex digits into
+/// Scan `bootargs` for `datafs.root=<hex>` and parse up to 32 hex digits into
 /// the pinned root UUID (first 16 -> high 64 bits, next 16 -> low 64 bits).
 private func fdtParseDatafsRoot(_ val: UnsafePointer<UInt8>, _ len: Int) {
     let key: StaticString = "datafs.root="

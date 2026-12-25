@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// shmring_chan.swift — kernel binding for the sans-IO SPSC ring (LA3 step 2).
+// shmring_chan.swift — kernel binding for the sans-IO SPSC ring.
 //
 // A small fixed table of shared-memory channels. Each channel owns N physically
 // contiguous PMM pages laid out as a FULL-DUPLEX pair of rings: ring0 in the

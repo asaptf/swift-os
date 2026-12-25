@@ -32,7 +32,7 @@
 // (mmu_kernel_ttbr0 / address_space_destroy). The rest stay file-local.
 uint64_t l0_table[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
 static uint64_t l1_table[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
-// H2: second L1 table for VA 512 GiB..1 TiB (L0[1]), covering the 64-bit PCIe
+// Second L1 table for VA 512 GiB..1 TiB (L0[1]), covering the 64-bit PCIe
 // MMIO window at 0x80_0000_0000 where UEFI firmware (edk2 on QEMU virt / the
 // Hetzner VM) places modern virtio BARs.
 static uint64_t l1_table_pci64[ENTRIES_PER_TABLE] __attribute__((aligned(PAGE_SIZE)));
@@ -90,13 +90,13 @@ void mmu_init_identity_map(void) {
 #else
     l1_table[0] = block_desc_1g(0x00000000ULL, ATTR_DEVICE);
     l1_table[1] = block_desc_1g(0x40000000ULL, ATTR_NORMAL);
-    // H2: the PCIe ECAM config space sits in the high region — 0x40_1000_0000
+    // The PCIe ECAM config space sits in the high region — 0x40_1000_0000
     // (256 GiB) on QEMU virt (high ECAM) and on the Hetzner ARM VM. Identity-map
     // the containing 1 GiB block as Device so the kernel can enumerate PCI. (The
     // 32-bit PCI MMIO window at 0x1000_0000, where we assign BARs, is already
     // covered by l1_table[0].) L1 index = 0x40_0000_0000 >> 30 = 256.
     l1_table[256] = block_desc_1g(0x4000000000ULL, ATTR_DEVICE);
-    // H2: the 64-bit PCIe MMIO window at 0x80_0000_0000 (512 GiB) — where UEFI
+    // The 64-bit PCIe MMIO window at 0x80_0000_0000 (512 GiB) — where UEFI
     // firmware assigns modern virtio BARs. Map L0[1] -> a second L1 table and
     // device-map its first 4 GiB (firmware packs the small virtio BARs at the
     // window base; FAR observed at 0x80_0000_8000).
@@ -108,7 +108,7 @@ void mmu_init_identity_map(void) {
 #endif
 }
 
-// LM4: high-RAM linear window. The low identity map (l1_table[1]) covers only the
+// High-RAM linear window. The low identity map (l1_table[1]) covers only the
 // first 1 GiB of RAM, and userland is linked at 0x8000_0000, so RAM beyond 1 GiB
 // cannot be identity-mapped without colliding with user VA. Instead map it at a
 // high kernel VA — HIGH_WINDOW_BASE = 64 GiB (l1 index 64), well above the user

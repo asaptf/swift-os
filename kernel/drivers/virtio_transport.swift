@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// virtio_transport.swift — the two concrete virtio 1.0 transports (H2 / QW7).
+// virtio_transport.swift — the two concrete virtio 1.0 transports.
 //
 // A virtio device's *virtqueue memory* (descriptor/avail/used rings) is laid out
 // identically regardless of how the device is attached; only the control plane

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // virtio_net.swift — minimal polled virtio 1.0 (modern, MMIO) network driver.
 //
-// net-a: gives the kernel raw Ethernet frame TX/RX so the sans-IO protocol core
+// Gives the kernel raw Ethernet frame TX/RX so the sans-IO protocol core
 // (kernel/net/*.swift) can answer ARP and ping the QEMU user-net gateway. It is
 // the network counterpart of virtio_blk.c, but written in Swift (the project's
 // default; uart.swift is the precedent for Swift MMIO) and with TWO virtqueues
@@ -52,7 +52,7 @@ private struct NetQueue {
     var lastUsed: UInt16 = 0
 }
 
-// H4/QW7: the NIC binds over a VirtioTransportOps conformer — virtio-mmio on QEMU
+// The NIC binds over a VirtioTransportOps conformer — virtio-mmio on QEMU
 // `virt`, or virtio-pci on `-cpu max` / the Hetzner ARM VM. Bring-up runs through a
 // generic parameter (see bringUp), so the dense control plane monomorphizes with no
 // `isPci` branch. But TX/RX drain ring the doorbell and ack the ISR long after
@@ -422,7 +422,7 @@ func virtioNetInit() -> Bool {
 func virtioNetAvailable() -> Bool { netActive }
 func virtioNetMac() -> MAC { netMac }
 
-// NS1: locate the virtio-net MMIO transport window so the device registry can
+// Locate the virtio-net MMIO transport window so the device registry can
 // publish a mappable grant for it (the network-serviceization analog of
 // virtioInputDiscoverGrant). Read-only scan of the identity registers — it does
 // NOT touch the device, so it is safe to call alongside the live kernel NIC; the
@@ -436,7 +436,7 @@ struct VirtioNetGrantDiscovery {
 
 // `ordinal` selects which virtio-net window to return (0 = the first, which the
 // in-kernel driver binds; 1 = the second, used as a drivable secondary NIC for the
-// userland net driver — NS2 — so userland can own a NIC without disturbing the
+// userland net driver, so userland can own a NIC without disturbing the
 // kernel's primary).
 func virtioNetDiscoverGrant(ordinal: UInt32 = 0) -> VirtioNetGrantDiscovery {
     var out = VirtioNetGrantDiscovery()

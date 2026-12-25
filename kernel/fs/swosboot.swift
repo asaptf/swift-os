@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // swosboot.swift — the SWOSBOOT boot manifest: an I/O-free parser for the
-// two-slot A/B update store (U1a).
+// two-slot A/B update store.
 //
 // This is the read side of the A/B update story. A persistent, writable
 // virtio-blk "update store" disk carries two slots, each holding a full signed
 // SWOSBASE-v3 base-image, plus a small boot manifest that says which slot is
 // active and which is the known-good fallback. At boot the kernel reads the
 // manifest, mounts the active slot's image (verifying its Ed25519 signature via
-// the existing I8 path), and falls back to the fallback slot if the active
+// the same path as any base image), and falls back to the fallback slot if the active
 // image fails to verify.
 //
 // Trust boundary (deliberate): the manifest is CRC32-protected, NOT signed. The
 // kernel holds only the *public* image-signing key, so it cannot sign the
-// boot-state it will write at runtime (U1b). That is sound because the manifest
+// boot-state it will write at runtime. That is sound because the manifest
 // is not a trust anchor — it only *selects among* self-authenticating signed
 // images. A store-disk attacker can at worst point "active" at the other
 // (still-signed) slot or induce a boot loop: an availability/DoS concern, never
@@ -26,8 +26,8 @@
 // store builder is tools/updatestore.swift.
 
 /// On-disk format constants for the SWOSBOOT manifest. The manifest is exactly
-/// one 512-byte sector, stored in two copies (LBA 0 and LBA 1) so a future
-/// in-place rewrite (U1b) is torn-write safe: the reader picks the valid copy
+/// one 512-byte sector, stored in two copies (LBA 0 and LBA 1) so an
+/// in-place rewrite is torn-write safe: the reader picks the valid copy
 /// with the highest sequence number.
 ///
 /// All integers are little-endian. Layout:
@@ -41,25 +41,25 @@
 ///   28  u32    sequence      (monotonic; higher wins among valid copies)
 ///   32  slot[0] (48 bytes)
 ///   80  slot[1] (48 bytes)
-///   128 u64    min_system_version  (anti-rollback floor; OS-3) — see below
+///   128 u64    min_system_version  (anti-rollback floor) — see below
 ///   ... reserved zeros ...
 ///   508 u32    crc32 over bytes [0, 508)
 /// ```
 /// Slot entry (48 bytes):
 /// ```
 ///   +0  u32   present (1/0)
-///   +4  u32   state   (0 untried, 1 confirmed, 2 failed)   — boot-state, U1b
+///   +4  u32   state   (0 untried, 1 confirmed, 2 failed)   — boot-state
 ///   +8  u64   base_lba         (sector offset of the slot's SWOSBASE image)
 ///   +16 u64   length_sectors   (slot image length in sectors)
 ///   +24 u32   generation
-///   +28 u32   attempt_count                                — boot-state, U1b
-///   +32 u64   system_version   (monotonic OS version staged here; OS-3)
+///   +28 u32   attempt_count                                — boot-state
+///   +32 u64   system_version   (monotonic OS version staged here)
 ///   +40 u8[8] reserved
 /// ```
-/// OS-3 anti-rollback: `system_version` records the monotonic version of the OS
+/// Anti-rollback: `system_version` records the monotonic version of the OS
 /// staged into each slot; `min_system_version` is the floor a freshly staged slot
 /// must exceed. Both live in bytes that were reserved (and zero) in the original
-/// layout, so format `version` stays 1 and a pre-OS-3 store still parses (its
+/// layout, so format `version` stays 1 and a store made before them still parses (its
 /// floor and slot versions read back as 0). The CRC32 already covered these bytes.
 enum SwosbootFormat {
     static let manifestSize = 512
@@ -67,11 +67,11 @@ enum SwosbootFormat {
     static let slotCount = 2
     static let slotTableOffset = 32
     static let slotEntrySize = 48
-    static let slotSystemVersionOffset = 32 // u64 within a slot entry (OS-3)
-    static let minSystemVersionOffset = 128 // u64 in the manifest, after the slots (OS-3)
+    static let slotSystemVersionOffset = 32 // u64 within a slot entry
+    static let minSystemVersionOffset = 128 // u64 in the manifest, after the slots
     static let crcOffset = 508 // last 4 bytes of the sector
 
-    // Slot boot-state values (U1b consumes these; U1a only reads/selects).
+    // Slot boot-state values.
     static let stateUntried: UInt32 = 0
     static let stateConfirmed: UInt32 = 1
     static let stateFailed: UInt32 = 2
@@ -85,7 +85,7 @@ struct SwosbootSlot {
     var lengthSectors: UInt64
     var generation: UInt32
     var attemptCount: UInt32
-    var systemVersion: UInt64   // OS-3: monotonic OS version staged in this slot
+    var systemVersion: UInt64   // monotonic OS version staged in this slot
 }
 
 /// A parsed, CRC-validated SWOSBOOT manifest copy.
@@ -96,7 +96,7 @@ struct SwosbootManifest {
     var sequence: UInt32
     var slot0: SwosbootSlot
     var slot1: SwosbootSlot
-    var minSystemVersion: UInt64   // OS-3: anti-rollback floor for newly staged slots
+    var minSystemVersion: UInt64   // anti-rollback floor for newly staged slots
 
     func slot(_ i: Int) -> SwosbootSlot { i == 0 ? slot0 : slot1 }
 

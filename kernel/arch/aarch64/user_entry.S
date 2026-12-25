@@ -36,7 +36,7 @@ user_thread_launch_addr:
     add     x0, x0, :lo12:user_thread_launch
     ret
 
-// rt-a: first-run trampoline for a userland thread (thread_create). Same as
+// First-run trampoline for a userland thread (thread_create). Same as
 // user_thread_launch, but the new EL0 thread starts at entry(arg): the crafted
 // context additionally carries the argument in x22, which we place in x0 (the
 // AAPCS64 first argument) before eret'ing to the entry point.

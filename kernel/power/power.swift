@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // power.swift — system power control: reboot, power-off, and panic auto-reboot.
 //
-// All paths funnel through PSCI (the same conduit S1 uses for CPU_ON), dispatched
+// All paths funnel through PSCI (the same conduit as CPU_ON), dispatched
 // per the firmware-discovered method in `platform.psciMethod`. On QEMU `virt`
 // PSCI is reached via HVC; SYSTEM_RESET reboots the machine and SYSTEM_OFF makes
 // QEMU exit. Both PSCI functions only ever return on failure (a negative error

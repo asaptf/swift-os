@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // gic.swift — GIC driver for the ARM Generic Interrupt Controller.
 //
-// Dual-path (H1): GICv2 (MMIO CPU interface — the QEMU `virt` default) and
+// Dual-path: GICv2 (MMIO CPU interface — the QEMU `virt` default) and
 // GICv3 (per-CPU redistributors + a system-register CPU interface — what QEMU
 // `-M virt,gic-version=3` and the Hetzner ARM cloud VM present). The version is
 // detected at runtime from GICD_PIDR2.ArchRev, so the same kernel drives both

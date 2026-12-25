@@ -5,7 +5,7 @@
 // (device type 4). SSHD needs that before its KEX ephemeral material can be
 // treated as VM-deployable rather than image-seeded development randomness.
 // The driver binds over `VirtioTransportOps`: virtio-mmio on QEMU `virt`, or
-// virtio-pci on `-cpu max` / the Hetzner ARM VM (H2). Only the device control
+// virtio-pci on `-cpu max` / the Hetzner ARM VM. Only the device control
 // plane goes through the transport; the virtqueue ring memory is identical.
 
 private let VIRTIO_ID_RNG: UInt32 = 4
@@ -165,8 +165,8 @@ func virtioRngInit() -> Bool {
 
 func virtioRngAvailable() -> Bool { rngActive }
 
-/// H2: which transport the active virtio-rng is bound to ("mmio", "pci", or
-/// "none"). Used by the H2 acceptance probe / boot log.
+/// Which transport the active virtio-rng is bound to ("mmio", "pci", or
+/// "none"). Used by the boot log.
 func virtioRngTransportName() -> StaticString {
     if !rngActive { return "none" }
     return rngIsPci ? "pci" : "mmio"

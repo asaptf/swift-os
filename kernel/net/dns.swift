@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// dns.swift — sans-IO DNS message codec (net-f).
+// dns.swift — sans-IO DNS message codec.
 //
 // Pure: builds an A-record query and parses a response's first A record. No I/O
 // — the kernel resolver (kernel/net/socket.swift) sends/receives the bytes over

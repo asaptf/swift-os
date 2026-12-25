@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cpu.swift - minimal current-CPU helpers for the AArch64 S0 bring-up.
+// cpu.swift - minimal current-CPU helpers for AArch64.
 //
-// S0 only identifies the running processing element. Secondary CPUs still park
-// in boot.S, so this file must not enable or schedule work on other CPUs.
+// Only identifies the running processing element. Starting the other CPUs and
+// scheduling work on them is the job of kernel/smp and kernel/user.
 
 private let mpidrAff0Mask: UInt64 = 0xFF
 

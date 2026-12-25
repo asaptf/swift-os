@@ -11,7 +11,7 @@
 // owns a guest framebuffer, points the fb.swift console at it, and flushes it to
 // the scanout so the boot log is visible on a virtio-gpu-only console.
 //
-// Binds over the virtio-pci transport (H2). Polled, no interrupts — it must work
+// Binds over the virtio-pci transport. Polled, no interrupts — it must work
 // before the GIC/timer are up so an early panic is still visible. Control queue
 // (queue 0) only; the cursor queue is unused.
 
@@ -55,7 +55,7 @@ private let DEFAULT_H: UInt32 = 768
 private let MAX_W: UInt32 = 2560
 private let MAX_H: UInt32 = 1600
 
-// QW7: bring-up and the console flush run through a generic VirtioTransportOps
+// Bring-up and the console flush run through a generic VirtioTransportOps
 // parameter (monomorphized, no `isPci` branch). The active transport is retained
 // for the post-init timer-driven flush: both concrete transports (one stays
 // unused) plus the discriminant, never an `any VirtioTransportOps`. QEMU `virt`

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // updatestore.swift — kernel I/O glue for the A/B update store.
 //
-// U1a (read side): reads the SWOSBOOT boot manifest from the selected
+// Read side: reads the SWOSBOOT boot manifest from the selected
 // update-store disk and points virtio-blk base-image reads at the active slot.
 // The verified-fallback retry lives in vfsInit (virtioBlkUseFallbackBase).
-// U1b (write side): on boot, records a per-slot boot-attempt counter, persisted
+// Write side: on boot, records a per-slot boot-attempt counter, persisted
 // to the manifest's other double-buffer copy (torn-write safe).
-// U1c (health-confirm): updateStoreConfirm() (syscall 65, capConsole-gated, via
+// Health confirm: updateStoreConfirm() (syscall 65, capConsole-gated, via
 // /bin/swos-confirm) marks the booted slot CONFIRMED so it stops accruing
-// attempts. Attempt-based rollback that consumes the counter is U1d.
+// attempts. A slot that uses up its attempts unconfirmed is rolled back.
 //
 // The manifest format/CRC/serialization live in the I/O-free swosboot.swift
 // (shared with the host tool/test). The only mutable global here is which slot
@@ -18,9 +18,9 @@
 // did not boot from an update-store disk. SMP: set once at boot before EL0.
 var updateStoreActiveSlot: Int = -1
 
-// U1d: a freshly-activated, unconfirmed slot gets this many boot attempts before
+// A freshly-activated, unconfirmed slot gets this many boot attempts before
 // it is presumed unhealthy and rolled back to the fallback. /bin/swos-confirm
-// (U1c) marks a slot CONFIRMED, which exempts it from counting and rollback.
+// marks a slot CONFIRMED, which exempts it from counting and rollback.
 private let maxBootAttempts: UInt32 = 3
 
 @inline(__always) private func updateStoreLogSlot(_ slot: Int) {
@@ -62,7 +62,7 @@ private func updateStoreWriteBack(_ updated: SwosbootManifest, currentLBA: UInt6
         let writeLBA: UInt64 = currentLBA == 0 ? 1 : 0
         ok = virtioBlkWriteSector(writeLBA, UnsafeRawPointer(raw.baseAddress!)) == 0
     }
-    // U1h: push the manifest write through any volatile device/host write cache so
+    // Push the manifest write through any volatile device/host write cache so
     // it survives a crash without relying on a cache=writethrough backend.
     if ok && virtioBlkFlush() != 0 { ok = false }
     return ok
@@ -85,14 +85,14 @@ func updateStoreInit() {
     var active = chosen.activeSlot
     var fallback = chosen.fallbackSlot
 
-    // OS-1: single coordinated A/B selector. When an ESP kernel-state names the
+    // Single coordinated A/B selector. When an ESP kernel-state names the
     // slot the loader booted the kernel from, put the base on that SAME slot, so
     // kernel and base never drift. The loader owns health/rollback for the
     // coordinated generation (its attempt counter + rollback flip the slot the
     // kernel boots, which the base then follows on the next boot), so here we only
     // *select* — no attempt-counting or rollback write-back. A no-op on a
     // store-only box with no ESP (espBootedKernelSlot returns -1), preserving the
-    // standalone U1d path below.
+    // standalone path below.
     let espSlot = espBootedKernelSlot()
     if espSlot >= 0 && espSlot < SwosbootFormat.slotCount && manifest.slot(espSlot).present {
         active = espSlot
@@ -114,7 +114,7 @@ func updateStoreInit() {
         return
     }
 
-    // U1d: attempt-based rollback. An unconfirmed active slot that has used up
+    // Attempt-based rollback. An unconfirmed active slot that has used up
     // its boot attempts is presumed unhealthy (it booted but was never confirmed
     // via /bin/swos-confirm); mark it FAILED and switch to the known-good
     // fallback. This is the "boots but never confirmed" path; the BAD-IMAGE path
@@ -162,7 +162,7 @@ func updateStoreInit() {
     }
     uartPuts("\n")
 
-    // U1h: report how boot-state writes reach stable media. With FLUSH the kernel
+    // Report how boot-state writes reach stable media. With FLUSH the kernel
     // flushes after each manifest/stage write, so durability does not depend on a
     // cache=writethrough host backend.
     uartPuts(virtioBlkFlushSupported()
@@ -171,7 +171,7 @@ func updateStoreInit() {
 
     // Record this boot attempt for the (possibly new) active slot, and persist
     // any rollback swap. A CONFIRMED slot is trusted: it does not accumulate
-    // attempts (U1c). If nothing changed (confirmed active, no rollback), there
+    // attempts. If nothing changed (confirmed active, no rollback), there
     // is nothing to write.
     let activeConfirmed = manifest.slot(active).state == SwosbootFormat.stateConfirmed
     if !rolledBack && activeConfirmed { return }
@@ -198,7 +198,7 @@ func updateStoreInit() {
     }
 }
 
-/// U1c: mark the slot booted this session CONFIRMED and reset its attempt
+/// Mark the slot booted this session CONFIRMED and reset its attempt
 /// counter, persisted to the manifest. A health-check pass: a CONFIRMED slot is
 /// trusted and never rolled back (and stops accruing boot attempts). Gated on
 /// capConsole (the boot/admin context), like login. Returns 0 on success, or a
@@ -218,7 +218,7 @@ func updateStoreConfirm() -> Int {
         updated.slot1.state = SwosbootFormat.stateConfirmed
         updated.slot1.attemptCount = 0
     }
-    // OS-5: closing the anti-rollback loop — once a slot is confirmed healthy, the
+    // Closing the anti-rollback loop — once a slot is confirmed healthy, the
     // floor rises to its system_version, so the box can no longer be staged back
     // onto that-or-older (validly signed but superseded, possibly vulnerable) OS.
     let confirmedVersion = chosen.slot(s).systemVersion
@@ -240,9 +240,9 @@ func updateStoreConfirm() -> Int {
     return 0
 }
 
-/// U1e: promote the inactive slot — make it the active slot for the next boot
+/// Promote the inactive slot — make it the active slot for the next boot
 /// (the current slot becomes the fallback), marked UNTRIED with its attempt
-/// counter reset so it boots "on trial" under U1d's attempt-based rollback. The
+/// counter reset so it boots "on trial" under the attempt-based rollback. The
 /// operator runs this after staging a new image into the inactive slot. Gated on
 /// capConsole. Returns 0 on success, or a negative errno-style code. Invoked
 /// from EL0 via syscall 66 (/bin/swos-activate).
@@ -293,19 +293,19 @@ func updateStoreActivateOther() -> Int {
     UInt64(usLoad32(p, o)) | (UInt64(usLoad32(p, o + 4)) << 32)
 }
 
-/// U1f-2b: copy the attached read-only payload disk (a signed SWOSBASE image)
+/// Copy the attached read-only payload disk (a signed SWOSBASE image)
 /// into the INACTIVE A/B slot, then mark that slot present + UNTRIED so the
 /// operator can `/bin/swos-activate` + reboot onto it. Gated on capConsole.
 ///
 /// The payload must be a signed v3 SWOSBASE image and fit the inactive slot's
 /// length_sectors (the slot was sized by the store tool). The copy moves whole
 /// 64 KiB runs disk-to-disk through the driver's own multi-sector DMA buffer
-/// (U1f-2a's virtioBlkFill/FlushMulti) with no intermediate kernel buffer:
+/// (virtioBlkFillMulti/FlushMulti) with no intermediate kernel buffer:
 /// read a run from the payload into blkMultiBase, re-select the store, flush it
 /// to the slot. This routine copies BYTES; it does not verify them — the staged
-/// image's own Ed25519 signature is checked at the next boot's mount (the
-/// unchanged I8 path), so a payload that copies but is corrupt simply fails to
-/// boot on trial and U1a/U1d return to the known-good slot.
+/// image's own Ed25519 signature is checked at the next boot's mount (like
+/// any base image), so a payload that copies but is corrupt simply fails to
+/// boot on trial and the rollback returns to the known-good slot.
 ///
 /// Returns 0 on success, or a negative errno-style code. Invoked from EL0 via
 /// syscall 67 (/bin/swos-update).
@@ -374,7 +374,7 @@ func updateStoreStagePayload() -> Int {
         uartPuts("update-store: stage copy failed\n")
         return Errno.io.code
     }
-    // U1h: make the staged slot data durable before the manifest is pointed at it
+    // Make the staged slot data durable before the manifest is pointed at it
     // (the manifest write-back below flushes itself), so a crash can never leave a
     // committed manifest referencing half-written slot bytes.
     if virtioBlkFlush() != 0 {
@@ -412,13 +412,13 @@ func updateStoreStagePayload() -> Int {
     return 0
 }
 
-// --- OS-3b: streamed staging of a base image into the inactive slot ----------
+// --- Streamed staging of a base image into the inactive slot ----------
 //
 // The reflash-free path: /bin/swupdate downloads a signed SWSYS bundle to /data,
 // verifies it in userland (signature + monotonic version), then streams the base
 // image half into the INACTIVE A/B slot through this capability-gated, single-
 // owner sequence — begin / write* / commit — which is the ONLY privileged way to
-// write a slot (not a general FS write). Unlike updateStoreStagePayload (U1f-2b),
+// write a slot (not a general FS write). Unlike updateStoreStagePayload,
 // the source is a userland buffer, not an attached payload disk, so it works on a
 // live box with no extra disk. Power-fail-safe: the slot bytes are written and
 // flushed in full before the single manifest write-back marks the slot present
@@ -448,11 +448,11 @@ private var stageFirstCount = 0
     stageFirstCount = 0
 }
 
-/// OS-3b begin: validate the request and reserve the inactive slot for streaming.
+/// Begin: validate the request and reserve the inactive slot for streaming.
 /// `version` is the monotonic OS version of the image; it must exceed the store's
 /// anti-rollback floor. `totalBytes` is the image length; it must fit the slot.
-/// capConsole-gated. Returns 0, or a negative errno. Syscall 83 (/bin/swupdate via
-/// the swos bridge). Does NOT mutate the manifest — only commit does.
+/// capConsole-gated. Returns 0, or a negative errno. Syscall update_stage_begin
+/// (/bin/swupdate). Does NOT mutate the manifest — only commit does.
 func updateStoreStageBegin(version: UInt64, totalBytes: UInt64) -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if updateStoreActiveSlot < 0 { return Errno.noDev.code }
@@ -478,9 +478,10 @@ func updateStoreStageBegin(version: UInt64, totalBytes: UInt64) -> Int {
     return 0
 }
 
-/// OS-3b write: append `count` bytes from the userland buffer at `bufVA` to the
+/// Append `count` bytes from the userland buffer at `bufVA` to the
 /// inactive slot at the current cursor (read-modify-write tolerates any chunking).
-/// capConsole-gated, single-owner. Returns 0, or a negative errno. Syscall 84.
+/// capConsole-gated, single-owner. Returns 0, or a negative errno.
+/// Syscall update_stage_write.
 func updateStoreStageWrite(bufVA: UInt, count: UInt) -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !stageActive || stageOwnerPid != processCurrentPid() { return Errno.again.code }
@@ -504,12 +505,13 @@ func updateStoreStageWrite(bufVA: UInt, count: UInt) -> Int {
     return 0
 }
 
-/// OS-3b commit: require the full image was written, confirm it begins with a
+/// Commit: require the full image was written, confirm it begins with a
 /// signed v3 SWOSBASE header whose length matches what was declared, flush the
 /// slot durably, then mark the slot present + UNTRIED with a bumped generation and
 /// the staged system version recorded — persisted via the double-buffered manifest
 /// write-back. The active slot is untouched; the operator runs /bin/swos-activate
-/// next. capConsole-gated, single-owner. Returns 0, or a negative errno. Syscall 85.
+/// next. capConsole-gated, single-owner. Returns 0, or a negative errno.
+/// Syscall update_stage_commit.
 func updateStoreStageCommit() -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !stageActive || stageOwnerPid != processCurrentPid() { return Errno.again.code }
@@ -517,7 +519,7 @@ func updateStoreStageCommit() -> Int {
 
     // Header check: signed v3 SWOSBASE, and its self-described length
     // (dataOffset + payloadLen, which equals a packfs image's exact byte size)
-    // matches the declared byte count — the same header shape U1f-2b validates.
+    // matches the declared byte count — the same header shape updateStoreStagePayload checks.
     var headerOK = false
     withUnsafeBytes(of: &stageFirst) { raw in
         let p = raw.baseAddress!
@@ -569,8 +571,9 @@ func updateStoreStageCommit() -> Int {
     return 0
 }
 
-/// OS-3b abort: discard an in-progress stage. The inactive slot may hold partial
-/// bytes but is not marked present, so it is harmless. capConsole-gated. Syscall 86.
+/// Discard an in-progress stage. The inactive slot may hold partial
+/// bytes but is not marked present, so it is harmless. capConsole-gated.
+/// Syscall update_stage_abort.
 func updateStoreStageAbort() -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !stageActive { return 0 }
@@ -579,10 +582,10 @@ func updateStoreStageAbort() -> Int {
     return 0
 }
 
-/// U1f: report an A/B update payload disk attached alongside the store, by
+/// Report an A/B update payload disk attached alongside the store, by
 /// reading its sector-0 header through the secondary virtio-blk path and
 /// checking it is a signed v3 SWOSBASE base image. This proves the multi-device
-/// read path before U1f-2 stages the payload into the inactive slot. A no-op
+/// read path before updateStoreStagePayload copies the payload into the inactive slot. A no-op
 /// when no payload disk is present. Leaves the store disk re-selected so the
 /// subsequent base mount reads the store.
 func updateStorePayloadProbe() {

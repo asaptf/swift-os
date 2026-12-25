@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // uart.swift — PL011 UART driver for QEMU `virt`.
 //
-// The PL011 is mapped at 0x0900_0000. For M0 we only transmit: QEMU resets the
+// The PL011 is mapped at 0x0900_0000. Boot output only transmits: QEMU resets the
 // UART into a usable state, so no baud/line configuration is required to get
 // characters onto the serial console. MMIO goes through the volatile accessors
 // in io.h (imported via the bridging header).

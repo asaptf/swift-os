@@ -13,7 +13,7 @@
 // and the whole file is pinned to the RFC 8032 §7.1 vectors by
 // tests/ed25519_test.swift.
 //
-// I8 made this file kernel-grade: every limb array is an InlineArray (stack
+// The kernel runs this at boot, so every limb array is an InlineArray (stack
 // storage, the percpu.swift idiom) and byte scratch uses stack temporary
 // allocations, so verification performs no heap allocation beyond one
 // message-concatenation buffer — safe on the kernel's small bump heap at

@@ -1,33 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-// handle.swift — the typed handle vocabulary (C1).
+// handle.swift — the typed handle vocabulary.
 //
 // A handle is a small, copyable descriptor that names a kernel object and
-// carries the rights its holder has on that object. C1 generalizes the fd
-// table in vfs.swift into a handle table keyed on these types; later milestones
-// add more non-fd object kinds (vmo, cell, …) as HandleKind cases. See
-// docs/CAPABILITIES.md §2.
+// carries the rights its holder has on that object. The fd table in
+// vfs.swift is a handle table keyed on these types. See docs/CAPABILITIES.md §2.
 //
 // This file is deliberately dependency-free (no vnodes/sockets/uart/process), so
 // the host unit test (tests/handle_test.swift) can compile it stand-alone.
 
-// One per kind of kernel-managed object behind a handle. 1:1 with the old
-// fdKind* constants in vfs.swift: none/tty/file/pipe/socket, with the former
-// fdKindVNode folding into .file (directories keep using .file too).
-// .endpoint is the C4 IPC object; .event is the POSIX-like event notification
-// counter used by runtime ports; .device is the C5 opaque device-ownership grant
+// One per kind of kernel-managed object behind a handle. A directory is a .file too.
+// .endpoint is the IPC object; .event is the POSIX-like event notification
+// counter used by runtime ports; .device is the opaque device-ownership grant
 // used by restartable driver services.
-// .ptyMaster / .ptySlave are the two ends of a pseudo-terminal (HC34): a
+// .ptyMaster / .ptySlave are the two ends of a pseudo-terminal: a
 // bidirectional conduit with a per-instance line discipline. Both report as
 // character devices to fstat.
-// .cell is the C6 cell control handle: an opaque, transferable capability token
+// .cell is the cell control handle: an opaque, transferable capability token
 // that names a CellId resource-accounting/namespace domain. Holding it is the
 // authority to launch a process into that cell (cell_spawn) and, later, to tear
-// it down (C6d). It carries no read/write byte stream — it is a pure capability.
+// it down. It carries no read/write byte stream — it is a pure capability.
 enum HandleKind: UInt8 { case none, tty, file, pipe, socket, endpoint, event, device, ptyMaster, ptySlave, cell }
 
 // Per-handle, per-kind rights — a typed bitset checked per *handle*, not per
-// *process*. read/write are used today; the rest are reserved for later
-// milestones (C3+) and kept defined so their bit positions stay stable.
+// *process*. read/write are used today; the rest are reserved
+// and kept defined so their bit positions stay stable.
 struct Rights: OptionSet {
     let rawValue: UInt32
     static let read      = Rights(rawValue: 1 << 0)
@@ -40,16 +36,16 @@ struct Rights: OptionSet {
     static let setattr   = Rights(rawValue: 1 << 7)
 }
 
-// How a new process's handle table is seeded from its parent (C2). `all` is the
+// How a new process's handle table is seeded from its parent. `all` is the
 // permissive fork case (copy every in-use handle); `stdioOnly` is the
 // compatibility spawn default (just fds 0/1/2); `explicit` starts empty and
 // installs only the caller-provided HandleSpec entries. See docs/CAPABILITIES.md §3.
 enum HandleInheritance { case all, stdioOnly, explicit }
 
-// One explicit inherited handle for C2 spawn-with-handles: duplicate sourceFD from
+// One explicit inherited handle for spawn-with-handles: duplicate sourceFD from
 // the parent into targetFD in the child, attenuating rights to rightsMask. flags
 // currently only carries close-on-exec for the child slot; object-scoped policy is
-// deliberately left for C3+.
+// separate (see vfsConfine).
 struct HandleSpec {
     var sourceFD: Int32
     var targetFD: Int32
@@ -80,11 +76,11 @@ func handleInheritanceCopiesFD(_ inherit: HandleInheritance, fd: Int) -> Bool {
     }
 }
 
-// One entry in a process's handle table. C1 keeps the POSIX fd namespace as the
+// One entry in a process's handle table. The POSIX fd namespace is the
 // observable view of this table: `object` is still the shared OpenDescription
 // index used by vfs.swift, while `kind`, `rights`, and `cloexec` are properties
 // of the individual handle slot.
-// `badge` (QW4) is a server-chosen client tag carried by a send-capability; 0 =
+// `badge` is a server-chosen client tag carried by a send-capability; 0 =
 // unbadged (the default), and `ipc_recv` reports it to the receiver so one shared
 // endpoint can distinguish its clients. See docs/CAPABILITIES.md §4.2.
 struct HandleEntry {
@@ -123,9 +119,8 @@ func hasRights(_ held: Rights, _ required: Rights) -> Bool {
     held.isSuperset(of: required)
 }
 
-// C5f: device grants remain metadata-only until an explicit MMIO/IRQ/DMA
-// handoff milestone lands. They can be inspected and transferred to a driver
-// service, but they cannot authorize mapping or direct I/O.
+// The rights of a grant that carries no hardware authority. Such a grant can be
+// inspected and transferred to a driver service, but it cannot authorize mapping or direct I/O.
 func deviceMetadataGrantRights() -> Rights {
     var r = Rights()
     r.insert(.getattr)
@@ -138,7 +133,7 @@ func deviceGrantHasHardwareAuthorityRights(_ r: Rights) -> Bool {
     r.contains(.map) || r.contains(.duplicate) || r.contains(.setattr)
 }
 
-// LA2: a device grant that additionally authorizes mapping the device's MMIO
+// A device grant that additionally authorizes mapping the device's MMIO
 // window into the owner's address space (sys_device_mmap), gated on `.map`.
 // Unlike deviceMetadataGrantRights() this grant DOES carry hardware authority:
 // deviceGrantHasHardwareAuthorityRights() therefore returns true for it, by

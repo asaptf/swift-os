@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// atomic.swift — minimal SMP barrier/atomic shims (S0b).
+// atomic.swift — minimal SMP barrier/atomic shims.
 //
 // These are tiny Swift names over C bridge inlines in io.h. They intentionally
-// expose only the operations needed by the first SMP hardening passes; PMM,
-// VFS refcounts, and scheduler state can grow this vocabulary when they adopt it.
+// expose only the operations the kernel needs.
 
 @inline(__always)
 func smpMemoryBarrier() {

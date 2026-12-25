@@ -326,7 +326,7 @@ func hkdfExpand(prk: UnsafeRawPointer,
     }
 }
 
-// MARK: - Streaming SHA-256 (I8)
+// MARK: - Streaming SHA-256
 //
 // Incremental hashing for inputs that cannot be held contiguously — the kernel
 // verifies base-image file content by streaming it off virtio-blk in chunks.

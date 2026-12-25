@@ -4,8 +4,8 @@
 // The assembly boot stub (arch/aarch64/boot.S) sets up the stack and clears
 // BSS, then calls `kernel_main`. We are at EL1, single core, MMU off.
 //
-// M0 goal: prove the Swift toolchain, boot path, and UART all work by printing
-// a banner to the serial console. Everything else arrives in later milestones.
+// kernelMain below brings the machine up in order: memory, interrupts, the other CPUs,
+// devices, the file system, then /bin/swos-init.
 
 /// Enable the MMU using the static boot page tables (kernel/mm/vm.c — these do
 /// not draw from the PMM). DTB parsing runs before this, so the parser avoids
@@ -13,7 +13,7 @@
 private func enableMMU() {
     uartPuts("mmu: enabling\n")
     mmu_init_identity_map()
-    // LM4: map RAM above the 1 GiB linear boundary into the high-RAM window so it
+    // Map RAM above the 1 GiB linear boundary into the high-RAM window so it
     // is usable for bulk user data pages (a real model). No-op when RAM ≤ 1 GiB.
     setupHighRamWindow()
     uartPuts("mmu: page tables ready\n")
@@ -27,10 +27,8 @@ private func enableMMU() {
     }
 }
 
-/// D2: confirm the durable-sync path. fsync/fdatasync/sync now flush the data
-/// disk's write cache to stable media. Here we prove the flush mechanism runs
-/// after datafs is mounted; the userland fsync() -> SYS_FSYNC path is exercised
-/// end-to-end by durable SQLite (D3).
+/// Flush the data disk once after datafs is mounted, so the boot log shows whether
+/// fsync() can reach stable media on this machine.
 private func runFsyncProbeD2() {
     if !virtioBlkDataAvailable() { return }
     let rc = virtioBlkDataFlush()
@@ -45,7 +43,7 @@ private func runFsyncProbeD2() {
     uartPuts("\n")
 }
 
-// H2: prove the virtio transport actually exchanges a virtqueue. After
+// Prove the virtio transport actually exchanges a virtqueue. After
 // virtioRngInit binds (over virtio-mmio on QEMU `virt`, or virtio-pci on
 // `-cpu max` / the Hetzner VM), request entropy and confirm bytes came back
 // through the used ring — a full descriptor → avail → notify → used round trip.
@@ -76,10 +74,10 @@ private func runVirtioRngQueueProbeH2() {
     }
 }
 
-/// M11b: probe the virtio-blk disk. Bring up the block device discovered in the
+/// Probe the virtio-blk disk. Bring up the block device discovered in the
 /// virtio-mmio window, read sector 0, and report it. When the attached disk is a
 /// packed base image its first bytes are the ASCII magic "SWOSBASE", which we
-/// recognise here — the M11c on-disk filesystem will build on this read path.
+/// recognise here; the VFS mounts the base through the same read path.
 private func runVirtioBlkProbe() {
     let cap = virtioBlkInit(platform.virtioMmioBase,
                             platform.virtioMmioStride,
@@ -142,7 +140,7 @@ private func printIPv4(_ ip: IPv4) {
     uartPutUInt(UInt64(ip & 0xFF))
 }
 
-/// net-a: bring up virtio-net and exercise the sans-IO stack against the QEMU
+/// Bring up virtio-net and exercise the sans-IO stack against the QEMU
 /// user-net (slirp) gateway. We ARP for 10.0.2.2, then send an ICMP echo request
 /// and wait for the reply — proving driver RX/TX plus the Ethernet/ARP/IPv4/ICMP
 /// core end to end. A no-op (one log line) when no NIC is attached, so the other
@@ -313,7 +311,7 @@ func irqHandler(_ framePointer: UnsafeMutableRawPointer) {
     if interruptId == physicalTimerIrq && currentCpuId() == 0 {
         virtioKbdDrain() // poll the graphical-window keyboard into the tty
         fb_cursor_blink() // blink the on-screen cursor (no-op without a framebuffer)
-        schedulerTick()  // M4.5 kernel-thread scheduler (idle once its demo ends)
+        schedulerTick()  // kernel threads
         processOnTick(fromEL0: fromEL0)  // preempt the current EL0 process + CPU accounting
     } else if interruptId == physicalTimerIrq && processSecondarySchedulerCanTickForCurrentCpu() {
         processOnTick(fromEL0: fromEL0)
@@ -359,7 +357,7 @@ func syncLowerELAArch64Handler(_ framePointer: UnsafeMutableRawPointer) {
     if exceptionClass == 0x24 {
         let far = UInt(read_far_el1())
         let dfsc = esr & 0x3F
-        // I2b: demand-page a lazily-reserved file-backed mmap region. This is a
+        // Demand-page a lazily-reserved file-backed mmap region. This is a
         // translation fault on an unmapped page; it is disjoint from COW below,
         // which is a write *permission* fault on a still-mapped shared page.
         let isTranslationFault = dfsc >= 0x4 && dfsc <= 0x7
@@ -428,7 +426,7 @@ private func bootCheck(_ passed: Bool, orPanic message: StaticString) {
 
 /// Kernel entry point, called from the boot stub. Must never return.
 /// `dtbPhys` is the device-tree pointer the boot stub preserved from x0.
-/// `ramdiskBase`/`ramdiskSize` (x4/x5) are the UEFI loader's H3 RAM base-image
+/// `ramdiskBase`/`ramdiskSize` (x4/x5) are the UEFI loader's RAM base-image
 /// handoff (0/0 when the base comes from a virtio-blk disk instead).
 /// `memmapHandoff` (x7, read by boot.S from the image's handoff slot) points at
 /// the UEFI loader's memory-map handoff block (kernel/mm/efi_memmap.swift); 0
@@ -446,10 +444,10 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         let stride = UInt32(truncatingIfNeeded: fbStrFmt >> 32)
         fb_init(UInt64(fbBase), w, h, stride)
     }
-    ramdiskInit(base: ramdiskBase, size: ramdiskSize)  // H3: RAM-backed base image
+    ramdiskInit(base: ramdiskBase, size: ramdiskSize)  // RAM-backed base image
     uartPuts("swift-os: kernel started (aarch64, EL1)\n")
 
-    // M9/H5: discover the hardware map before any subsystem (PMM, GIC, timer)
+    // Discover the hardware map before any subsystem (PMM, GIC, timer)
     // relies on it. Prefer ACPI when the UEFI loader passed an RSDP (the real
     // Hetzner firmware has no FDT), else the device tree, else QEMU virt defaults.
     // The UEFI memory map, when present, sizes RAM on the ACPI path.
@@ -489,7 +487,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     uartPuts("heap: ready\n")
 
 #if BOARD_VIRTUALBOX
-    // M10.5: this proves swift-os runs on VirtualBox ARM — the UEFI loader staged
+    // The VirtualBox ARM profile stops here. At this point the UEFI loader staged
     // the kernel into VBox RAM (0x0800_0000), the boot stub ran, the PL011 at
     // 0xFFDD_F000 carries output, and the MMU is on with a VBox-correct map.
     // Interrupt-driven subsystems are deferred: VBox exposes a GICv3, which the
@@ -521,7 +519,7 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
     bootCheck(smpIpiReachesEveryCpu(), orPanic: "a CPU does not answer interrupts")
     klog(.info, "smp", "every CPU answers interrupts", UInt64(platform.cpuCount))
     securityInit()
-    runVirtioBlkProbe() // M11b: bring up the disk before the VFS may mount from it
+    runVirtioBlkProbe() // bring up the disk before the VFS may mount from it
     if virtioRngInit() {
         uartPuts("virtio-rng: runtime entropy ready\n")
         runVirtioRngQueueProbeH2()
@@ -540,16 +538,16 @@ func kernelMain(_ dtbPhys: UInt, _ fbBase: UInt, _ fbDims: UInt, _ fbStrFmt: UIn
         uartPuts("SYS_RANDOM WARN: no entropy source available\n")
         klog(.warn, "rng", "SYS_RANDOM has no entropy source", 0)
     }
-    pkgStoreInit()      // P3: read active package-store generation, if present
-    vfsInit()           // M11c: serves the read-only base from disk when present
-    runFsyncProbeD2()   // D2: confirm the data-disk durable-sync path
-    espProbe()          // U1g-4a: locate the ESP on the GPT boot disk (if attached on mmio)
-    runVirtioNetProbe() // net-a: virtio-net + sans-IO ARP/ICMP against slirp
-    usbProbe()          // USB M1: bring up the xHCI controller and detect attached devices
+    pkgStoreInit()      // read active package-store generation, if present
+    vfsInit()           // serves the read-only base from disk when present
+    runFsyncProbeD2()   // confirm the data-disk durable-sync path
+    espProbe()          // locate the ESP on the GPT boot disk (if attached on mmio)
+    runVirtioNetProbe() // virtio-net + sans-IO ARP/ICMP against slirp
+    usbProbe()          // bring up the xHCI controller and detect attached devices
     ttyInit()
     uartRxInit()
-    // C5i: the userland virtio-input driver service owns the device when the
-    // registry handed out a mappable MMIO grant (C5h policy). In that case the
+    // The userland virtio-input driver service owns the device when the
+    // registry handed out a mappable MMIO grant. In that case the
     // kernel must NOT bring up its in-kernel polled driver over the same window —
     // the device is driven from EL0. This is an early-init decision (one query),
     // not a per-tick check: kernelPolledKbdActive gates both init and the drain.

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// usb_xhci.swift — xHCI USB host-controller bring-up (USB milestone 1).
+// usb_xhci.swift — xHCI USB host-controller bring-up.
 //
 // SwiftOS gets its keyboard from virtio-input; this driver is the first step
 // toward a *real* USB keyboard, which needs an xHCI controller on the PCIe bus
 // (`-device qemu-xhci`, and the same controller class on the Hetzner VM / real
-// hardware). M1 scope is deliberately narrow: locate the controller over PCI
+// hardware). The scope is deliberately narrow: locate the controller over PCI
 // (pci.swift), reset it, set up the minimum DMA structures the spec requires to
 // legally run it (DCBAA, command ring, event ring, scratchpad), start it, and
 // then scan the root-hub ports and report any connected device. No enumeration,
-// no transfers, no HID yet — those are the next milestones (enable-slot /
-// address-device, then the HID boot-protocol interrupt endpoint).
+// no transfers, no HID yet: those need enable-slot and
+// address-device, then the HID boot-protocol interrupt endpoint.
 //
 // The controller logic here is platform-agnostic: xhciInit() takes only the
 // MMIO base pci.swift assigned, so the same code drives QEMU and bare metal.
@@ -141,7 +141,7 @@ private func xhciStartController() -> Bool {
     opW64(OP_DCBAAP, UInt64(dcbaa))
 
     // 5. Command ring: one page, last TRB a Link back to the start with Toggle
-    //    Cycle so the ring is valid even though M1 issues no commands.
+    //    Cycle so the ring is valid even though no command is issued yet.
     let cmdRing = pmm_alloc_page()
     if cmdRing == 0 { return false }
     xhciZeroPage(cmdRing)
@@ -204,7 +204,7 @@ private func xhciSetupScratchpad(_ dcbaa: UInt) -> Bool {
 }
 
 // Power on every root-hub port and report any with a device attached. Returns
-// the number of connected ports. Detection is the M1 acceptance criterion.
+// the number of connected ports.
 private func xhciScanPorts() -> Int {
     var connected = 0
     var port: UInt32 = 1

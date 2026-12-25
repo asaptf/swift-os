@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// futex.swift — minimal fast userspace mutex primitive (rt-a).
+// futex.swift — minimal fast userspace mutex primitive.
 //
 // A futex lets a userland threading runtime block and wake the threads of its
 // process by a user virtual address, without a syscall on the uncontended path. We implement
@@ -15,8 +15,8 @@
 // process share one address space (thread_create), so they find each other. The VA
 // alone is not enough: after a fork, parent and child wait on the same VAs, and one
 // would take the wake-ups of the other. A futex in memory shared between processes
-// (shmring) therefore does not work across them; nothing uses one. S5e protects the
-// table with a real spinlock so FUTEX_WAIT compare-and-block and FUTEX_WAKE can
+// (shmring) therefore does not work across them; nothing uses one. The
+// table has a real spinlock so FUTEX_WAIT compare-and-block and FUTEX_WAKE can
 // run from different scheduler CPUs without a lost wakeup.
 
 let futexWait = 0
@@ -24,7 +24,7 @@ let futexWake = 1
 
 // Sized to the visible process-slot count: at most one thread per slot can be
 // parked in futex_wait at any instant, so the table can never legitimately
-// overflow. PT3a grows this table whenever process slots grow.
+// overflow. It grows whenever the process slots grow.
 private var maxFutexWaiters = kInitialProcessSlots
 
 // Parallel arrays: a waiter entry is (process slot, its address space, watched user VA).

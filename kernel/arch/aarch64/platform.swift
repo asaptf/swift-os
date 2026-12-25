@@ -21,7 +21,7 @@
     // GICv3 support lands; the VBox boot path parks before GIC init.
     var gicDist: UInt = 0xFCD3_0000
     var gicCpu: UInt = 0xFCD4_0000
-    // GICv3 redistributor base (H1). Informational on VBox (it parks before GIC
+    // GICv3 redistributor base. Informational on VBox (it parks before GIC
     // init); the kernel detects GICv2 vs v3 from GICD_PIDR2 at gicInit.
     var gicRedist: UInt = 0xFCD4_0000
     // PL011 UART.
@@ -34,7 +34,7 @@
     var virtioMmioStride: UInt = 0x200
     var dtbBase: UInt = 0
     var virtioMmioCount: UInt32 = 32
-    // H2: no PCIe ECAM modeled for the VirtualBox board yet (it parks before
+    // No PCIe ECAM modeled for the VirtualBox board yet (it parks before
     // driver init); 0 disables PCI enumeration.
     var pcieEcamBase: UInt = 0
     var cpuCount: UInt32 = 1
@@ -58,7 +58,7 @@
     // GICv2 distributor and CPU interface.
     var gicDist: UInt = 0x0800_0000
     var gicCpu: UInt = 0x0801_0000
-    // GICv3 redistributor base (H1). QEMU `-M virt,gic-version=3` and the Hetzner
+    // GICv3 redistributor base. QEMU `-M virt,gic-version=3` and the Hetzner
     // ARM cloud VM both place GICR at 0x080A_0000 (the same GICD at 0x0800_0000).
     // Unused on the GICv2 path; the kernel detects the version from GICD_PIDR2.
     var gicRedist: UInt = 0x080A_0000
@@ -72,11 +72,11 @@
     var virtioMmioStride: UInt = 0x200
     var dtbBase: UInt = 0
     var virtioMmioCount: UInt32 = 32
-    // H2: PCIe ECAM config-space base. QEMU virt (high ECAM) and the Hetzner ARM
+    // PCIe ECAM config-space base. QEMU virt (high ECAM) and the Hetzner ARM
     // VM both place it at 0x40_1000_0000. 0 disables PCI enumeration. The early
     // MMU map covers the containing 1 GiB block (vm_early.c).
     var pcieEcamBase: UInt = 0x40_1000_0000
-    // S0f CPU topology. CPU0 is the only compiled-in default; the DTB parser
+    // CPU topology. CPU0 is the only compiled-in default; the DTB parser
     // replaces this with the QEMU `-smp N` `/cpus` map when available.
     var cpuCount: UInt32 = 1
     var cpuAff0_0: UInt32 = 0
@@ -87,8 +87,8 @@
     var cpuAff0_5: UInt32 = 0
     var cpuAff0_6: UInt32 = 0
     var cpuAff0_7: UInt32 = 0
-    // S0g PSCI discovery. This records what the DTB advertises; S0 still never
-    // issues CPU_ON or lets secondaries enter Swift/kernel code.
+    // PSCI discovery. This only records what the DTB or ACPI advertises; CPU_ON is
+    // issued later, in kernel/smp/secondary.swift.
     var cpuPsciEnableMask: UInt32 = 0
     var psciMethod: UInt32 = platformPsciMethodNone
     var psciCpuOn: UInt32 = 0
@@ -99,7 +99,7 @@
 
 var platform = Platform()
 
-// K4: true when the kernel command line (FDT /chosen/bootargs, via QEMU -append)
+// True when the kernel command line (FDT /chosen/bootargs, via QEMU -append)
 // requested recovery mode. A physically-gated escape hatch: in recovery,
 // console-login/passwd authenticate against the read-only base store only,
 // bypassing the /data credential overlay (and its fail-closed state) so an
@@ -107,16 +107,16 @@ var platform = Platform()
 // corrupted. Exposed to userland via the recovery_mode syscall.
 var recoveryMode = false
 
-// V2c: the pinned root /data volume UUID from the kernel command line
+// The pinned root /data volume UUID from the kernel command line
 // (`datafs.root=<hex>`), or unset. When set, `vfsMountDataFs` selects the /data
 // disk by this UUID (the single pinned identity) and, on first boot, formats a
-// blank unlabeled disk as the root stamping this UUID. Unset => the V2a default
-// (first unlabeled disk).
+// blank unlabeled disk as the root stamping this UUID. Unset => the first
+// unlabeled disk.
 var datafsRootUuidSet = false
 var datafsRootUuidLo: UInt64 = 0
 var datafsRootUuidHi: UInt64 = 0
 
-// H5: true once platformInit derived the hardware map from ACPI (the real
+// True once platformInit derived the hardware map from ACPI (the real
 // Hetzner firmware path), false on the device-tree path. Drives the boot log
 // and the PSCI mask smpPsciDiscoverySelfTest expects with one CPU.
 private(set) var platformDiscoveredFromAcpi = false
@@ -139,7 +139,7 @@ private let platformKernelLoadOffset: UInt = 0x8_0000
 /// Discover the hardware map and update `platform`.
 ///
 /// Prefer ACPI when the UEFI loader passed an RSDP (the real Hetzner firmware
-/// publishes no FDT — H0); else the device tree from x0; else scan RAM for an
+/// publishes no FDT); else the device tree from x0; else scan RAM for an
 /// FDT; else keep the compiled-in QEMU virt defaults. Then apply the UEFI memory
 /// map, if the loader passed one.
 func platformInit(_ dtbPhys: UInt, _ acpiRsdp: UInt, _ memmapHandoff: UInt) {
@@ -323,7 +323,7 @@ private func platformDiscover(_ dtbPhys: UInt, _ acpiRsdp: UInt) {
     }
 }
 
-// H5: copy ACPI-derived CPU topology + PSCI into `platform` during the early
+// Copy ACPI-derived CPU topology + PSCI into `platform` during the early
 // (MMU-off) platformInit. `@_optimize(none)` keeps the eight adjacent cpuAff0_*
 // UInt32 stores from being coalesced into a wider unaligned access that would
 // fault under strict-align with the MMU off — the same reason the FDT path
@@ -354,7 +354,7 @@ private func tryParse(_ addr: UInt, into info: inout PlatformInfo) -> Bool {
     return info.valid
 }
 
-// S0f/S0g: copy CPU topology and PSCI discovery after the MMU is enabled. The
+// Copy CPU topology and PSCI discovery after the MMU is enabled. The
 // early `platformInit` deliberately leaves this for later because Swift may
 // combine adjacent UInt32 fields into SIMD loads/stores, which are unsafe while
 // RAM is still Device-typed.
@@ -363,7 +363,7 @@ func platformInitCpuTopology() {
     considerCpuTopology(platform.dtbBase, into: &info)
     considerCpuTopology(qemuDirectBootDtbAddr, into: &info)
 
-    // H5 note: the ACPI CPU topology is applied during the early platformInit
+    // The ACPI CPU topology is applied during the early platformInit
     // (the ACPI tables sit high in RAM — ~5 GiB on the VM — and are unmapped once
     // the MMU is on, so they can only be read MMU-off). See applyAcpiTopology.
     if info.haveCpuTopology && info.cpuCount > 0 {

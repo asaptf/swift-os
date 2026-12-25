@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // signal.swift — minimal per-process signal support.
 //
-// M7 scope: enough to make Ctrl-C interrupt a running command. The default
+// The default
 // action is to terminate the process (exit status 128+signo), except that SIGCHLD
-// is ignored by default; SIG_IGN is honored; NPM10 added custom handler delivery on
+// is ignored by default; SIG_IGN is honored; a custom handler is delivered on
 // syscall return via a kernel-built user signal frame and sigreturn.
 //
-// Pending signals (HC36) and dispositions are per-process; both live with the rest
+// Pending signals and dispositions are per-process; both live with the rest
 // of the process state in process.swift, and this file decides what happens. A
 // signal is marked pending for a process and delivered in that process's own
 // context when it next returns to EL0, from a syscall or from an interrupt. So the

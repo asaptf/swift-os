@@ -1,30 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// log.swift — minimal kernel logging facade (L0 + L1 ring + L2 filtering + L3 structured + L4 context/filtering).
+// log.swift — kernel logging.
 //
-// Provides klog(level, source, message) that renders timestamped, leveled,
-// source-tagged records to the UART (and the framebuffer mirror via uartPutc).
-// This establishes the vocabulary and calling shape required for future
-// work: ring buffer, runtime filtering, structured payloads, capability-gated
-// export, and shipping to a central collector for AI-assisted bug analysis.
+// klog(level, source, message, detail) prints a timestamped, leveled, source-tagged
+// record to the UART (and to the framebuffer mirror via uartPutc) and keeps it in a
+// ring in memory, together with the pid and principal it came from (pid 0 and
+// principal 1 mean the kernel itself). Every panic prints the tail of the ring (see
+// panicReboot in kernel/power/power.swift).
 //
-// L0 was additive only (existing banners untouched).
-// L1 adds an in-memory ring (overwrite) + logDumpRecent; every panic prints its
-// tail (see panicReboot in kernel/power/power.swift).
-// L2 adds global min-level filtering (default .info so debug is quiet;
-// .panic always goes through). Ring only stores what passes the current filter.
-// L3 (this slice) adds basic structured detail (UInt64, 0=none) to LogEntry and
-// klog; detail is stored in the ring and rendered in logDumpRecent when non-zero.
-// Callers use 4-arg form for detail; 3-arg form unchanged (default detail=0).
-// L4 (context slice) captures process/security context into the ring: pid=0 and
-// principal=1 mean kernel/boot context; non-kernel entries print their compact
-// context suffix in logDumpRecent.
-// L4 (filter slice) adds a tiny per-source min-level override table on top of
-// the global min level. Overrides match exact StaticString source tags.
-// L4 (wire slice) adds allocation-free key=value formatting for recent ring
-// entries. This is the stable shape future log export can consume.
-// L4 (sink slice) routes live records through a tiny current-sink dispatch and
-// adds capability hook helpers for future userland log export/sink install.
-// L5b publishes ring stats for capability-gated local diagnostics.
+// Records below the minimum level are dropped (default .info, so debug is quiet), and
+// a source can have a minimum of its own; .panic always goes through. `detail` is an
+// optional number, 0 = none.
+//
+// The ring can also be read as key=value lines, without allocation. Live records go
+// through one sink switch, so a userland log service can be added there later.
 //
 // The design favours:
 // - value types + StaticString (no allocation, valid for the life of the image);
@@ -43,7 +31,7 @@ enum LogLevel: UInt8 {
 
 private let levelChar: StaticString = "DIWEP"
 
-// MARK: - L1 ring buffer (fixed size, overwrite, StaticString entries)
+// MARK: - Ring buffer (fixed size, overwrite, StaticString entries)
 
 private let ringCapacity = 256   // keep small and predictable
 
@@ -58,7 +46,7 @@ private struct LogEntry {
 }
 
 // Static global ring. Initialiser materialises a small .data/.bss blob.
-// Our first klog use is after M1 heap + timer, so this is fine.
+// The first klog call comes after the heap is up, so this is fine.
 private var ring: [LogEntry] = .init(
     repeating: LogEntry(tick: 0, level: .info, source: "", message: "", detail: 0, pid: 0, principal: 1),
     count: ringCapacity
@@ -67,14 +55,14 @@ private var ringNext = 0     // next write index
 private var ringFull = false // set once we have wrapped at least once
 private var ringTotalWritten: UInt64 = 0 // accepted records stored since boot
 
-// L2: global minimum level. Messages with level < minLogLevel are dropped
+// Global minimum level. Messages with level < minLogLevel are dropped
 // (both from UART and from the ring) unless they are .panic.
 // Default .info keeps the early boot "info" lines visible while suppressing
 // chatter. Callers can raise/lower at runtime (e.g. from a debug console or
 // capability-gated service later).
 private var minLogLevel: LogLevel = .info
 
-// L4b: per-source min-level overrides. Kept deliberately small and fixed-size:
+// Per-source min-level overrides. Kept deliberately small and fixed-size:
 // no heap traffic, no dictionaries, exact StaticString byte match.
 private let maxSourceOverrides = 8
 
@@ -89,9 +77,9 @@ private var sourceMins: [SourceMin] = .init(
 )
 private var sourceMinCount = 0
 
-// L4d: current live sink. Keep this tiny: no protocols/existentials/classes on
-// the hot klog path. Future slices can add a userland/IPC sink kind behind the
-// same switch once the service model exists.
+// The current live sink. Keep this tiny: no protocols/existentials/classes on
+// the hot klog path. A userland/IPC sink kind can go behind the same
+// switch once the service model exists.
 enum LogSinkKind: UInt8 {
     case uart = 0
 }
@@ -130,8 +118,7 @@ private func effectiveMinLevel(for source: StaticString) -> LogLevel {
 }
 
 private func ringStore(_ entry: LogEntry) {
-    // L3: ring now carries the optional detail; stored verbatim (0 = none).
-    // L4: process/security context is already captured by the caller.
+    // The caller has already captured the process and security context.
     ring[ringNext] = entry
     ringTotalWritten &+= 1
     ringNext = (ringNext + 1) % ringCapacity
@@ -257,7 +244,7 @@ func logDumpRecent(_ maxCount: Int = 32) {
     }
 }
 
-// MARK: - L4c wire-format serialization
+// MARK: - Wire-format serialization
 
 private func appendByte(_ byte: UInt8, into buffer: UnsafeMutablePointer<UInt8>,
                         capacity: Int, offset: inout Int) {
@@ -381,7 +368,7 @@ func logFormatRecentTail(_ maxCount: Int, into buffer: UnsafeMutablePointer<UInt
     return offset
 }
 
-// MARK: - L2 runtime level control
+// MARK: - Runtime level control
 
 /// Set the global minimum log level. Messages below this are dropped from
 /// both the console and the ring (except .panic, which is never dropped).
@@ -396,7 +383,7 @@ func klogGetMinLevel() -> LogLevel {
     minLogLevel
 }
 
-// MARK: - L4b per-source level control
+// MARK: - Per-source level control
 
 /// Set the minimum accepted level for one exact source tag. Re-setting a source
 /// replaces the existing override. If the tiny table is full, extra sources are
@@ -449,7 +436,7 @@ func klogRing(_ level: LogLevel, _ source: StaticString, _ message: StaticString
 /// - from IRQ handlers (the underlying uartPut* are polled);
 /// - with IRQs masked (no locks are taken).
 func klog(_ level: LogLevel, _ source: StaticString, _ message: StaticString, _ detail: UInt64 = 0) {
-    // L2 + L4b filtering: per-source override wins over the global min level.
+    // The per-source override wins over the global min level.
     // .panic is never filtered (always want the message + ring tail).
     if !klogAccepts(level, source) { return }
 
@@ -458,9 +445,7 @@ func klog(_ level: LogLevel, _ source: StaticString, _ message: StaticString, _ 
     logSinkWrite(currentLogSink, tick: tick, level: level,
                  source: source, message: message, detail: detail)
 
-    // L1: also record in the ring (cheap copy of StaticString).
-    // L3: detail travels with the entry (0 = none).
-    // L4: pid/principal context travels with the ring entry, not the live line.
+    // The pid and principal go into the ring entry only, not into the live line.
     ringStoreContext(tick, level, source, message, detail)
 }
 

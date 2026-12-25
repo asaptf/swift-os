@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // virtio_transport_ops.swift — the virtio 1.0 control-plane surface, expressed as
-// a protocol used ONLY as a compile-time generic constraint (QW7).
+// a protocol used ONLY as a compile-time generic constraint.
 //
 // `VirtioTransportOps` captures the status / feature-negotiation / queue-setup /
 // doorbell behaviour shared by the two virtio attach kinds (legacy MMIO on QEMU

@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// tcp.swift — sans-IO TCP connection state machine (net-c1).
+// tcp.swift — sans-IO TCP connection state machine.
 //
 // Pure protocol logic: a `TCPConnection` value consumes parsed inbound segment
 // fields (+ payload + a monotonic `now` tick) and emits outbound segment
 // *descriptors* into a small fixed queue the caller drains; it performs no I/O
-// and holds no kernel state. net-c2 wires it to sockets and the driver (turning
+// and holds no kernel state. socket.swift wires it to sockets and the driver (turning
 // each descriptor into bytes via tcpWriteHeader + ipWriteHeader + ethWriteHeader
 // and transmitting); tests/net_test.swift drives it with crafted segments.
 //
 // Scope (minimal but real): passive + active open, in-order data with cumulative
 // ACK, a send buffer with single-timer RTO retransmit, a fixed window, the full
-// close handshake, and RST. Out of scope (net-c2+): out-of-order reassembly
+// close handshake, and RST. Out of scope: out-of-order reassembly
 // (we drop + re-ACK), delayed ACK, Nagle, congestion control, SACK, timestamps.
 
 let tcpMinHeaderLen = 20
@@ -140,7 +140,7 @@ private let tcpMaxRetries = 6
 // the peer to close its side. ~60 s and ~10 s at 100 Hz.
 let tcpDetachedMaxTicks: UInt64 = 6000
 let tcpDetachedFinWaitTicks: UInt64 = 1000
-private let tcpISS: UInt32 = 0x1000   // fixed for net-c1 determinism (net-c2 seeds from RTC)
+private let tcpISS: UInt32 = 0x1000   // fixed, so that host tests are deterministic; the kernel seeds its own from the RTC
 
 struct TCPConnection {
     private(set) var state: TCPState = .closed
@@ -154,7 +154,7 @@ struct TCPConnection {
     private var sndNxt: UInt32 = 0
     private var sndWnd: UInt16 = 0xFFFF
     private var iss: UInt32 = 0
-    private var openISS: UInt32 = tcpISS   // ISS to use on open (net-c2 seeds from the RTC)
+    private var openISS: UInt32 = tcpISS   // ISS to use on open (the kernel seeds it from the RTC)
     private var finQueued = false
     private var finSeq: UInt32 = 0
     private var finAckedNow = false

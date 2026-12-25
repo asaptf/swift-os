@@ -1,14 +1,10 @@
 // vm.swift — per-process AArch64 stage-1 address spaces (MMU-on half).
 //
-// C2: Swift port of the per-process half of the former vm.c. The early, MMU-off
-// bring-up tables stay in C (kernel/mm/vm_early.c). The functions here run with
-// the MMU on, drawing 4 KiB page-table frames from the PMM (kernel/mm/pmm.swift). RAM is identity-mapped,
-// so a physical frame address doubles as its kernel pointer.
+// The early, MMU-off bring-up tables are in C (kernel/mm/vm_early.c). The functions
+// here run with the MMU on, drawing 4 KiB page-table frames from the PMM
+// (kernel/mm/pmm.swift). RAM is identity-mapped, so a physical frame address doubles as its kernel pointer.
 //
-// This is a behaviour-preserving port: descriptor bit encodings, the L0->L3
-// walk, the 1 GiB/2 MiB block handling in translate, the user-half free walk
-// (L1 index >= 2) in destroy, and the switch-to-kernel-first safety in destroy
-// are identical to the C original. Symbols are exported with C ABI via @_cdecl
+// Symbols are exported with C ABI via @_cdecl
 // so the io.h prototypes resolve for Swift callers (process.swift, exec.swift),
 // exactly as pmm.swift pairs pmm_alloc_page with its io.h prototype.
 
@@ -40,7 +36,7 @@ private let BLOCK_1G_MASK: UInt64 = 0x0000_ffff_c000_0000
 private let BLOCK_2M_MASK: UInt64 = 0x0000_ffff_ffe0_0000
 private let PAGE_4K_MASK: UInt64  = 0x0000_ffff_ffff_f000
 
-// LM4 high-RAM window. Low RAM (physical < linearLimit) is identity-mapped, so
+// High-RAM window. Low RAM (physical < linearLimit) is identity-mapped, so
 // its physical address is also its kernel VA. RAM at/above linearLimit is mapped
 // into a high kernel VA window at highWindowBase (= 64 GiB, l1 index 64; see
 // mmu_map_high_ram_window in vm_early.c + the mirror in addressSpaceCreate), so
@@ -61,7 +57,7 @@ func frameVA(_ pa: UInt) -> UInt {
     return pa < linearLimit ? pa : highWindowBase + (pa - linearLimit)
 }
 
-/// LM4: install the high-RAM window in the kernel boot tables for RAM above the
+/// Install the high-RAM window in the kernel boot tables for RAM above the
 /// 1 GiB linear boundary, and record the block count so addressSpaceCreate mirrors
 /// it into every process. Called from enableMMU (after the DTB-derived RAM size is
 /// known, before mmu_enable_sctlr). Only the QEMU-virt / Hetzner layout (RAM based at
@@ -161,7 +157,7 @@ private func permPageDesc(_ pa: UInt, _ perm: Int32) -> UInt64 {
          | DESC_TABLE | DESC_VALID
 }
 
-// --- mmap/mprotect leaf descriptors (Track B) -------------------------------
+// --- mmap/mprotect leaf descriptors -------------------------------
 // PROT bitmask (matches userland/lib/swift_user.h / mman.h): the mmap/mprotect
 // surface that JIT runtimes (V8, the JVM) and large Swift apps need.
 let PROT_NONE: Int32  = 0
@@ -190,7 +186,7 @@ func protPageDesc(_ pa: UInt, _ prot: Int32) -> UInt64 {
          | DESC_TABLE | DESC_VALID
 }
 
-// LA2: a 4 KiB user leaf for memory-mapped I/O. Device-nGnRE (ATTR_DEVICE —
+// A 4 KiB user leaf for memory-mapped I/O. Device-nGnRE (ATTR_DEVICE —
 // never Normal/cacheable, never inner-shareable), never executable, EL0 RW.
 // Mapping device registers Normal-cacheable is a real coherency/correctness bug,
 // so this deliberately does NOT route through protPageDesc (which hardcodes
@@ -366,7 +362,7 @@ func addressSpaceCreate() -> UInt {
 #else
     tableStore(l1, 0, blockDesc1G(0x0000_0000, ATTR_DEVICE))
     tableStore(l1, 1, blockDesc1G(0x4000_0000, ATTR_NORMAL))
-    // H2 device windows must exist in EVERY address space, not just the kernel
+    // The PCIe device windows must exist in EVERY address space, not just the kernel
     // boot tables (vm_early.c): when a userland process (e.g. /bin/sshd) is the
     // current TTBR0 and the kernel touches a virtio device on PCIe — the NIC
     // BAR in the 64-bit MMIO window during TX/RX of an incoming connection — the
@@ -387,7 +383,7 @@ func addressSpaceCreate() -> UInt {
     tableStore(l1pci, 2, blockDesc1G(0x80_8000_0000, ATTR_DEVICE))
     tableStore(l1pci, 3, blockDesc1G(0x80_C000_0000, ATTR_DEVICE))
     tableStore(l0, 1, tableDesc(UInt64(l1pci)))
-    // LM4: mirror the high-RAM window (mmu_map_high_ram_window) so the kernel can
+    // Mirror the high-RAM window (mmu_map_high_ram_window) so the kernel can
     // touch a high-zone data frame via frameVA while THIS process's TTBR0 is the
     // active translation (e.g. zeroing/reading a demand-paged model page during a
     // fault taken in the process). EL1-only blocks; userland never uses 64 GiB+.
@@ -418,7 +414,7 @@ func addressSpaceMapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pa: UInt,
     return 0
 }
 
-// --- mmap / munmap / mprotect (Track B) -------------------------------------
+// --- mmap / munmap / mprotect -------------------------------------
 // Anonymous mmap: map `pageCount` fresh, zero-filled frames at [va, va+n*4K)
 // with PROT bits `prot`, in the EL0 half of `ttbr0`. The caller (process.swift)
 // owns the VA cursor and page accounting and supplies an aligned base `va`.
@@ -458,7 +454,7 @@ func addressSpaceMmapForActiveCpuMask(_ ttbr0: UInt, _ va: UInt, _ pageCount: UI
     return 0
 }
 
-// LA2: map `pageCount` pages of MMIO at physical `pa` into the EL0 half of
+// Map `pageCount` pages of MMIO at physical `pa` into the EL0 half of
 // `ttbr0` at `va`, as Device-nGnRE leaves (deviceMmioPageDesc). Unlike
 // addressSpaceMmap there is NO pmm_alloc_page/zeroFrame: every page is hardware
 // MMIO, kernel-known, not a RAM frame, so the PMM neither allocates nor (on
@@ -490,7 +486,7 @@ enum FilePageFill {
     case failed   // no memory, or the disk read failed
 }
 
-// I2b: demand-fault one page of a lazily-reserved file-backed region: allocate a
+// Demand-fault one page of a lazily-reserved file-backed region: allocate a
 // frame, fill it with `contentLen` bytes from the disk extent (the rest left zero)
 // and map it with `prot`. The caller holds the address-space lock.
 //
@@ -721,7 +717,7 @@ func addressSpaceDestroy(_ ttbr0: UInt) {
     // address_space_create allocates on non-VirtualBox boards. It carries only
     // 1 GiB block descriptors (no sub-tables, no user leaves), so free the table
     // frame itself. Without this, every address-space teardown leaked one frame
-    // (the H2 PCIe window table), which exhausted the PMM under fork/exec churn.
+    // (the PCIe window table), which exhausted the PMM under fork/exec churn.
     // The VirtualBox path leaves l0[1] empty, so the guard makes this a no-op there.
     let dPci = tableLoad(l0, 1)
     if (dPci & DESC_VALID) != 0 && (dPci & DESC_TABLE) != 0 {

@@ -452,7 +452,7 @@ struct NetStack {
     }
 
     /// Turn a received echo request into an echo reply written into `out` (used
-    /// by the inbound responder path; exercised by host tests, ready for net-b).
+    /// by the inbound responder path; exercised by host tests).
     private func buildEchoReply(_ out: UnsafeMutableRawPointer, outCap: Int,
                                 toMac: MAC, toIP: IPv4, id: UInt16,
                                 reqICMP: UnsafeRawPointer, reqICMPLen: Int) -> Int {

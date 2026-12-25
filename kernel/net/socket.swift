@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// socket.swift — kernel UDP socket layer (net-b). Kernel-only glue between the
+// socket.swift — kernel UDP socket layer. Kernel-only glue between the
 // pure sans-IO core (NetStack) and the virtio-net driver; NOT part of the host
 // net_test. It owns the live NetStack, pumps the NIC, demuxes received UDP
 // datagrams into bound sockets, and transmits outbound ones.
@@ -51,7 +51,7 @@ private var ephemeralCursor: UInt16 = ephemeralPortLow
 
 var gNet = NetStack(mac: .zero, ip: netLocalIP)   // replaced in netInit with the real MAC
 var netReady = false
-private var gDnsScratch: UInt = 0   // one PMM page: query at +0, response at +1024 (net-f)
+private var gDnsScratch: UInt = 0   // one PMM page: query at +0, response at +1024
 private var netSpinLock = SpinLock("net")
 
 @inline(__always)
@@ -86,7 +86,7 @@ private var dgLen = [Int](repeating: 0, count: maxSockets * sockRingDepth)
 private var dgRxRef = [Int](repeating: -1, count: maxSockets * sockRingDepth)
 private var dgPayloadOff = [Int](repeating: 0, count: maxSockets * sockRingDepth)
 
-// Protocol + TCP state per socket (net-c2). A TCP socket is either a listener
+// Protocol + TCP state per socket. A TCP socket is either a listener
 // (sockIsListener) or a connection that owns a TCPConnection in tcpConns and is
 // keyed by the 4-tuple {sockPort (local), sockRemoteIP, sockRemotePort}.
 let sockProtoUDP: UInt8 = 0
@@ -1024,7 +1024,7 @@ func socketRecvV6(_ s: Int, dst: UnsafeMutableRawPointer, cap: Int,
     }
 }
 
-// ---- TCP (net-c2) ---------------------------------------------------------
+// ---- TCP ---------------------------------------------------------
 func socketIsTCP(_ s: Int) -> Bool {
     let daif = netLock()
     defer { netUnlock(daif) }

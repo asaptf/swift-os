@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pci.swift — minimal PCIe ECAM enumeration for the virtio-PCI transport (H2).
+// pci.swift — minimal PCIe ECAM enumeration for the virtio-PCI transport.
 //
 // The QEMU `virt` board (with `-cpu max`) and the Hetzner ARM cloud VM expose
 // virtio devices over PCIe, not virtio-mmio. This file scans PCI configuration
@@ -249,7 +249,7 @@ func virtioPciFindDevice(deviceType: UInt32) -> VirtioPciDevice? {
     return pciScanBusForVirtio(0, deviceType, 0)
 }
 
-// V4b: collect up to `max` modern virtio-pci devices of `deviceType` in a SINGLE
+// Collect up to `max` modern virtio-pci devices of `deviceType` in a SINGLE
 // pass, filling out[0..<returned]. Unlike virtioPciFindDevice (first match), this
 // brings up every matching function — the block driver needs it to enumerate
 // several virtio-blk disks (e.g. multiple Hetzner Cloud Volumes). Single-pass is

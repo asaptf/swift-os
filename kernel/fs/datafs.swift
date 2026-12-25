@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // datafs.swift — a minimal on-disk read/write filesystem for the persistent
-// /data tier (D1). Unlike the read-only packed base (served via extents) and the
+// /data tier. Unlike the read-only packed base (served via extents) and the
 // RAM tmpfs (lost on reboot), datafs lives on a writable virtio-blk disk and
 // survives reboot.
 //
-// V0 (multi-volume): datafs is no longer a singleton. Its former global state
-// (geometry + scratch buffers + bound device) now lives in a `DfsVolume` record,
-// and the whole API is indexed by a volume slot `vol`. Slot 0 is the legacy
-// persistent /data disk (bound to virtioBlkDataDeviceIndex()); later slots bind
-// additional writable disks / Hetzner Volumes. Behaviour is unchanged: today the
-// VFS only mounts volume 0.
+// The state of a volume (geometry + scratch buffers + bound device) lives in a
+// `DfsVolume` record, and the whole API is indexed by a volume slot `vol`. Slot 0 is
+// the persistent /data disk (bound to virtioBlkDataDeviceIndex()); later slots bind
+// additional writable disks / Hetzner Volumes, which the VFS mounts under /mnt.
 //
 // Design (deliberately small, "modern minimalism"):
 //   - 4 KiB blocks (8 x 512-byte sectors). Block 0 is the superblock; only
@@ -20,8 +18,8 @@
 //     the inodes whose `parent` is that directory — so lookup/readdir is a scan of
 //     the (small) inode table. Inode 0 is the root directory.
 //   - One index block per file holds up to DFS_PTRS_PER_INDEX (1024) data-block
-//     numbers, so a file is capped at ~4 MiB for now (single indirect; a later
-//     milestone can add double indirect for larger files).
+//     numbers, so a file is capped at ~4 MiB for now (single indirect; larger
+//     files would need double indirect).
 //   - A block bitmap (kept in memory, written through on change) tracks free
 //     data blocks so rewrites/truncation reclaim space (SQLite churns pages).
 //
@@ -47,7 +45,7 @@ private let DFS_INODE_SIZE = 128
 private let DFS_INODE_COUNT = 1024 // New hosting volumes; existing volumes retain their recorded count.
 private let DFS_NAME_MAX = 100              // 128 - DI_NAME header bytes
 private let DFS_PTRS_PER_INDEX = DFS_BS / 4 // 1024 data-block pointers per file
-private let DFS_VERSION: UInt32 = 2          // V2a: superblock carries UUID + label
+private let DFS_VERSION: UInt32 = 2          // superblock carries UUID + label
 private let DFS_LABEL_MAX = 31               // label bytes (a short mount-point name)
 
 // Superblock field byte offsets (within sector 0). The 8-byte magic at offset 0
@@ -61,7 +59,7 @@ private let SB_INODEBLOCKS = 28
 private let SB_BITMAPBLOCK = 32
 private let SB_BITMAPBLOCKS = 36
 private let SB_DATASTART = 40
-// V2a: stable volume identity. UUID is generated once at format; the label is
+// Stable volume identity. UUID is generated once at format; the label is
 // provisioned offline (stamped into sector 0 before first boot) and PRESERVED
 // across format, so the kernel mounts the volume by its label, not by scan order.
 private let SB_UUID = 44        // 16 bytes: 128-bit volume UUID
@@ -103,7 +101,7 @@ private struct DfsVolume {
     var zeroPtr: UInt = 0    // a zeroed block, for zero-fills / zeroing
     var idxPtr: UInt = 0     // one file index block
     var inoPtr: UInt = 0     // one 128-byte inode record
-    // V2a identity (cached from the superblock at mount).
+    // Identity (cached from the superblock at mount).
     var uuidLo: UInt64 = 0   // low 64 bits of the 128-bit volume UUID
     var uuidHi: UInt64 = 0   // high 64 bits
     var labelLen = 0         // 0 = unlabeled
@@ -255,7 +253,7 @@ private func dfsAllocScratch(_ vol: Int) -> Bool {
     return true
 }
 
-// V2a: a label byte must be a printable, path-safe character so the label can
+// A label byte must be a printable, path-safe character so the label can
 // name a /mnt mount point. Anything else means the label region is unstamped or
 // corrupt — treat the volume as unlabeled.
 private func dfsLabelByteOK(_ c: UInt8) -> Bool {
@@ -263,7 +261,7 @@ private func dfsLabelByteOK(_ c: UInt8) -> Bool {
     return c >= 0x21 && c <= 0x7e
 }
 
-// V2b guardrail: true iff sector-0 carries the "SWDATAFS" magic. The format path
+// True iff sector-0 carries the "SWDATAFS" magic. The format path
 // only runs when this holds, so datafs NEVER auto-formats a disk that is not
 // explicitly marked as ours — a non-blank, non-SWDATAFS disk is left untouched.
 private func dfsHasMagic(_ buf: UInt) -> Bool {
@@ -273,7 +271,7 @@ private func dfsHasMagic(_ buf: UInt) -> Bool {
     return ok
 }
 
-// V3: true iff sector 0 (the 512-byte superblock region) is entirely zero — a
+// True iff sector 0 (the 512-byte superblock region) is entirely zero — a
 // genuinely blank disk, safe to format under FORMAT_IF_BLANK. A non-zero sector 0
 // without our magic is an unknown disk and is never auto-wiped.
 private func dfsSectorBlank(_ buf: UInt) -> Bool {
@@ -298,7 +296,7 @@ private func dfsCaptureLabel(_ vol: Int, _ buf: UInt) {
     dfsVolumes[vol].labelLen = ll
 }
 
-// V2a: generate the 128-bit volume UUID once, at format time. The RNG is the
+// Generate the 128-bit volume UUID once, at format time. The RNG is the
 // primary source, but it may not yet be producing entropy this early in boot
 // (e.g. no virtio-rng device + an unseeded jitter DRBG), so we fold in the wall
 // clock and a per-volume salt — a volume UUID needs uniqueness + stability, not
@@ -374,7 +372,7 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
     dfsSetU32(sb, SB_BITMAPBLOCK, UInt32(bitmapBlock))
     dfsSetU32(sb, SB_BITMAPBLOCKS, UInt32(bitmapBlocks))
     dfsSetU32(sb, SB_DATASTART, UInt32(dataStart))
-    // V2a: stamp the volume identity. The UUID was generated by the caller; the
+    // Stamp the volume identity. The UUID was generated by the caller; the
     // label was captured from the pre-stamped sector 0 (preserved across format).
     dfsSetU64(sb, SB_UUID, dfsVolumes[vol].uuidLo)
     dfsSetU64(sb, SB_UUID + 8, dfsVolumes[vol].uuidHi)
@@ -389,7 +387,7 @@ private func dfsFormat(_ vol: Int, _ totalBlocks: Int) -> Bool {
 
 // Mount volume `vol`'s datafs on `device`, formatting it on first boot. Returns
 // false if the device is absent, too small, or I/O fails. Slot 0 binds the
-// legacy /data disk (device = virtioBlkDataDeviceIndex()). V2c: when `usePinned`
+// legacy /data disk (device = virtioBlkDataDeviceIndex()). When `usePinned`
 // is set and the disk is being formatted (first boot), the root volume's UUID is
 // stamped to `pinnedLo`/`pinnedHi` (the kernel-cmdline anchor) instead of being
 // generated, so future boots match the root by that UUID.
@@ -408,28 +406,28 @@ func datafsMount(_ vol: Int, _ device: Int,
 
     // Read the superblock (sector 0) and decide format-vs-mount.
     if !dfsReadAt(vol, 0, z, 512) { dfsZeroBuf(z, DFS_BS); return false }
-    // V2a: capture the volume label from sector 0 now, before the format path
+    // Capture the volume label from sector 0 now, before the format path
     // zeroes the buffer — an offline-provisioned label is preserved across format.
     dfsCaptureLabel(vol, z)
     let version = dfsU32(z, SB_VERSION)
     if version != DFS_VERSION {
-        // V2b guardrail: only (re)format a disk explicitly marked as ours. A disk
+        // Only (re)format a disk explicitly marked as ours. A disk
         // without the SWDATAFS magic — an unknown, possibly-data-bearing disk — is
         // never auto-formatted; refuse the mount instead of wiping it.
-        //   V3 FORMAT_IF_BLANK relaxes this for a *genuinely blank* disk (sector 0
+        //   FORMAT_IF_BLANK relaxes this for a *genuinely blank* disk (sector 0
         //   all zero — e.g. a freshly attached cloud volume), which we may stamp
         //   and format. A non-zero sector 0 without our magic stays an unknown disk
         //   and is still refused, never wiped.
         if !dfsHasMagic(z) && !(formatBlank && dfsSectorBlank(z)) { dfsZeroBuf(z, DFS_BS); return false }
         // First boot (or an older format): take the cmdline-pinned UUID for the
-        // root (V2c), else generate a fresh one; dfsFormat then stamps UUID + the
+        // root, else generate a fresh one; dfsFormat then stamps UUID + the
         // captured label into the new superblock.
         if usePinned { dfsVolumes[vol].uuidLo = pinnedLo; dfsVolumes[vol].uuidHi = pinnedHi }
         else { dfsGenUuid(vol) }
         dfsZeroBuf(z, DFS_BS)
         if !dfsFormat(vol, totalBlocks) { return false }
     } else {
-        // Already V2-formatted: load the persisted UUID (label already captured).
+        // Already formatted at this version: load the persisted UUID (label already captured).
         dfsVolumes[vol].uuidLo = dfsU64(z, SB_UUID)
         dfsVolumes[vol].uuidHi = dfsU64(z, SB_UUID + 8)
         dfsVolumes[vol].totalBlocks = Int(dfsU32(z, SB_TOTALBLOCKS))
@@ -458,7 +456,7 @@ func datafsMount(_ vol: Int, _ device: Int,
     return true
 }
 
-// --- V2a volume identity (used by the VFS mount-point naming) ---------------
+// --- Volume identity (used by the VFS mount-point naming) -------------------
 // Label length (0 = unlabeled), and a copy of the label bytes into `dst`.
 func datafsVolumeLabelLen(_ vol: Int) -> Int { dfsValidVol(vol) ? dfsVolumes[vol].labelLen : 0 }
 func datafsVolumeLabelCopy(_ vol: Int, _ dst: UnsafeMutablePointer<UInt8>, _ max: Int) -> Int {
@@ -475,7 +473,7 @@ func datafsVolumeLabelCopy(_ vol: Int, _ dst: UnsafeMutablePointer<UInt8>, _ max
 func datafsVolumeUuidLo(_ vol: Int) -> UInt64 { dfsValidVol(vol) ? dfsVolumes[vol].uuidLo : 0 }
 func datafsVolumeUuidHi(_ vol: Int) -> UInt64 { dfsValidVol(vol) ? dfsVolumes[vol].uuidHi : 0 }
 
-// V2a: read a device's datafs label WITHOUT mounting it (sector-0 peek), so the
+// Read a device's datafs label WITHOUT mounting it (sector-0 peek), so the
 // VFS can pick the root /data disk (the unlabeled one) and route labeled disks to
 // /mnt/<label> independent of scan order. Returns the label length (0 = unlabeled,
 // not a datafs, or corrupt), copying the bytes into `dst`. Works on a freshly
@@ -505,7 +503,7 @@ func datafsPeekLabel(_ device: Int, _ dst: UnsafeMutablePointer<UInt8>, _ max: I
     return got
 }
 
-// V2c: read a device's datafs UUID without mounting. Returns (lo, hi, formatted);
+// Read a device's datafs UUID without mounting. Returns (lo, hi, formatted);
 // `formatted` is true only for an already-v2-formatted disk — a blank/SWDATAFS-
 // stamped but unformatted disk returns false so the caller can format it as the
 // pinned root.
@@ -832,14 +830,14 @@ func datafsTruncate(_ vol: Int, _ ino: Int, _ newLen: Int) -> Int {
     return dfsStoreInode(vol, ino) && freed ? 0 : Errno.io.code
 }
 
-// Flush volume `vol`'s data disk write cache to stable media (D2 fsync builds on
+// Flush volume `vol`'s data disk write cache to stable media (fsync builds on
 // this). Returns the underlying virtio-blk flush result (0 on success).
 func datafsFlush(_ vol: Int) -> Int32 {
     if !dfsValidVol(vol) || !dfsVolumes[vol].mounted { return -1 }
     return virtioBlkVolumeFlush(dfsVolumes[vol].device)
 }
 
-// Flush every mounted datafs volume to stable media (D2 sync()). One failing disk
+// Flush every mounted datafs volume to stable media (sync()). One failing disk
 // does not keep the others from being flushed; false if any flush failed.
 func datafsSyncAll() -> Bool {
     var ok = true
@@ -851,7 +849,7 @@ func datafsSyncAll() -> Bool {
     return ok
 }
 
-// V3: release a runtime-mounted datafs volume slot so the slot — and its disk —
+// Release a runtime-mounted datafs volume slot so the slot — and its disk —
 // can be remounted later. Flush first for durability, then clear the binding. The
 // heap buffers are kept for reuse. The slot is released even if the flush fails, so
 // a broken disk can be detached; false reports that failure.
@@ -867,7 +865,7 @@ func datafsUnmount(_ vol: Int) -> Bool {
     return flushed
 }
 
-// V3: the first unmounted (free) datafs slot, or -1 if all slots are in use. The
+// The first unmounted (free) datafs slot, or -1 if all slots are in use. The
 // VFS picks a free slot for a runtime mount.
 func datafsFindFreeVolume() -> Int {
     var vol = 0
@@ -878,7 +876,7 @@ func datafsFindFreeVolume() -> Int {
     return -1
 }
 
-// V3: the slot a given virtio-blk device is currently mounted on, or -1 if none.
+// The slot a given virtio-blk device is currently mounted on, or -1 if none.
 // Lets the VFS skip an already-mounted disk when resolving a mount selector.
 func datafsDeviceMountedSlot(_ device: Int) -> Int {
     if device < 0 { return -1 }

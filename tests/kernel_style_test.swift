@@ -93,9 +93,9 @@ let rules = [
          advice: "name what it does, not when it was written",
          find: linesMatching(regex(
             #"\b(func|var|let|struct|enum|class)\s+(\w*[a-z]\#(milestoneCode)(?=[A-Z]|\b)|[smcdhkp]\d{1,2}[a-h]?(?=[A-Z]))"#))),
-    Rule(name: "milestone code in a comment", budget: 476,
+    Rule(name: "milestone code in a comment", budget: 0,
          advice: "explain the code; docs/NOTES.md keeps the history",
-         find: linesMatching(regex(#"//.*\b(\#(milestoneCode)|V[0-7][a-h]?|TH\d|OS-\d\w*|SU-[ABC]|PT\d\w?|HC\d+)\b"#))),
+         find: linesMatching(regex(#"(//|/\*|^\s*\*).*\b(\#(milestoneCode)|V[0-7][a-h]?|TH\d|LM\d\w?|OS-\d\w*|SU-[ABC]|PT\d\w?|HC\d+|NPM\d+|(net|rt)-[a-h]\d?|Track [A-D])\b"#))),
     Rule(name: "milestone code in a string", budget: 0,
          advice: "write \"subsystem: what happened\"",
          find: codesInStrings),
@@ -108,7 +108,7 @@ let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let kernel = root.appendingPathComponent("kernel")
 let files: [SourceFile] = FileManager.default.enumerator(at: kernel, includingPropertiesForKeys: nil)!
     .compactMap { $0 as? URL }
-    .filter { $0.pathExtension == "swift" }
+    .filter { ["swift", "c", "h", "S"].contains($0.pathExtension) }
     .sorted { $0.path < $1.path }
     .map { url in
         let text = try! String(contentsOf: url, encoding: .utf8)

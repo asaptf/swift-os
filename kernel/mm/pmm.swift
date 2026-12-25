@@ -16,7 +16,7 @@
 // image and the firmware's reserved memory are kept out of the allocator.
 
 private var pmm: PageAllocator? = nil
-// LM4 PMM zoning: the kernel's linear identity map covers only the first 1 GiB of
+// PMM zoning: the kernel's linear identity map covers only the first 1 GiB of
 // RAM (physical < 0x8000_0000), so page tables and any frame the kernel touches
 // by its identity address must come from this "low" zone. `pmmLowZoneFrames` is
 // the number of managed frames below that boundary; frames at/above it are the
@@ -95,7 +95,7 @@ func pmmInit() {
         }
     }
 
-    // The base image the UEFI loader staged in RAM (H3) is read for as long as
+    // The base image the UEFI loader staged in RAM is read for as long as
     // the system runs, and the firmware keeps parts of RAM for itself (runtime
     // services, ACPI tables, reserved holes). None of it may be handed out.
     var baseImagePages = 0
@@ -114,7 +114,7 @@ func pmmInit() {
     withUnsafeMutablePointer(to: &pmmSpinLock) { spinLockReset($0) }
     pmm = allocator
 
-    // LM4: split into low (identity-mapped, < 0x8000_0000) and high zones. With
+    // Split into low (identity-mapped, < 0x8000_0000) and high zones. With
     // RAM ≤ 1 GiB the boundary is past every frame, so the whole pool is "low"
     // and allocation behaves exactly as before.
     pmmLowZoneFrames = pmmLinearLimit > regionStart
@@ -187,7 +187,7 @@ func pmmAllocPage() -> UInt {
     }
 }
 
-/// LM4: allocate a frame for a bulk user data page (e.g. a demand-paged model
+/// Allocate a frame for a bulk user data page (e.g. a demand-paged model
 /// page). Prefers the high zone (RAM above the 1 GiB linear map) so the low zone
 /// stays available for page tables and kernel structures, falling back to low
 /// when no high frame is free. The kernel only ever touches such a frame through

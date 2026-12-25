@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// pty.swift — pseudo-terminal objects (HC34).
+// pty.swift — pseudo-terminal objects.
 //
 // A PTY is a bidirectional terminal conduit between a *master* end (held by a
 // terminal server such as /bin/sshd) and a *slave* end (the controlling tty of
@@ -18,7 +18,7 @@
 // echoes back to its own master. The termios local-flag bits (ttyICANON/ttyECHO)
 // are shared with tty.swift.
 //
-// Job control (HC36): each PTY carries a foreground target (a process slot set
+// Job control: each PTY carries a foreground target (a process slot set
 // via swiftos_pty_set_foreground). When ISIG is set, Ctrl-C (0x03) raises SIGINT
 // to that target instead of being delivered as data — the per-process signal
 // machinery (signal.swift / process.swift) makes this possible. A target blocked
@@ -175,7 +175,7 @@ func ptyInput(_ p: Int, _ byte: UInt8) {
     // raises SIGINT to it rather than being delivered as data. Echo "^C\r\n"
     // (mirroring tty.swift) and discard any partially-typed canonical line. When
     // no foreground is set (a PTY that has not opted into job control, e.g. the
-    // HC35 sshd shell), Ctrl-C falls through and is carried as an ordinary byte.
+    // sshd shell), Ctrl-C falls through and is carried as an ordinary byte.
     if (ptys[p].lflag & ttyISIG) != 0 && byte == 0x03 && ptys[p].fgPid > 0 { // Ctrl-C (ETX)
         if (ptys[p].lflag & ttyECHO) != 0 {
             ptyOutPush(p, 0x5E); ptyOutPush(p, 0x43); ptyOutPush(p, 0x0D); ptyOutPush(p, 0x0A) // "^C\r\n"

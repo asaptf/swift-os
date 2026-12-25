@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // esp.swift — kernel read access to the EFI System Partition on the GPT boot disk.
 //
-// U1g-4a (read side): the UEFI loader reads the kernel A/B manifest + slot images
+// The UEFI loader reads the kernel A/B manifest + slot images
 // from the ESP (\EFI\swift-os) on the firmware-boot disk. For the OS to stage a
 // new kernel at runtime it must reach that same disk. The boot disk is attached
 // on virtio-mmio (so both AAVMF and the kernel can drive it); virtio_blk picks it
@@ -101,11 +101,12 @@ private func espFindPartition() -> (UInt64, UInt64)? {
     return result
 }
 
-// --- FAT32 (read) on the ESP partition (U1g-4b) -----------------------------
+// --- FAT32 (read) on the ESP partition -----------------------------
 // Minimal read-only FAT32: BPB, cluster→LBA, FAT chain, and a directory walk
 // that matches a path component against either the assembled long (LFN) name or
 // the reconstructed 8.3 short name, case-insensitively. Enough to read the small
-// kernel A/B manifest the loader writes under \EFI\swift-os; a writer is U1g-4c.
+// kernel A/B manifest the loader writes under \EFI\swift-os; the write
+// side is fatCopyChain and the kernel install below.
 
 private struct Fat32Vol {
     var partLBA: UInt64        // absolute LBA of the partition (FAT region origin)
@@ -304,7 +305,7 @@ private func fatReadKernelManifest(_ partLBA: UInt64) -> (Int, UInt32)? {
     return out
 }
 
-// --- FAT32 in-place copy (write) on the ESP (U1g-4c) ------------------------
+// --- FAT32 in-place copy (write) on the ESP ------------------------
 // Copy `totalSectors` from the src file's cluster chain to the dst file's chain,
 // sector by sector (both walked in lockstep). In-place: the files are the same
 // size, so no cluster allocation / FAT / directory changes — only data sectors
@@ -364,7 +365,7 @@ private func fatVerifyChain(_ vol: Fat32Vol, _ srcStart: UInt32, _ dstStart: UIn
     return true
 }
 
-// --- Kernel boot-state update (U1g-5c/5d) -----------------------------------
+// --- Kernel boot-state update -----------------------------------
 // The loader owns the self-managed \EFI\swift-os\kernel-state file. The kernel
 // updates the already-created 512-byte record in place for health confirmation
 // and mutable active-slot selection, mirroring SWOSBOOT without signing anything.
@@ -534,7 +535,7 @@ private func fatReadEffectiveKernelActive(_ vol: Fat32Vol, _ swClus: UInt32, _ m
     return active
 }
 
-// U1g-5d: flip the active kernel slot by updating the loader-managed
+// Flip the active kernel slot by updating the loader-managed
 // \EFI\swift-os\kernel-state record in place. The signed kernel-boot manifest
 // still authenticates slot hashes; mutable active selection now lives in the
 // hash-protected boot-state so activation no longer needs kernel-boot-alt.
@@ -580,7 +581,7 @@ private func espActivateInner() -> Int {
     return verify ? next : Errno.io.code
 }
 
-/// U1g-5d: activate the inactive kernel slot for the next boot by updating the
+/// Activate the inactive kernel slot for the next boot by updating the
 /// writable ESP kernel-state. capConsole-gated. Returns 0 on success, or a
 /// negative errno-style code. Invoked from EL0 via syscall 69 (/bin/swos-kactivate).
 func espActivateOtherKernel() -> Int {
@@ -601,7 +602,7 @@ func espActivateOtherKernel() -> Int {
     return r
 }
 
-/// U1g-5c: mark the kernel slot booted by the loader as CONFIRMED in the
+/// Mark the kernel slot booted by the loader as CONFIRMED in the
 /// writable ESP kernel-state, so it stops accruing attempts and is not rolled
 /// back. capConsole-gated. Returns 0 on success, or a negative errno-style code.
 /// Invoked from EL0 via syscall 70 (/bin/swos-kconfirm).
@@ -623,7 +624,7 @@ func espConfirmBootedKernel() -> Int {
     return r
 }
 
-/// U1g-4c: copy the ACTIVE kernel slot's image into the INACTIVE slot on the ESP,
+/// Copy the ACTIVE kernel slot's image into the INACTIVE slot on the ESP,
 /// in place (same-size files, no FAT/dir changes), and verify it. The write side
 /// of runtime kernel staging — proves the kernel can rewrite the inactive slot
 /// without touching the bootable one (a buggy write only spoils the inactive slot,
@@ -645,12 +646,12 @@ func espStageActiveToInactive() -> Int {
     return rc
 }
 
-// --- OS-1c-2b: install a NEW kernel into the inactive ESP slot --------------
+// --- Install a NEW kernel into the inactive ESP slot --------------
 //
-// The reflash-free kernel path. Where swos-kstage (U1g-4c) only DUPLICATES the
+// The reflash-free kernel path. Where swos-kstage only DUPLICATES the
 // running kernel into the inactive slot, this streams a genuinely NEW, host-signed
 // kernel image into the INACTIVE padded slot from a userland buffer, then writes
-// that slot's signed manifest entry — so one SWSYS bundle (OS-1c-3) can move
+// that slot's signed manifest entry — so one SWSYS bundle can move
 // kernel + base together. Capability-gated, single-owner: begin / write* /
 // commit(entry) / abort, mirroring the base-image streaming staging
 // (updatestore.swift). Unlike the base store (a contiguous slot addressed by byte
@@ -726,11 +727,11 @@ private func kernelInstallBeginInner() -> Int {
     return 0
 }
 
-/// OS-1c-2b begin: reserve the inactive ESP kernel slot for a streamed install and
+/// Reserve the inactive ESP kernel slot for a streamed install and
 /// record its FAT chain cursor. capConsole-gated. Does NOT mutate the manifest —
 /// only commit does. Returns the TARGET slot index (0 or 1) on success, so the
 /// caller can supply that slot's per-slot signed entry to commit; or a negative
-/// errno on failure. Syscall 107 (/bin/swos-kinstall, /bin/swupdate os).
+/// errno on failure. Syscall kernel_install_begin (/bin/swos-kinstall, /bin/swupdate os).
 func kernelInstallBegin() -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !virtioBlkHasEsp() { return Errno.noDev.code }
@@ -741,10 +742,10 @@ func kernelInstallBegin() -> Int {
     return kinstallTargetSlot   // 0 = slot A, 1 = slot B
 }
 
-/// OS-1c-2b write: append `count` bytes from the userland buffer at `bufVA` to the
+/// Append `count` bytes from the userland buffer at `bufVA` to the
 /// inactive slot's FAT chain at the cursor. Writes are whole sectors (count a
 /// multiple of 512; the bundle pads the kernel to KERNEL_SLOT_BYTES). capConsole-
-/// gated, single-owner. Returns 0, or a negative errno. Syscall 102.
+/// gated, single-owner. Returns 0, or a negative errno. Syscall kernel_install_write.
 func kernelInstallWrite(bufVA: UInt, count: UInt) -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !kinstallActive || kinstallOwnerPid != processCurrentPid() { return Errno.again.code }
@@ -883,11 +884,12 @@ private func kernelInstallCommitInner(_ vol: Fat32Vol, _ target: Int, _ firstClu
     return 0
 }
 
-/// OS-1c-2b commit: require the whole slot was written, copy the 104-byte signed
+/// Commit: require the whole slot was written, copy the 104-byte signed
 /// entry out of userland, and verify it kernel-side (size, on-disk re-hash, and
 /// per-slot Ed25519 signature against image_trust_root). Only on success is the
 /// entry written into the signed manifest + flushed. capConsole-gated, single-
-/// owner. Returns 0, or a negative errno. Syscall 103.
+/// owner. Returns 0, or a negative errno.
+/// Syscall kernel_install_commit.
 func kernelInstallCommit(entryVA: UInt) -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !kinstallActive || kinstallOwnerPid != processCurrentPid() { return Errno.again.code }
@@ -928,9 +930,10 @@ func kernelInstallCommit(entryVA: UInt) -> Int {
     return rc
 }
 
-/// OS-1c-2b abort: discard an in-progress install. The inactive slot may hold
+/// Discard an in-progress install. The inactive slot may hold
 /// partial bytes but its manifest entry is untouched, so the loader still rejects
-/// it (content != old entry hash) and rolls back. capConsole-gated. Syscall 104.
+/// it (content != old entry hash) and rolls back. capConsole-gated.
+/// Syscall kernel_install_abort.
 func kernelInstallAbort() -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
     if !kinstallActive { return 0 }
@@ -939,7 +942,7 @@ func kernelInstallAbort() -> Int {
     return 0
 }
 
-/// OS-1: the kernel slot the UEFI loader actually booted this session, read from
+/// The kernel slot the UEFI loader actually booted this session, read from
 /// the writable ESP kernel-state (`lastBooted`). Returns 0 or 1, or -1 when there
 /// is no GPT/ESP disk, no valid kernel-state, or `lastBooted` is unset (e.g. a
 /// first boot before the loader has run). This is the single coordinated A/B
@@ -968,7 +971,7 @@ func espBootedKernelSlot() -> Int {
     return slot
 }
 
-/// U1g-4a/4b: at boot, if a GPT/ESP boot disk is attached on virtio-mmio, locate
+/// At boot, if a GPT/ESP boot disk is attached on virtio-mmio, locate
 /// the ESP partition and read the kernel A/B manifest the loader uses. A no-op
 /// when no such disk is present (e.g. the `-kernel` path). Leaves the base/store
 /// disk re-selected so subsequent base reads are unaffected.

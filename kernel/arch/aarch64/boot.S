@@ -3,7 +3,7 @@
 // QEMU loads us via `-kernel` and enters here at EL1 with the MMU off and
 // caches in an undefined state. We do the absolute minimum needed to run
 // Swift: park secondary cores, set up a stack, zero BSS, then hand off to
-// the Swift entry point `kernel_main`. S1 also exposes `smp_secondary_entry`,
+// the Swift entry point `kernel_main`. This file also has `smp_secondary_entry`,
 // the PSCI/mailbox target used after CPU0 has built the kernel translation
 // regime and provisioned per-CPU stacks.
 
@@ -17,9 +17,9 @@ _start:
     // direct QEMU ELF path may leave it zero, in which case platformInit uses
     // its direct-boot fallback. x1-x3 carry the loader's framebuffer handoff
     // (base / width:height / stride:format), zero on the QEMU -kernel path.
-    // x4/x5 carry the H3 ramdisk handoff (base / size of the RAM base image),
+    // x4/x5 carry the ramdisk handoff (base / size of the RAM base image),
     // zero when the base FS comes from a virtio-blk disk instead. x6 carries the
-    // H5 ACPI RSDP pointer (0 when the firmware is device-tree based).
+    // ACPI RSDP pointer (0 when the firmware is device-tree based).
     //
     // The UEFI memory-map handoff does not come in a register: loaders older
     // than it jump here with x7 holding whatever ExitBootServices left there.
@@ -116,7 +116,7 @@ efi_memmap_handoff_slot:
     b       .Lhang
 
 .Lsecondary_park:
-    // S1: secondary CPUs that start eagerly before CPU0 is ready stay below
+    // Secondary CPUs that start eagerly before CPU0 is ready stay below
     // Swift/allocator/scheduler code. The mailbox lives in .data (not .bss),
     // so it is safe to poll before CPU0 clears .bss. CPU0 later publishes a
     // stack and entry point, release-stores the flag, and sends SEV.

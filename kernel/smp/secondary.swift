@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// secondary.swift - S1 secondary CPU release and early-online checks.
+// secondary.swift - secondary CPU release and early-online checks.
 
 private func smpPsciCpuOn(_ targetCpu: UInt32, entry: UInt, context: UInt) -> Int64 {
     let fn = UInt64(platform.psciCpuOn)

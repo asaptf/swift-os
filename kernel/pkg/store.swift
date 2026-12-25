@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// store.swift - narrow read-only package-store activation reader (P3).
+// store.swift - narrow read-only package-store activation reader.
 
 private let pkgStoreMagic0: UInt8 = 0x53 // S
 private let pkgStoreHeaderSize = 512

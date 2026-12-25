@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// security.swift - minimal principal/session/capability core (M12a).
+// security.swift - minimal principal/session/capability core.
 //
-// This is the first kernel-native security model scaffold. It deliberately does
-// not implement Unix uid==0 authority. Every process carries an explicit
-// principal id, session id, and capability mask; later milestones will load
-// principals from the base image and enforce capabilities in VFS/process code.
+// There is deliberately no Unix uid==0 authority. Every process carries an explicit
+// principal id, session id, and capability mask; the VFS and process code check the
+// mask. Login takes the principal from the identity store.
 
-// A per-process domain tag for future Cells (see docs/CAPABILITIES.md —
-// Cell-as-composition). This is a lightweight identifier the process carries,
-// NOT a heavyweight kernel Cell object; M0–M13 all run in the single global
-// cell, and adding real Cells later becomes a struct-field change, not a
-// schema migration.
+// The cell a process belongs to (see docs/CAPABILITIES.md, Cell-as-composition).
+// This is a lightweight identifier the process carries, NOT a heavyweight kernel
+// Cell object. A process that was not spawned into a cell runs in the global one.
 struct CellId: Equatable { var raw: UInt32 }
-let globalCell = CellId(raw: 1)   // the single default/global cell; M0–M13 all run here
+let globalCell = CellId(raw: 1)   // the default cell
 
 /// The cell that a new process is to join. Ids are used again after a cell is destroyed,
 /// so the generation is needed to tell that it is still the same cell.
@@ -42,7 +39,7 @@ let capSpawn: UInt64 = 1 << 1
 let capFsRead: UInt64 = 1 << 2
 let capTmpWrite: UInt64 = 1 << 3
 let capProcessInspect: UInt64 = 1 << 4
-let capNet: UInt64 = 1 << 5         // open network sockets (net-b)
+let capNet: UInt64 = 1 << 5         // open network sockets
 let capLogExport: UInt64 = 1 << 6   // future log ring export / sink install authority
 
 // The full root capability set: every capability the boot context holds. A

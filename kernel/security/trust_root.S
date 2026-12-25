@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // trust_root.S — the Ed25519 public key the base image must be signed with,
-// embedded into the kernel at build time (I8). The kernel is the root of
+// embedded into the kernel at build time. The kernel is the root of
 // trust: it is loaded directly (-kernel) or embedded in the EFI loader, and
 // everything else — every binary, the identity store, the model trust root —
 // comes from the base image this key authenticates at mount.

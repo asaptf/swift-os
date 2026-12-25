@@ -2,7 +2,7 @@
 // process.swift — preemptive EL0 process model.
 //
 // A real process table scheduled preemptively. Each process has its own address
-// space, kernel stack, and saved CPUContext (the M4.5 switch primitive). The
+// space, kernel stack, and saved CPUContext. The
 // scheduler runs on the kernel_main stack as a dedicated context: it switches
 // INTO a runnable process and regains control when that process yields, blocks,
 // is preempted by the timer, or exits — classic per-CPU scheduler context. Every
@@ -26,7 +26,7 @@ private let userStackPages = 512 // 2 MiB — npm install deep libc/npm call sta
 private let kernelStackPages = 8 // 32 KiB per-process EL1 stack; freed on reap
 private let userHeapBase: UInt = 0xA000_0000
 
-// Track B — anonymous mmap arena. The valid user window is [0x8000_0000,
+// Anonymous mmap arena. The valid user window is [0x8000_0000,
 // 0x4_0000_0000) (user_access.swift, 16 GiB). Fixed regions: the ELF image at
 // 0x8000_0000 growing UP (Node is ~57 MiB; busybox ~1.1 MiB); the user stack at
 // the top of [0x8FFF_8000, 0x9000_0000) (userStackPages); the sbrk heap from 0xA000_0000
@@ -40,13 +40,13 @@ private let userHeapBase: UInt = 0xA000_0000
 // (away from the heap) mirrors the classic Linux mmap layout.
 private let userMmapTop: UInt = 0x4_0000_0000
 private let userMmapFloor: UInt = 0x1_0000_0000 // heap/mmap boundary; arena grows down from the top
-// Initial EL0 process-slot storage. PT3 makes this a boot-time starting size, not
+// Initial EL0 process-slot storage. This is a boot-time starting size, not
 // a hard process limit: process/VFS/futex slot tables grow in chunks when the
 // allocator exhausts the currently visible range. The value remains 64 because it
 // is a good hosting-profile first allocation and preserves embedded/appliance
 // footprint until real concurrency asks for more.
 //
-// PT3b: per-slot metadata is a page-granular segmented SoA table allocated from
+// Per-slot metadata is a page-granular segmented SoA table allocated from
 // the PMM (freeable), not the kernel heap. Each segment packs ALL per-slot fields
 // for processSegmentSlots consecutive slots into one contiguous multi-page block
 // so we do not burn one page per field per segment. Growth appends a segment
@@ -110,7 +110,7 @@ private var processSegmentBytes = 0
 private var processSegmentPages = 0
 private var processSlotLayoutReady = false
 // Growth/shrink + full-table scanners that must not observe a half-freed
-// trailing segment. Shape matches S4 spinlocks (irq_save + CAS word).
+// trailing segment. Same shape as SpinLock (irq_save + CAS word).
 //
 // Protocol: any walk of processSlotRange() that dereferences per-slot storage
 // MUST hold this lock for the whole walk. Shrink lowers capacity then returns
@@ -131,8 +131,8 @@ private var processSlotStorageSpinLock = SpinLock("process-slots")
 // driver/network buffers with headroom without starving legitimate growth).
 private let processSlotMemoryReserveFrames = 2048
 
-// PT2a/PT3a: route all process-slot validation and full-table scans through this
-// boundary. The backing storage is now growable, so callers must never retain the
+// Route all process-slot validation and full-table scans through this
+// boundary. The backing storage grows, so callers must never retain the
 // capacity value as a compile-time truth.
 @inline(__always)
 private func processSlotCapacity() -> Int { processSlotBackingCapacity }
@@ -152,7 +152,7 @@ func processSlotCapacityForSubsystems() -> Int {
 private let procNameMax = 16
 private let psInfoRecordSize = 32
 private let procStatRecordSize = 56 // richer per-process record for /bin/top
-private let cellStatRecordSize = 32 // C6a per-cell accounting aggregate
+private let cellStatRecordSize = 32 // per-cell accounting aggregate
 private let sysInfoLegacySize = 64  // original system-wide stats blob for /bin/top
 private let sysInfoCpuMax = 8
 private let sysInfoSize = sysInfoLegacySize + 8 + (sysInfoCpuMax * 16)
@@ -222,11 +222,11 @@ private var pKilled = ProcessSlotField<Bool>()
 private var pThreadFatalSignal = ProcessSlotField<Int>()
 private var pWait = ProcessSlotField<Int>() // slot waited on / waitAny
 private var pBrk = ProcessSlotField<UInt>()
-// Track B — descending mmap cursor. Next anonymous mmap is placed just below
+// Descending mmap cursor. Next anonymous mmap is placed just below
 // pMmapTop[slot]; it starts at userMmapTop and shrinks toward userMmapFloor.
 private var pMmapTop = ProcessSlotField<UInt>()
 
-// rt-a: the mmap arena (pMmapTop), anon/file VMAs, and heap (pBrk) are properties
+// The mmap arena (pMmapTop), anon/file VMAs, and heap (pBrk) are properties
 // of the ADDRESS SPACE, which threads share. pThreadLeader[slot] names the slot
 // that owns that shared state (a process / fork child is its own leader; a thread
 // points at its creator's leader). Memory syscalls resolve through it so threads
@@ -269,7 +269,7 @@ func processWithCurrentAddressSpaceLocked<T>(_ body: () -> T) -> T {
     return body()
 }
 
-// I2b: per-process file-backed mmap regions (lazy / demand-paged). A region
+// Per-process file-backed mmap regions (lazy / demand-paged). A region
 // reserves VA but maps no frames until first touch; the page-fault handler
 // (processHandleFileFault) reads the backing disk extent into the faulting page.
 private struct FileVma {
@@ -287,7 +287,7 @@ private var pFileVmas = ProcessSlotStripeField<FileVma>(fieldOffset: 0, perSlot:
 // one logs the "demand paging active" marker.
 var fileDemandFaults: UInt64 = 0
 
-// NPM8: anonymous reservations for V8-style reserve/commit/decommit flows.
+// Anonymous reservations for V8-style reserve/commit/decommit flows.
 // A PROT_NONE mmap records VA only; mprotect later commits pages by allocating
 // zero-filled frames, and mprotect(PROT_NONE) decommits live pages while leaving
 // the reservation active.
@@ -301,7 +301,7 @@ private struct AnonVma {
 // old cap of 16, which made anonVmaAdd fail -> mmap ENOMEM -> intermittent V8
 // "out of memory" at init (the cppgc/Oilpan allocation failure). 512 covers Node.
 private let maxAnonVmas = 512
-// PT2b: this is the first heavyweight per-process table moved out of fixed
+// This table is too big for the fixed
 // process-slot storage. A slot gets its AnonVma table only after it first creates
 // or inherits anonymous/device mmap state; processes that never mmap pay one
 // pointer, not 512 VMA records.
@@ -433,15 +433,15 @@ private var pName = ProcessSlotStripeField<UInt8>(fieldOffset: 0, perSlot: 16)
 // one typed record per slot (adding a Cell field is now a struct change, not a
 // new parallel array).
 private var pSecurity = ProcessSlotField<ProcessSecurityContext>()
-// rt-a: a thread shares its creator's address space (TTBR0) instead of owning a
+// A thread shares its creator's address space (TTBR0) instead of owning a
 // private one, so its exit must not be treated as an address-space teardown and
 // it joins via futex rather than waitpid.
 private var pIsThread = ProcessSlotField<Bool>()
 private var pSignalFrameActive = ProcessSlotField<Bool>()
 private var pSignalFrameSP = ProcessSlotField<UInt>()
-// HC36: per-process pending-signal bitmask (index = signo). Signals are now
+// Per-process pending-signal bitmask (index = signo). A signal is
 // targeted at a specific process slot (e.g. a PTY's foreground process) rather
-// than a single global foreground, and delivered when that slot next returns to
+// than at a single global foreground, and delivered when that slot next returns to
 // EL0. Any CPU may set a bit while the owner clears another, so every update is
 // atomic (hence the 64-bit word the atomics work on).
 private var pPendingSignals = ProcessSlotField<UInt64>()
@@ -485,7 +485,7 @@ private var pAddressSpaceCpuMask = ProcessSlotField<UInt64>()
 // them too. Guarded by the address-space lock.
 private var pThreadCpuMask = ProcessSlotField<UInt64>()
 private var pSchedulerQuiesced = ProcessSlotField<Bool>()
-// QW3: true once a slot has been reparented to the kernel (-1) at RUNTIME because
+// True once a slot has been reparented to the kernel (-1) at RUNTIME because
 // its real parent was reaped while it was still live. Distinguishes a runtime
 // orphan that nobody will waitpid() (collect it in the scheduler when it exits)
 // from a process born top-level with parent -1 (its orchestrator reaps it).
@@ -977,7 +977,7 @@ private func clearSignalFrameState(_ slot: Int) {
     pSignalFrameSP[slot] = 0
 }
 
-// --- per-process pending signals (HC36) ---------------------------------------
+// --- per-process pending signals ---------------------------------------
 // Storage lives here (next to the rest of the per-slot process state and the
 // process-slot boundary); signal.swift drives policy through these.
 
@@ -1614,7 +1614,7 @@ private func freeKernelStackPages(_ base: UInt) {
 }
 
 // Build a process from an ELF image. Returns its slot, or -1. `inherit` selects
-// how the child's handle table is seeded from the parent (C2): `.all` preserves
+// how the child's handle table is seeded from the parent: `.all` preserves
 // fork-inherits-everything behavior; `.stdioOnly` keeps legacy spawn tight; and
 // `.explicit` installs only the provided HandleSpec vector. With `cell` the child is
 // a member of that cell.
@@ -1828,7 +1828,7 @@ private func reapProcess(_ slot: Int) {
         address_space_destroy(pTtbr0[slot])
         pTtbr0[slot] = 0
     }
-    // LA3: drop the base references of any shared-memory ring channels this
+    // Drop the base references of any shared-memory ring channels this
     // process created. address_space_destroy above already dropped this slot's
     // per-mapping references, so frames now free unless a peer still maps them.
     shmRingReapOwner(slot)
@@ -2044,7 +2044,7 @@ func processSpawnChildWithHandles(_ image: consuming ProgramImage, packed: UInt,
                                             specsVA: specsVA, specCount: specCount)
 }
 
-/// spawn_handles_async(path) child (LA1): like processSpawnChildWithHandles but
+/// spawn_handles_async(path) child: like processSpawnChildWithHandles but
 /// it does NOT block the caller or reap the child — createProcess already marks
 /// the child runnable, so we just return its pid immediately. A persistent
 /// supervisor uses this to keep running (driving the child over IPC, then
@@ -2079,7 +2079,7 @@ func processSpawnIntoCellAsync(_ cell: CellTarget, _ image: borrowing ProgramIma
     let valid = vfsValidateHandleInheritance(parent: parent, inherit: .explicit,
                                              specsVA: specsVA, specCount: specCount)
     if valid < 0 { return valid }
-    // C6d: hard resident-page cap. Refuse a new member once the cell's aggregate
+    // Hard resident-page cap. Refuse a new member once the cell's aggregate
     // resident pages have reached the ceiling. This is a pre-allocation guard (the
     // child is never created), so it has no teardown path and no SMP teardown race;
     // the ceiling is soft to within one member's footprint.
@@ -2296,7 +2296,7 @@ func processThreadCreate(entryVA: UInt, argVA: UInt, stackTopVA: UInt) -> Int {
     pThreadCpuMask[slot] = 0
     copyProcessName(from: creator, to: slot)
     copyProcessSecurity(from: creator, to: slot)
-    // rt-a: a thread SHARES the creator's fd table, cwd, and confinement (POSIX
+    // A thread SHARES the creator's fd table, cwd, and confinement (POSIX
     // threads share descriptors). vfsThreadAttach aliases this slot to the
     // creator's VFS group instead of snapshotting a private copy — so an fd one
     // thread opens (e.g. libuv's async-wake eventfd) is visible to all of them.
@@ -2714,7 +2714,7 @@ func processStatSnapshot(buffer: UInt, capacity: UInt) -> Int {
     return total
 }
 
-/// SYS_cell_stat (C6a): aggregate the live resource usage of a single CellId
+/// SYS_cell_stat: aggregate the live resource usage of a single CellId
 /// domain. The kernel keeps no separate per-cell counter table — a Cell is a
 /// userland composition, and the per-process counters (pResPages / pCpuTicks /
 /// the handle table) are the single source of truth (docs/CAPABILITIES.md §5).
@@ -2757,7 +2757,7 @@ func processCellStat(cell rawCell: UInt32, buffer: UInt, capacity: UInt) -> Int 
     return Int(processes)
 }
 
-/// C6d: aggregate resident pages charged to a cell — the cap check's input. A
+/// Aggregate resident pages charged to a cell — the cap check's input. A
 /// bounded scan keyed on the CellId tag, like processCellStat (no per-cell counter).
 func processCellResidentPages(_ cellRaw: UInt32) -> Int {
     var pages = 0
@@ -2769,8 +2769,8 @@ func processCellResidentPages(_ cellRaw: UInt32) -> Int {
     return pages
 }
 
-/// C7a: intra-member resident-page cap guard. C6d enforces a cell's `pageCap`
-/// only at spawn-into-cell time (refuse a NEW member past the ceiling), so a single
+/// Intra-member resident-page cap guard. vfsCellAdmission enforces a cell's
+/// `pageCap` only at spawn-into-cell time (refuse a NEW member past the ceiling), so a single
 /// member could still grow its own heap/mmap past the cap. This guard is consulted
 /// at every per-process resident-page GROWTH site (sbrk, anon mmap/mprotect commit,
 /// shared-frame map) so a capped cell's *aggregate* resident pages can never exceed
@@ -2796,7 +2796,7 @@ private func processCellPageCap(_ slot: Int) -> Int {
     return vfsCellPageCap(cellRaw: cellRaw)
 }
 
-/// C7b: the CellId raw tag of a process slot (globalCell.raw for an unknown/dead
+/// The CellId raw tag of a process slot (globalCell.raw for an unknown/dead
 /// slot). The VFS handle-cap guard uses this to find the cell a handle-allocating
 /// process belongs to. VFS process index == kernel process slot (see processCellStat).
 func processCellRawForSlot(_ slot: Int) -> UInt32 {
@@ -2804,7 +2804,7 @@ func processCellRawForSlot(_ slot: Int) -> UInt32 {
     return pSecurity[slot].cell.raw
 }
 
-/// C7b: aggregate the in-use handles charged to a cell — the handle-cap check's
+/// Aggregate the in-use handles charged to a cell — the handle-cap check's
 /// input. A bounded scan keyed on the CellId tag (like processCellResidentPages),
 /// summing each member's per-process handle count. No per-cell counter table.
 func processCellHandleCount(_ cellRaw: UInt32) -> Int {
@@ -2829,7 +2829,7 @@ func processCellLiveCount(_ cellRaw: UInt32) -> Int {
     return n
 }
 
-/// SYS_cell_pids (C6d): enumerate the pids of a cell's live members so a userland
+/// SYS_cell_pids: enumerate the pids of a cell's live members so a userland
 /// supervisor can walk + tear down the job tree. Writes up to `capacity` pids (u32
 /// each) to `buffer`; returns the live member count (which may exceed the number
 /// written if the buffer was too small), or a negative errno. Authority is by the
@@ -2923,7 +2923,7 @@ func processSysInfo(buffer: UInt, capacity: UInt) -> Int {
 
 /// SYS_security_info: copy the current process security context.
 /// Record layout (16 bytes): principal:u32, session:u32, caps:u64.
-/// The capability mask of the running process (M13). Used by the VFS to check
+/// The capability mask of the running process. Used by the VFS to check
 /// file access against the process's principal context. The kernel itself
 /// (no active process) is fully privileged.
 func processCurrentCaps() -> UInt64 {
@@ -2931,7 +2931,7 @@ func processCurrentCaps() -> UInt64 {
     return current >= 0 ? pSecurity[current].caps : ~UInt64(0)
 }
 
-/// The principal id of the running process (M13c). Used by the VFS to stamp the
+/// The principal id of the running process. Used by the VFS to stamp the
 /// owner on tmpfs nodes it creates. The kernel itself (no active process) acts
 /// as the boot/root principal 1.
 func processCurrentPrincipal() -> UInt32 {
@@ -2969,7 +2969,7 @@ func processSecurityInfoEx(buffer: UInt) -> Int {
 }
 
 /// SYS_login: replace the current process's security context after the caller
-/// has authenticated a principal (M12b). Privileged: only a process holding
+/// has authenticated a principal. Privileged: only a process holding
 /// capConsole (the boot/login context) may do this, so an ordinary program
 /// cannot grant itself a principal or capabilities. The new context is
 /// inherited across the subsequent execve into the user's shell.
@@ -3041,14 +3041,14 @@ func processExit(_ code: Int) -> Never {
     let me = currentProcessSlot()
     if !pIsThread[me] { processStopSiblingThreads(me) }
     vfsProcessCloseAll(slot: me)
-    // rt-a: a thread has no waitpid joiner (siblings join via futex), so it must
+    // A thread has no waitpid joiner (siblings join via futex), so it must
     // not linger as an unreapable zombie — free its slot directly. The shared
     // address space stays mapped for the surviving threads. Drop any stale futex
     // wait record first so a later wake cannot resurrect a reused slot.
     if pIsThread[me] {
         futexForgetSlot(me)
-        ipcForgetSlot(me)  // QW2: drop any endpoint waiter record for this slot
-        replyPortForgetSlot(me)  // QW1: reclaim any reply port this thread parked on
+        ipcForgetSlot(me)  // drop any endpoint waiter record for this slot
+        replyPortForgetSlot(me)  // reclaim any reply port this thread parked on
         processGiveChildrenToLeader(me)
         pState[me] = pUnused
         clearProcessSchedulerSlot(me)
@@ -3149,7 +3149,7 @@ func processSbrk(_ incr: Int) -> UInt {
     let oldTop = (old + mask) & ~mask
     let newTop = (newBreak + mask) & ~mask
     if newTop > oldTop {
-        // C7a: refuse a heap grow that would push this member's cell over its cap.
+        // Refuse a heap grow that would push this member's cell over its cap.
         // Pages left over from an earlier shrink are already charged.
         let pages = (newTop - oldTop) / PageAllocator.pageSize
         let missing = Int(pages) - mappedPageCount(pTtbr0[me], oldTop, pages)
@@ -3187,7 +3187,7 @@ func processSbrk(_ incr: Int) -> UInt {
     return old
 }
 
-// --- Track B: anonymous mmap / munmap / mprotect ----------------------------
+// --- Anonymous mmap / munmap / mprotect ----------------------------
 // The return convention mirrors raw-syscall mmap: a success is the base VA, a
 // failure is a small negative errno encoded as UInt (in [-4095, -1]); the
 // userland bridge converts that to MAP_FAILED + errno. munmap/mprotect return 0
@@ -3251,7 +3251,7 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
 
         if !anonVmaContains(me, addr, pages) { return err(-22) }
         let live = mappedPageCount(pTtbr0[me], addr, pages)
-        // C7a: a fixed commit that re-protects PROT_NONE pages grows the resident
+        // A fixed commit that re-protects PROT_NONE pages grows the resident
         // set by (pages - live); refuse if that would push the cell over its cap.
         if prot != PROT_NONE && !processCellGrowthAllowed(me, addPages: Int(pages) - live, cap: cap) {
             return err(-12) // ENOMEM
@@ -3289,7 +3289,7 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
         return err(-22)
     }
 
-    // C7a: refuse a committing mmap that would push this member's cell over its cap.
+    // Refuse a committing mmap that would push this member's cell over its cap.
     if !processCellGrowthAllowed(me, addPages: Int(pages), cap: cap) {
         anonVmasDeactivateOverlap(me, base, pages)
         return err(-12) // ENOMEM
@@ -3309,13 +3309,12 @@ func processMmap(_ addr: UInt, _ len: UInt, _ prot: Int32, _ flags: Int32) -> UI
     return base
 }
 
-/// I2: file-backed read-only mmap (demand-paged). Reserve [0, len) of the
+/// File-backed read-only mmap (demand-paged). Reserve [0, len) of the
 /// disk-backed file open on `fd` in the descending mmap arena and record its
 /// backing, but map NO frames now — pages fault in lazily on first access
 /// (processHandleFileFault), so resident memory grows only with pages actually
 /// touched. Returns the base VA, or a negative errno encoded in the UInt result.
-/// (NOTE: munmap of a lazily-reserved region is not yet wired to deactivate its
-/// VMA; the model-serving path maps once and exits, which is covered.)
+/// A munmap that touches the region ends demand paging for all of it (see processMunmap).
 func processMmapFile(_ fd: Int, _ len: UInt, _ prot: Int32) -> UInt {
     func err(_ e: Int) -> UInt { UInt(bitPattern: e) }
     let me = processMemLeader(currentProcessSlot())
@@ -3338,7 +3337,7 @@ func processMmapFile(_ fd: Int, _ len: UInt, _ prot: Int32) -> UInt {
     return base
 }
 
-/// LA3: map `pages` physically-contiguous, channel-owned frames starting at
+/// Map `pages` physically-contiguous, channel-owned frames starting at
 /// `basePA` read/write into the CURRENT process's descending mmap arena. Each
 /// frame's PMM reference count is bumped first, so process teardown
 /// (address_space_destroy / munmap -> releaseUserFrame -> pmm_frame_release) only
@@ -3360,7 +3359,7 @@ func processMapSharedFrames(_ basePA: UInt, _ pages: UInt) -> UInt {
     let daif = processAddressSpaceLock(me)
     defer { processAddressSpaceUnlock(me, daif) }
     if pMmapTop[me] < userMmapFloor + bytes { return err(-12) }  // ENOMEM: arena full
-    // C7a: mapping a shared ring grows this member's resident set by `pages`; refuse
+    // Mapping a shared ring grows this member's resident set by `pages`; refuse
     // if that would push the cell over its cap (before any frame is referenced).
     if !processCellGrowthAllowed(me, addPages: Int(pages), cap: cap) { return err(-12) }
     let base = pMmapTop[me] - bytes
@@ -3388,7 +3387,7 @@ func processMapSharedFrames(_ basePA: UInt, _ pages: UInt) -> UInt {
     return base
 }
 
-/// LA2: map a claimed device's MMIO window into the caller, gated on the grant's
+/// Map a claimed device's MMIO window into the caller, gated on the grant's
 /// `.map` right. Resolves `fd` to its window via vfsDeviceMmioWindow (which does
 /// the rights/flags checks under vfsLock), carves a VA region from the same
 /// descending mmap cursor anonymous mmap uses — so munmap and process teardown
@@ -3456,7 +3455,7 @@ func processVirtToPhys(_ va: UInt, _ handleFd: Int) -> UInt {
     return pa
 }
 
-/// I2b: service a translation fault on a page of a lazily-reserved file-backed region.
+/// Service a translation fault on a page of a lazily-reserved file-backed region.
 /// Returns true if the page is mapped now, whether by this call or by a sibling thread
 /// that got there first: the access is then simply retried. If it was not allowed (a
 /// write to a read-only page), the retry raises a permission fault, which must not be
@@ -3534,7 +3533,7 @@ func processMunmap(_ addr: UInt, _ len: UInt) -> Int {
                                                 processAddressSpaceActiveCpuMaskForSlot(me))
     if rc != 0 { return Int(rc) }
     pResPages[me] -= live
-    // I6: a lazily-reserved file VMA must not survive its munmap — the cursor
+    // A lazily-reserved file VMA must not survive its munmap — the cursor
     // reclaim below can hand the same VA range to a future mmap, and a stale
     // VMA would demand-fill the new mapping from the OLD file's disk extent.
     // Any overlap deactivates the whole file VMA (and frees its slot). A partial
@@ -3603,7 +3602,7 @@ func processMprotect(_ addr: UInt, _ len: UInt, _ prot: Int32) -> Int {
     if (prot & (PROT_READ | PROT_WRITE | PROT_EXEC)) == 0 { return Errno.invalid.code }
 
     if anonVmaContains(me, addr, pages) {
-        // C7a: a commit (PROT_NONE -> mapped) grows the resident set by however many
+        // A commit (PROT_NONE -> mapped) grows the resident set by however many
         // pages in the range are not yet backed; refuse up front if that would push
         // this member's cell over its cap, so the commit is all-or-nothing.
         var toCommit = 0

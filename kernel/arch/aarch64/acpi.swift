@@ -2,7 +2,7 @@
 // acpi.swift — minimal ACPI platform discovery for the H-series bare-metal arc.
 //
 // The Hetzner ARM cloud VM (and QEMU `virt` in its default ACPI mode) presents
-// no FDT — H0 confirmed the firmware publishes only ACPI. This parser walks the
+// no FDT; the firmware publishes only ACPI. This parser walks the
 // RSDP → XSDT → table set the UEFI loader forwards (RSDP pointer in x6) and
 // derives the platform map the kernel needs: the GIC (MADT), the PCIe ECAM
 // (MCFG), the console UART (SPCR), the CPU topology (MADT GICC entries), and the

@@ -47,7 +47,7 @@ private struct VNode {
     var inUse = false
     var isDir = false
     var readOnly = true
-    var onDisk = false      // contents live on the virtio-blk disk (M11c)
+    var onDisk = false      // contents live on the virtio-blk disk
     var namePtr: UInt = 0   // bytes of the name (not NUL-terminated)
     var nameLen = 0
     var ownsName = false    // namePtr is this node's own heap copy, freed with it
@@ -56,15 +56,15 @@ private struct VNode {
     var dataCap = 0         // tmpfs growth capacity; nonzero: dataPtr is our own buffer
     var diskImage = 0       // SWOSBASE image index for on-disk files
     var diskOffset = 0      // byte offset of contents within the disk image
-    var dataFs = false      // contents persist on a writable datafs volume (D1)
+    var dataFs = false      // contents persist on a writable datafs volume
     var dfsInode = -1       // datafs inode number when dataFs
-    var dfsVolume = 0       // datafs volume slot when dataFs (V0: always 0 = /data)
+    var dfsVolume = 0       // datafs volume slot when dataFs (0 = /data)
     var removed = false     // has no name any more; freed once nothing holds it
     var special = 0         // device node: 0 none, 1 = /dev/null, 2 = /dev/zero
-    var owner: UInt32 = 1   // owning principal (M13c); 1 = root/boot principal
-    var mode: UInt32 = 0    // permission bits (M13c); 0 = unset → use heuristic
+    var owner: UInt32 = 1   // owning principal; 1 = root/boot principal
+    var mode: UInt32 = 0    // permission bits; 0 = unset → use heuristic
     var mtime: UInt64 = 0   // modification time, Unix seconds (0 = unknown)
-    // I8 (signed base image): pointer to this entry's 32-byte content SHA-256
+    // Signed base image: pointer to this entry's 32-byte content SHA-256
     // inside its kept signed-metadata buffer (0 for unsigned package payloads),
     // plus a once-per-boot cache so each disk file is verified on first use only.
     var hashPtr: UInt = 0
@@ -76,7 +76,7 @@ private struct VNode {
 
 // Keep fixed-table tmpfs churn headroom above the packed base image and early
 // package payloads. Data packages such as tzdata add hundreds of read-only
-// vnodes, so the bootstrap table is intentionally larger than the M7/M11 demos.
+// vnodes, so the bootstrap table is intentionally large.
 // The bundled npm tree alone is ~2060 files, so the base image now packs ~2700
 // entries; size the table well above that plus runtime tmpfs headroom. At
 // ~120 B/VNode this is ~0.7 MiB of the 16 MiB kernel heap.
@@ -88,10 +88,9 @@ private var mountedPackageStorePayloads = 0
 
 // ---- open files, fd table, pipes -----------------------------------------
 
-// Handle kinds live in handle.swift (HandleKind): .none/.tty/.file/.pipe/.socket,
-// 1:1 with the former fdKind* constants (fdKindVNode → .file). net-b: a .socket
-// description's `node` field indexes the socket table; eventfd descriptions use
-// `node` for the event counter table; C5b .device descriptions index the opaque
+// Handle kinds live in handle.swift (HandleKind). The `node` field of a .socket
+// description indexes the socket table; eventfd descriptions use
+// `node` for the event counter table; .device descriptions index the opaque
 // device grant registry below.
 
 private let pipeReadEnd = 0
@@ -122,7 +121,7 @@ private struct Pipe {
     var writeRefs = 0
 }
 
-// C4a: an IPC endpoint — a channel carrying a single in-flight message that
+// An IPC endpoint — a channel carrying a single in-flight message that
 // pairs BYTES with an optionally transferred Handle (the capability).
 // Modeled on Pipe: a heap message buffer plus a one-slot handle, with
 // sendRefs/recvRefs tracking open ends. See docs/CAPABILITIES.md §4.
@@ -131,7 +130,7 @@ private struct Endpoint {
     var hasMsg = false      // a message (bytes ± a handle) is pending in the slot
     var bufPtr: UInt = 0    // heap byte buffer (endpointMsgCap), like Pipe.bufPtr
     var msgLen = 0          // valid bytes in bufPtr for the pending message
-    // QW4: the badge of the sender's send-capability, carried to the receiver so
+    // The badge of the sender's send-capability, carried to the receiver so
     // ipc_recv_badged can tell which client a message came from. 0 = unbadged.
     // Set by ipc_send from the send HandleEntry's badge; cleared when consumed.
     var badge: UInt32 = 0
@@ -139,11 +138,11 @@ private struct Endpoint {
     var handle = HandleEntry()
     var sendRefs = 0
     var recvRefs = 0
-    // QW3: owning process slot (mirrors DeviceGrant.ownerProc); -1 = unowned.
+    // Owning process slot (mirrors DeviceGrant.ownerProc); -1 = unowned.
     // Both ends of a freshly created endpoint live in the creating process, so
     // the kernel can deterministically reclaim it when that process dies.
     var ownerProc = -1
-    // QW1: a kernel-internal reply-port token (0 = none) carried alongside a
+    // A kernel-internal reply-port token (0 = none) carried alongside a
     // request delivered by ipc_call. ipc_reply_recv hands it to the receiving
     // server so the server can target the exact caller to reply to. Plain
     // ipc_send leaves it 0. Cleared when the message is consumed.
@@ -151,7 +150,7 @@ private struct Endpoint {
 }
 private let endpointMsgCap = 256
 
-// QW1: a transient one-shot reply port — the synchronous-RPC counterpart to the
+// A transient one-shot reply port — the synchronous-RPC counterpart to the
 // Endpoint slot. ipc_call mints one, parks the caller on it, and records the
 // request's token in the endpoint slot so the receiving server learns the port.
 // ipc_reply_recv validates the token, deposits the reply, and wakes the exact
@@ -179,9 +178,9 @@ private struct EventCounter {
     var flags = 0
 }
 
-// C5b: a tiny opaque device registry. This deliberately does not map MMIO,
-// route IRQs, or allocate DMA windows yet; it only mints a unique transferable
-// handle that names a future driver-owned device grant.
+// A tiny opaque device registry. It mints a unique transferable handle that names a
+// driver-owned device grant. Mapping the MMIO window is a separate call, gated on
+// the rights of that handle; IRQs and DMA windows cannot be granted yet.
 private struct DeviceGrant {
     var inUse = false
     var claimed = false
@@ -195,10 +194,10 @@ private struct DeviceGrant {
     var flags: UInt32 = 0
     var generation: UInt32 = 0
     var ownerProc = -1
-    // LA2: kernel-only — claimable by name but omitted from the device_discover
+    // Kernel-only — claimable by name but omitted from the device_discover
     // ordinal enumeration. Used for the mappable alias over an already-discovered
     // virtio-mmio window so it is not surfaced as a second, distinct piece of
-    // hardware (and so the C5 discovery-exhaustion contract is unchanged).
+    // hardware.
     var discoverable = true
 }
 
@@ -215,18 +214,17 @@ private struct VFSProcessState {
     var confine: Int = 0
 }
 
-// PT2c: the fd table is the second heavyweight per-process resource moved out
-// of fixed slot storage. Each VFS group leader gets a maxFDs table on demand;
+// The fd table is too big for the fixed per-process slot storage. Each VFS group leader gets a maxFDs table on demand;
 // inactive slots and thread followers pay only this small state record.
 private var vfsProcessStates: UnsafeMutablePointer<VFSProcessState>! = nil
 private var openDescriptions = [OpenDescription](repeating: OpenDescription(), count: maxOpenDescriptions)
 private var pipes = [Pipe](repeating: Pipe(), count: maxPipes)
 private var eventCounters = [EventCounter](repeating: EventCounter(), count: maxEvents)
-// Raised 16 → 32 for IPC-heavy multi-service loads (PT1 follow-up). satstress
+// Enough for IPC-heavy multi-service loads. satstress
 // discovers the ceiling at runtime; tests/max_endpoints_test.sh requires >16.
 private let maxEndpoints = 32
 private var endpoints = [Endpoint](repeating: Endpoint(), count: maxEndpoints)
-// QW2: per-endpoint blocked-receiver waiter table. A receiver that finds an
+// Per-endpoint blocked-receiver waiter table. A receiver that finds an
 // empty endpoint parks here (slot index) instead of busy-yielding through the
 // run queue. Indexed as ep * maxRecvWaitersPerEndpoint + k; -1 = empty.
 private let maxRecvWaitersPerEndpoint = 4
@@ -237,28 +235,28 @@ private let endpointRecvEnd = pipeReadEnd   // ipc_recv receives it here
 private let maxDevices = 6
 private var devices = [DeviceGrant](repeating: DeviceGrant(), count: maxDevices)
 
-// C6b: the cell allocation table — the kernel half of a Cell (docs/CAPABILITIES.md
-// §5). This is NOT a fat Cell object: it only allocates/validates a CellId and, in
-// later slices, will carry the namespace root (C6c) and limits (C6d). Everything a
+// The cell allocation table — the kernel half of a Cell (docs/CAPABILITIES.md
+// §5). This is NOT a fat Cell object: it only allocates/validates a CellId and
+// carries the namespace root and the limits. Everything a
 // cell "contains" (its job tree, handle set, resources) lives in the existing
 // per-process tables keyed by the CellId tag; this table just makes the tag's
 // lifecycle explicit. `cells[i]` corresponds to `CellId(raw: UInt32(i + 1))`, so
 // index 0 is `globalCell` (raw 1) and is always live and never handed out.
 private struct CellSlot {
     var inUse = false
-    var generation: UInt32 = 0   // bumped on alloc; reserved for handle-staleness checks (C6d)
-    var ownerProc = -1           // the process that created the cell (for C6d reclaim)
-    // C6c: the cell's VFS namespace root (a node in the global tree). 0 = unconfined
+    var generation: UInt32 = 0   // bumped on alloc; reserved for handle-staleness checks
+    var ownerProc = -1           // the process that created the cell (for reclaim)
+    // The cell's VFS namespace root (a node in the global tree). 0 = unconfined
     // (the whole namespace, like globalCell). A process spawned into the cell has its
-    // C3 confine root + cwd set to this node, so it resolves `/` within the subtree
-    // and cannot reach anything outside it (isDescendant check). Reuses the C3
-    // machinery — no separate per-cell mount table.
+    // confine root + cwd set to this node, so it resolves `/` within the subtree
+    // and cannot reach anything outside it (isDescendant check). Reuses the
+    // vfsConfine machinery — no separate per-cell mount table.
     var root = 0
-    // C6d: optional hard resident-page ceiling (0 = unlimited). Enforced at
-    // spawn-into-cell time (C6d) AND at the per-process resident-page growth sites
-    // (C7a) — the cell aggregate can never exceed it.
+    // Optional hard resident-page ceiling (0 = unlimited). Enforced at
+    // spawn-into-cell time AND at the per-process resident-page growth sites
+    // — the cell aggregate can never exceed it.
     var pageCap = 0
-    // C7b: optional hard handle ceiling (0 = unlimited). Enforced at the user-facing
+    // Optional hard handle ceiling (0 = unlimited). Enforced at the user-facing
     // handle constructors (allocUserFD): a member of a capped cell that mints a new
     // handle past the cell's aggregate handle count is refused with EMFILE.
     var handleCap = 0
@@ -276,16 +274,16 @@ private let eventAllowedFlags = eventFlagSemaphore | oNonblock | oCloexec
 private let eventMaxCounter = UInt64.max - 1
 private let deviceKindPseudoInput: UInt32 = 1
 private let deviceKindVirtioInput: UInt32 = 2
-private let deviceKindVirtioNet: UInt32 = 3   // NS1: network-serviceization grant
+private let deviceKindVirtioNet: UInt32 = 3   // network-serviceization grant
 private let deviceBusPseudo: UInt32 = 1
 private let deviceBusVirtioMmio: UInt32 = 2
 private let deviceFlagNoMmioGrant: UInt32 = 1 << 0
 private let deviceFlagDiscovered: UInt32 = 1 << 1
-// LA2: this grant authorizes mapping the device's MMIO window (sys_device_mmap),
+// This grant authorizes mapping the device's MMIO window (sys_device_mmap),
 // so a claim yields a `.map` right. Mirrors SWIFTOS_DEVICE_FLAG_MMIO_GRANT in
 // userland/lib/syscall.h. Mutually exclusive with deviceFlagNoMmioGrant.
 private let deviceFlagMmioGrant: UInt32 = 1 << 2
-// LA1: a tiny in-kernel name registry — the capability-microkernel NameServer
+// A tiny in-kernel name registry — the capability-microkernel NameServer
 // split. A privileged publisher (capConsole) registers the RECV end of an
 // endpoint under a short name; the registry pins that endpoint by holding an
 // extra description ref so it survives the publisher closing its fd. A looker-up
@@ -301,11 +299,11 @@ private let maxServiceNames = 8
 private let serviceNameCap = 16
 private var serviceNames = [NameEntry](repeating: NameEntry(), count: maxServiceNames)
 private var serviceNameBytes = [UInt8](repeating: 0, count: maxServiceNames * serviceNameCap)
-// C3: VFSProcessState.confine is the subtree a process is confined to —
+// VFSProcessState.confine is the subtree a process is confined to —
 // object-scoped fs authority. 0 means unconfined (the whole namespace, the
 // compatibility default). isDescendant(_, of: 0) is always true.
 
-// rt-a: POSIX threads share ONE file-descriptor table (and cwd / confinement).
+// POSIX threads share ONE file-descriptor table (and cwd / confinement).
 // Each VFS slot names its group leader — the slot whose lazily allocated fd
 // table, cwd, and confine root the whole thread group uses. A normal process /
 // fork child is its own leader; a thread (thread_create) points at its creator's
@@ -549,7 +547,7 @@ private func addDir(_ parent: Int, _ name: StaticString, readOnly: Bool = true) 
     return n
 }
 
-// V2a: like addDir but with a dynamic (runtime-byte) name — used to name a
+// Like addDir but with a dynamic (runtime-byte) name — used to name a
 // volume mount point after its on-disk label.
 private func addDirNamed(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
                          readOnly: Bool) -> Int {
@@ -586,7 +584,7 @@ private func addFile(_ parent: Int, _ name: StaticString, _ content: StaticStrin
     linkChild(parent, n)
 }
 
-// ---- disk-backed read-only base (M11c) ------------------------------------
+// ---- disk-backed read-only base ------------------------------------
 
 private func le32(_ p: UnsafePointer<UInt8>, _ off: Int) -> UInt32 {
     UInt32(p[off]) | (UInt32(p[off + 1]) << 8) |
@@ -713,10 +711,10 @@ private func readPackedImageHeader(_ hdr: UnsafePointer<UInt8>)
 
 func vfsImageReadRange(_ image: Int, _ byteOff: UInt64, _ buf: UnsafeMutableRawPointer?, _ len: UInt32) -> Int32 {
     if image == vfsActiveBaseImage {
-        // OS-1: when an A/B update store is in use, the base lives in the selected
+        // When an A/B update store is in use, the base lives in the selected
         // (coordinated) store slot — read it from the store, not the loader's RAM
         // ramdisk (which is the firmware-staged single base.img, used only when no
-        // store is present). H3: otherwise serve from the RAM image the UEFI loader
+        // store is present). Otherwise serve from the RAM image the UEFI loader
         // staged (no block driver), falling back to virtio-blk on the `-kernel` path.
         if virtioBlkUsingStore() { return virtioBlkReadRange(byteOff, buf, len) }
         if ramdiskAvailable() { return ramdiskReadRange(byteOff, buf, len) }
@@ -731,7 +729,7 @@ func vfsImageReadRange(_ image: Int, _ byteOff: UInt64, _ buf: UnsafeMutableRawP
 }
 
 // Fixed scratch for streaming content verification off the disk (4 KiB chunk
-// per virtio read). SMP: single-CPU kernel today; serialize before S5.
+// per virtio read). One buffer is enough: the caller holds vfsLock.
 private var vfsVerifyScratch = InlineArray<4096, UInt8>(repeating: 0)
 
 private func packedImageHasPath(_ image: Int, _ target: StaticString) -> Bool {
@@ -897,7 +895,7 @@ private func buildBaseFromDisk(_ root: Int) -> (mounted: Bool, image: Int) {
     return (false, -1)
 }
 
-// LM3b: the dedicated model disk is a separate signed SWOSBASE image carrying a
+// The dedicated model disk is a separate signed SWOSBASE image carrying a
 // model bundle, identified by its top-level `MODEL-DISK-ID` sentinel. It is NOT a
 // package overlay (which grafts into the root), so it is mounted at its own
 // /srv/models mount point instead — see mountModelDiskImage. Returns the swosbase
@@ -912,7 +910,7 @@ private func findModelDiskImage() -> Int {
     return -1
 }
 
-// LM3b: mount the model disk read-only at /srv/models. Signed-only (same image
+// Mount the model disk read-only at /srv/models. Signed-only (same image
 // trust root as the base), so only an image-key-signed model disk is accepted; a
 // real model that is too big for the RAM-loaded base / the ~4 MiB datafs file cap
 // ships this way. No-op when no model disk is attached.
@@ -964,7 +962,7 @@ private func mountPackageImages(_ root: Int, baseImage: Int) {
     }
 }
 
-/// I8: verify a disk-backed file's content against its signed hash, once per
+/// Verify a disk-backed file's content against its signed hash, once per
 /// boot (cached in the vnode). Unsigned package payloads are accepted by their
 /// package/store verification path and carry hashPtr == 0 here.
 private func vfsVerifyNodeContent(_ node: Int) -> Bool {
@@ -1027,29 +1025,24 @@ private func resetDeviceRegistry() {
     for i in 0..<maxDevices { devices[i] = DeviceGrant() }
     let input = virtioInputDiscoverGrant()
     if input.found {
-        // C5h: virtio-input.0 now carries the REAL MMIO grant (deviceFlagMmioGrant,
+        // virtio-input.0 carries the REAL MMIO grant (deviceFlagMmioGrant,
         // no deviceFlagNoMmioGrant). A capConsole claim of it yields a `.map` right,
         // so the supervised userland driver service (/bin/svc-input), receiving the
         // grant over IPC handle transfer, can sys_device_mmap the window Device-nGnRE
-        // and read the device's identification/queue registers directly. This is the
-        // metadata-only -> hardware-authority transition for the discoverable
-        // virtio-input grant. The kernel's polled keyboard driver still touches the
-        // same window read-only at C5h; the two mappings coexist (ownership handoff
-        // is C5i). See docs/NOTES.md.
+        // and read the device's identification/queue registers directly.
+        // The kernel's polled keyboard driver then stays off (see
+        // vfsVirtioInputUserlandOwned).
         registerDevice(0, "virtio-input.0",
                        kind: deviceKindVirtioInput,
                        bus: deviceBusVirtioMmio,
                        mmioBase: input.mmioBase,
                        mmioLen: input.mmioLen,
                        flags: deviceFlagMmioGrant | deviceFlagDiscovered)
-        // C5h: an inert sibling over the SAME transport window, metadata-only
-        // (deviceFlagNoMmioGrant), discoverable. It preserves the metadata-only
-        // negative-path coverage that virtio-input.0 used to provide before it
-        // became mappable: the legacy C5 driver demo (drvsvcdemo/drvinputd) claims
-        // and transfers THIS grant to prove authority stays withheld, and the LA2
-        // devicemmapprobe claims it to prove sys_device_mmap is refused with EACCES
-        // on a no-MMIO grant. (Replaces the former mappable virtio-input-mmio.0
-        // alias, whose mappable role virtio-input.0 now fills.)
+        // An inert sibling over the SAME transport window, metadata-only
+        // (deviceFlagNoMmioGrant), discoverable. Two test programs need a grant
+        // without hardware authority: drvsvcdemo/drvinputd claim and transfer THIS one
+        // to prove authority stays withheld, and devicemmapprobe claims it to prove
+        // sys_device_mmap is refused with EACCES on a no-MMIO grant.
         registerDevice(1, "virtio-input-meta.0",
                        kind: deviceKindVirtioInput,
                        bus: deviceBusVirtioMmio,
@@ -1062,18 +1055,18 @@ private func resetDeviceRegistry() {
                        bus: deviceBusPseudo,
                        flags: deviceFlagNoMmioGrant)
     }
-    // NS1: publish a mappable grant for the virtio-net transport window, the first
-    // step of network serviceization. A capConsole claimer obtains a `.map` right
+    // Publish a mappable grant for the virtio-net transport window, for a
+    // network driver in userland. A capConsole claimer obtains a `.map` right
     // and can sys_device_mmap the window to read the device identity + config
     // (e.g. the MAC) from userland. This COEXISTS with the in-kernel net driver,
     // which keeps owning and operating the NIC (sshd/nginx/DHCP depend on it): the
     // grant only authorizes mapping, and the userland probe reads read-only
     // registers. NOT discoverable: it is claimed by name (claim-by-name needs no
     // device_discover), and keeping it out of the discovery enumeration preserves
-    // the legacy C5 driver demo's "exactly the input devices are discoverable"
+    // drvsvcdemo's "exactly the input devices are discoverable"
     // contract. Making the NIC discoverable (for a userland net service that
-    // enumerates NICs) is deferred to a later NS milestone, together with
-    // generalizing that demo's discovery bound. Slot 2 keeps the input slots intact.
+    // enumerates NICs) also needs a change to that
+    // demo's discovery bound. Slot 2 keeps the input slots intact.
     let net = virtioNetDiscoverGrant()
     if net.found {
         registerDevice(2, "virtio-net.0",
@@ -1084,7 +1077,7 @@ private func resetDeviceRegistry() {
                        flags: deviceFlagMmioGrant,
                        discoverable: false)
     }
-    // NS2: when a SECOND virtio-net device is attached, publish it as a drivable
+    // When a SECOND virtio-net device is attached, publish it as a drivable
     // grant `virtio-net.1`. The in-kernel net driver always binds the first NIC
     // (ordinal 0), so the userland net driver can fully reset + own the second one
     // (TX/RX from EL0) without disturbing the primary kernel NIC. Absent on the
@@ -1101,11 +1094,11 @@ private func resetDeviceRegistry() {
     }
 }
 
-// C5i: does a discovered virtio-input device carry the mappable MMIO grant, i.e.
+// Does a discovered virtio-input device carry the mappable MMIO grant, i.e.
 // is it owned by the userland driver service rather than the in-kernel polled
 // driver? Queried once after vfsInit() so the kernel can skip virtioKbdInit() and
 // the per-tick poll. True only when a real virtio-input window exists AND it was
-// registered mappable (the C5h registry policy). Read under vfsLock like the rest.
+// registered mappable (see resetDeviceRegistry). Read under vfsLock like the rest.
 func vfsVirtioInputUserlandOwned() -> Bool {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
@@ -1135,16 +1128,16 @@ func vfsInit() {
     nodes[root].isDir = true
     nodes[root].parent = root
 
-    // M11c: serve the read-only base from the packed disk image when one is
+    // Serve the read-only base from the packed disk image when one is
     // attached; otherwise fall back to the compiled-in literals (the -kernel
     // test paths and UEFI GPT boot, where the disk is not a SWOSBASE image).
     //
-    // U1a: if an A/B update-store disk is attached, updateStoreInit picks the
+    // If an A/B update-store disk is attached, updateStoreInit picks the
     // active slot and points base reads at it; if that slot's image fails its
     // Ed25519/SHA-256 verification, roll back to the known-good fallback slot
     // and mount that instead (the verified-fallback half of A/B).
     updateStoreInit()
-    updateStorePayloadProbe() // U1f: report an attached A/B update payload disk
+    updateStorePayloadProbe() // report an attached A/B update payload disk
     var baseMount = buildBaseFromDisk(root)
     var usedFallback = false
     if !baseMount.mounted && virtioBlkUseFallbackBase() {
@@ -1159,7 +1152,7 @@ func vfsInit() {
             else { uartPuts("update-store: mounted active slot\n") }
         }
         mountPackageImages(root, baseImage: baseMount.image)
-        mountModelDiskImage(root)   // LM3b: model bundle disk at /srv/models
+        mountModelDiskImage(root)   // model bundle disk at /srv/models
     } else {
         let bin = addDir(root, "bin")
         addFile(bin, "ps", "")
@@ -1184,7 +1177,7 @@ func vfsInit() {
     let bootTime = rtcNow()
     for i in 0..<nodeCount { nodes[i].mtime = bootTime }
 
-    // D1: mount the persistent /data tier after stamping, so datafs nodes keep
+    // Mount the persistent /data tier after stamping, so datafs nodes keep
     // their own on-disk mtimes rather than the boot time.
     vfsMountDataFs(root)
 
@@ -1205,8 +1198,8 @@ func vfsInit() {
     resetCellRegistry()
 }
 
-// C6b: seed the cell table. cells[0] is globalCell (raw 1) — always live and never
-// handed out by cell_create; all M0-era and unconfined processes carry this tag.
+// Seed the cell table. cells[0] is globalCell (raw 1) — always live and never
+// handed out by cell_create; every process outside a cell carries this tag.
 private func resetCellRegistry() {
     for i in 0..<maxCells { cells[i] = CellSlot() }
     cells[0].inUse = true
@@ -1321,7 +1314,7 @@ func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
         // cwd is inherited unless the process joins a cell with a root; the handle set
         // depends on the mode. `.all` is the fork/thread case, `.stdioOnly` is legacy
         // spawn compatibility, and `.explicit` starts empty and installs only named
-        // handle specs (C2).
+        // handle specs.
         setCwdNode(slot, cellRoot != 0 ? cellRoot : cwdNode(parentProc))
         // A confined parent's child stays confined, to the root of its cell if that has one.
         setConfineNode(slot, cellRoot != 0 ? cellRoot : confineNode(parentProc))
@@ -1350,7 +1343,7 @@ func vfsProcessInit(slot: Int, parent: Int, inherit: HandleInheritance = .all,
     return true
 }
 
-/// rt-a: attach a new thread to its creator's VFS group so they share ONE fd
+/// Attach a new thread to its creator's VFS group so they share ONE fd
 /// table, cwd, and confinement. Unlike vfsProcessInit it does NOT copy or retain
 /// the leader's handles — the thread holds no fds of its own; every fd/cwd
 /// access routes through vfsLeader() to the leader's table. Any old private table
@@ -1381,7 +1374,7 @@ func vfsProcessCloseAll(slot: Int) {
         return
     }
     releaseHandleTableEntries(slot)
-    // QW3: owner-based reclaim of any endpoint still tagged to this slot. The FD
+    // Owner-based reclaim of any endpoint still tagged to this slot. The FD
     // loop above already reclaimed endpoints reachable via this slot's FDs; this
     // is the deterministic, owner-tagged backstop.
     releaseEndpointsOwnedBy(slot)
@@ -1449,7 +1442,7 @@ private func fdEntryHasRights(_ proc: Int, _ fd: Int, _ required: Rights) -> Boo
     validFD(proc, fd) && hasRights(fdEntry(proc, fd).rights, required)
 }
 
-/// C6a: count the in-use handles a process slot holds. Used by the per-cell
+/// Count the in-use handles a process slot holds. Used by the per-cell
 /// resource-accounting aggregate (processCellStat) to charge a process's handle
 /// count to its CellId domain. Bounded by maxFDs; safe for any slot index.
 func vfsHandleCount(slot: Int) -> Int {
@@ -1551,11 +1544,11 @@ private func allocFDInProcess(_ proc: Int, from start: Int = 3) -> Int {
     return -1
 }
 
-// C7b: would allocating `n` more handles for `proc` exceed its cell's handle cap?
+// Would allocating `n` more handles for `proc` exceed its cell's handle cap?
 // Returns true (refuse) only for a member of an explicitly capped cell that is at the
 // ceiling; globalCell + uncapped cells short-circuit on one integer compare (zero
 // cost — no scan). The aggregate is a bounded scan (processCellHandleCount), like the
-// C7a page-cap guard. Caller holds vfsLock (reads cells[] without re-locking).
+// page-cap guard (processCellGrowthAllowed). Caller holds vfsLock (reads cells[] without re-locking).
 private func cellHandleCapWouldExceed(_ proc: Int, adding n: Int) -> Bool {
     let cellRaw = processCellRawForSlot(proc)
     if cellRaw == globalCell.raw { return false }   // common case: no scan
@@ -1566,7 +1559,7 @@ private func cellHandleCapWouldExceed(_ proc: Int, adding n: Int) -> Bool {
     return processCellHandleCount(cellRaw) + n > cap
 }
 
-// C7b: allocate an fd for a USER-facing handle constructor (open/dup/pipe/socket/
+// Allocate an fd for a USER-facing handle constructor (open/dup/pipe/socket/
 // endpoint/…), enforcing the cell handle cap. Returns a non-negative fd, or a
 // negative errno: EMFILE if the proc's cell handle cap is reached, ENOSPC if the fd
 // table is full. The delegation paths — the explicit spawn-grant handle install and
@@ -1617,14 +1610,14 @@ private func releaseDescription(_ d: Int) -> Bool {
         let ep = desc.node
         if desc.pipeEnd == endpointSendEnd {
             if endpoints[ep].sendRefs > 0 { endpoints[ep].sendRefs -= 1 }
-            // QW2: wake any parked receivers when the last sender closes so
+            // Wake any parked receivers when the last sender closes so
             // they return Errno.pipe.code instead of sleeping forever (EOF wake).
             if endpoints[ep].sendRefs == 0 { ipcWakeWaiters(ep) }
         } else {
             if endpoints[ep].recvRefs > 0 { endpoints[ep].recvRefs -= 1 }
-            // QW1: when the last receiver closes, no server can reply, so wake
+            // When the last receiver closes, no server can reply, so wake
             // any callers parked in ipc_call on a reply port for this endpoint;
-            // they re-check recvRefs and return Errno.pipe.code (mirrors the QW2 EOF wake).
+            // they re-check recvRefs and return Errno.pipe.code (mirrors the EOF wake above).
             if endpoints[ep].recvRefs == 0 { replyPortsWakeForEndpointEOF(ep) }
         }
         if endpoints[ep].sendRefs == 0 && endpoints[ep].recvRefs == 0 {
@@ -1644,8 +1637,8 @@ private func releaseDescription(_ d: Int) -> Bool {
     if desc.kind == .device {
         releaseDeviceGrant(desc.node)
     }
-    // C6b: closing the last cell control handle does NOT free the CellId — a cell
-    // outlives its handle and is reclaimed only by explicit teardown (C6d), so a
+    // Closing the last cell control handle does NOT free the CellId — a cell
+    // outlives its handle and is reclaimed only by explicit teardown, so a
     // supervisor crash leaves the domain contained + accounted, not silently
     // dissolved. The slot stays cells[node].inUse until cell_destroy. (No-op here.)
     if desc.kind == .ptyMaster { ptyReleaseEnd(desc.pty, master: true) }
@@ -1726,11 +1719,10 @@ private func endpointRights(read: Bool, write: Bool) -> Rights {
     return r
 }
 
-// LA2: rights for a freshly claimed device grant. A device with a real MMIO
+// Rights for a freshly claimed device grant. A device with a real MMIO
 // window that is not explicitly inert (deviceFlagNoMmioGrant clear, mmioLen != 0)
 // is mappable, so its grant carries `.map` (deviceMmioGrantRights). Every other
-// device stays metadata-only (inspect + transfer), exactly as before LA2 — so
-// the C5f metadata-only contract still holds for virtio-input.0 and pseudo-input.
+// device stays metadata-only (inspect + transfer).
 private func deviceRights(_ dev: Int) -> Rights {
     if devices[dev].mmioLen != 0 && (devices[dev].flags & deviceFlagNoMmioGrant) == 0 {
         return deviceMmioGrantRights()
@@ -1748,12 +1740,12 @@ private func resetEndpointSlotForReuse(_ ep: Int) {
     let bufPtr = endpoints[ep].bufPtr
     endpoints[ep] = Endpoint()
     endpoints[ep].bufPtr = bufPtr
-    // QW2: clear all waiter slots so a reused endpoint cannot spuriously wake
+    // Clear all waiter slots so a reused endpoint cannot spuriously wake
     // processes that parked on the old incarnation.
     ipcClearEndpointWaiters(ep)
 }
 
-// ---- QW2: endpoint waiter helpers (all callers must hold vfsLock) ----------
+// ---- Endpoint waiter helpers (all callers must hold vfsLock) ----------
 
 // Record process slot as a receiver waiter for ep. Returns true on success,
 // false if the per-endpoint waiter array is full (caller falls back to yield).
@@ -1821,7 +1813,7 @@ func ipcForgetSlot(_ slot: Int) {
     vfsUnlock(daif)
 }
 
-// ---- QW1: reply-port helpers (all callers must hold vfsLock) ---------------
+// ---- Reply-port helpers (all callers must hold vfsLock) ---------------
 
 // The token is opaque to userland: (generation << 32) | (index + 1). The +1
 // keeps 0 reserved as the "no reply" sentinel, and the generation makes a freed
@@ -1908,7 +1900,7 @@ private func discardEndpoint(_ ep: Int) {
     }
 }
 
-/// QW3: belt-and-suspenders owner-based endpoint reclaim for a dying process.
+/// Belt-and-suspenders owner-based endpoint reclaim for a dying process.
 /// The FD-close loop in vfsProcessCloseAll already releases endpoints whose ends
 /// were all FDs of this slot; this sweep additionally tears down any endpoint
 /// still tagged as owned by the slot, using the exact primitives the FD path
@@ -1954,23 +1946,23 @@ private func releaseDeviceGrant(_ dev: Int) {
     devices[dev].ownerProc = -1
 }
 
-// C6b: rights a cell control handle carries. `.write` is the authority to mutate
-// the cell — add a member via cell_spawn today, tear it down in C6d. `.duplicate`/
+// Rights a cell control handle carries. `.write` is the authority to mutate
+// the cell — add a member via cell_spawn, tear it down via cell_destroy. `.duplicate`/
 // `.transfer` let a supervisor hand the control handle to a sub-supervisor. There
 // is no `.read` byte stream (a cell is not readable); cell_stat is keyed on the
 // CellId and gated separately by capProcessInspect.
 private func cellControlRights() -> Rights { [.write, .duplicate, .transfer] }
 
-// C6b/C6c/C6d: SYS_cell_create — allocate a fresh CellId and return a `.cell`
+// SYS_cell_create — allocate a fresh CellId and return a `.cell`
 // control handle fd for it. capConsole-gated: creating an isolation/accounting
 // domain is a privileged supervisor operation (the same gate as device_claim /
-// tty_inject). `rootVA` (C6c) names the cell's VFS namespace root: NULL or "/"
+// tty_inject). `rootVA` names the cell's VFS namespace root: NULL or "/"
 // leaves the cell unconfined (like globalCell); any other path is resolved (against
 // the caller's own namespace) to a directory the cell's processes are confined to.
-// `pageCap` (C6d/C7a) is an optional hard resident-page ceiling (0 = unlimited);
-// `handleCap` (C7b) is an optional hard handle ceiling (0 = unlimited). Writes the new
+// `pageCap` is an optional hard resident-page ceiling (0 = unlimited);
+// `handleCap` is an optional hard handle ceiling (0 = unlimited). Writes the new
 // CellId raw to *outIdVA (4 bytes) when non-NULL so the caller can query the domain via
-// cell_stat. The cell persists until explicit teardown (cell_destroy, C6d); closing the
+// cell_stat. The cell persists until explicit teardown (cell_destroy); closing the
 // control handle does NOT free it.
 func vfsCellCreate(root rootVA: UInt, pageCap: UInt, handleCap: UInt, outId outVA: UInt) -> Int {
     if (processCurrentCaps() & capConsole) == 0 { return Errno.access.code }
@@ -2020,7 +2012,7 @@ func vfsCellCreate(root rootVA: UInt, pageCap: UInt, handleCap: UInt, outId outV
     cells[slot].handleCap = handleCap > UInt(Int.max) ? Int.max : Int(handleCap)
     openDescriptions[d].kind = .cell
     openDescriptions[d].node = slot
-    // C6d: stamp the cell generation into the description so a handle that outlives a
+    // Stamp the cell generation into the description so a handle that outlives a
     // cell_destroy + slot reuse resolves stale (never to the new tenant of the slot).
     openDescriptions[d].offset = Int(cells[slot].generation)
     installDescription(proc, fd, d, rights: cellControlRights())
@@ -2030,7 +2022,7 @@ func vfsCellCreate(root rootVA: UInt, pageCap: UInt, handleCap: UInt, outId outV
     return fd
 }
 
-// C6b/C6d: resolve a fd the caller claims is a cell control handle into the CellId
+// Resolve a fd the caller claims is a cell control handle into the CellId
 // raw it names, enforcing authority-by-handle for cell_spawn / cell_pids /
 // cell_destroy. Returns the raw (>= 2, since globalCell is never created) on success,
 // or a negative errno: EBADF if the fd is not a live `.cell` handle, EACCES if it
@@ -2096,7 +2088,7 @@ func vfsCellMemberStarted(_ cell: CellTarget) {
     cells[Int(cell.id.raw) - 1].starting -= 1
 }
 
-// C6d: the hard resident-page cap of a cell (0 = unlimited / unknown cell). Used when a
+// The hard resident-page cap of a cell (0 = unlimited / unknown cell). Used when a
 // member grows, so the cell cannot go away meanwhile.
 func vfsCellPageCap(cellRaw: UInt32) -> Int {
     let idx = Int(cellRaw) - 1
@@ -2168,12 +2160,10 @@ private func writeDeviceInfoLocked(_ dev: Int, _ out: UnsafeMutablePointer<UInt8
     }
 }
 
-// ---- kernel-internal handle API (C1) --------------------------------------
+// ---- kernel-internal handle API --------------------------------------
 //
 // The handle-generic operations from docs/CAPABILITIES.md §2. These are not yet
-// wired to syscalls (the POSIX dup/dup2/fcntl/close paths above still do that);
-// later milestones (C2+) call these to manipulate handles directly, with
-// per-handle rights and attenuation.
+// wired to syscalls (the POSIX dup/dup2/fcntl/close paths above still do that).
 
 /// The rights the holder has on the handle at `(proc, fd)`, or empty if invalid.
 func handleRights(_ proc: Int, _ fd: Int) -> Rights {
@@ -2191,7 +2181,7 @@ func handleDuplicate(_ proc: Int, _ fd: Int, mask: Rights) -> Int {
     defer { vfsUnlock(daif) }
     guard validFD(proc, fd) else { return Errno.badFD.code }
     guard fdEntryHasRights(proc, fd, .duplicate) else { return Errno.access.code }
-    let newfd = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    let newfd = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if newfd < 0 { return newfd }
     let d = fdEntry(proc, fd).object
     retainDescription(d)
@@ -2221,7 +2211,7 @@ private func createTmpNode(_ parent: Int, _ namePtr: UnsafePointer<UInt8>, _ nam
     if !setNameCopy(n, namePtr, nameLen) { freeNode(n); return -1 }
     nodes[n].isDir = isDir
     nodes[n].readOnly = false
-    // M13c: a tmpfs node is owned by the principal that created it, so `ls -l`
+    // A tmpfs node is owned by the principal that created it, so `ls -l`
     // reflects who wrote the file (the live login context, not always root).
     nodes[n].owner = processCurrentPrincipal()
     nodes[n].mode = isDir ? 0o755 : 0o644
@@ -2264,7 +2254,7 @@ private func ensureTmpFileCapacity(_ node: Int, _ needed: Int) -> Bool {
     return true
 }
 
-// ---- datafs (/data) integration (D1) --------------------------------------
+// ---- datafs (/data) integration --------------------------------------
 
 // Create a persistent /data node (file or dir) under a datafs-backed parent,
 // allocating both the on-disk inode and its mirror VNode. Returns the VNode, or a
@@ -2415,7 +2405,7 @@ private func datafsMirror(_ vol: Int, _ parentVNode: Int, _ parentInode: Int) {
     }
 }
 
-// D1: format-if-needed, mount the data disk's datafs, and mirror its tree under
+// Format-if-needed, mount the data disk's datafs, and mirror its tree under
 // /data. Called from vfsInit after the base + /tmp are set up.
 private let manifestCap = 1024
 private var vfsManifestBuf: UInt = 0   // heap buffer for the /data mount manifest
@@ -2426,10 +2416,10 @@ private func vfsMountDataFs(_ root: Int) {
 
     // Choose the root /data disk by IDENTITY, not scan order, so /data is
     // deterministic when extra disks / Hetzner Volumes attach in any order.
-    //   V2c: if the kernel cmdline pins a root UUID, match the disk carrying it;
-    //        on first boot (no match), format the first blank UNLABELED disk as the
-    //        root, stamping the pinned UUID.
-    //   V2a: otherwise the root is the first UNLABELED datafs disk.
+    //   If the kernel cmdline pins a root UUID, match the disk carrying it; on first
+    //   boot (no match), format the first blank UNLABELED disk as the root, stamping
+    //   the pinned UUID.
+    //   Otherwise the root is the first UNLABELED datafs disk.
     var rootOrd = -1
     var i = 0
     if datafsRootUuidSet {
@@ -2487,10 +2477,10 @@ private func vfsMountDataFs(_ root: Int) {
 
     if n <= 1 { return }
 
-    // V2b: the mount table lives on the just-mounted /data volume. When present it
+    // The mount table lives on the just-mounted /data volume. When present it
     // is authoritative — each labeled disk mounts at the mountpoint the manifest
     // assigns to its label, and a disk whose label is not listed is left
-    // unmounted. With no manifest, fall back to the V2a default (auto-mount every
+    // unmounted. With no manifest, fall back to the default (auto-mount every
     // labeled disk at /mnt/<label>, unlabeled extras at /mnt/data<slot>).
     let mlen = readMountManifest()
     if mlen > 0 { uartPuts("mount: manifest applied\n") }
@@ -2536,7 +2526,7 @@ private func vfsMountDataFs(_ root: Int) {
     }
 }
 
-// V2b: read the mount manifest (/data/.system/mounts) — a datafs file on the
+// Read the mount manifest (/data/.system/mounts) — a datafs file on the
 // just-mounted /data volume — into the shared buffer. Returns its length (0 if
 // absent/empty).
 private func readMountManifest() -> Int {
@@ -2559,7 +2549,7 @@ private func readMountManifest() -> Int {
     }
 }
 
-// V2b: validate that [start, start+len) is exactly "/mnt/<name>" with a single,
+// Validate that [start, start+len) is exactly "/mnt/<name>" with a single,
 // path-safe name component (guardrail: data-driven mounts only land under /mnt,
 // never over /bin, /etc, ...). On success copy <name> to out, return its length;
 // otherwise return -1 (refused).
@@ -2588,7 +2578,7 @@ private func validateMountpoint(_ p: UnsafePointer<UInt8>, _ start: Int, _ len: 
     return nameLen
 }
 
-// V2b: look up `label` in the manifest text. Each non-comment line is
+// Look up `label` in the manifest text. Each non-comment line is
 // `<label> <mountpoint>`. Returns the /mnt/<name> component length (copied into
 // out), 0 if the label is absent, or -1 if listed but the mountpoint is refused.
 private func manifestMountpoint(_ buf: UInt, _ mlen: Int,
@@ -2621,10 +2611,10 @@ private func manifestMountpoint(_ buf: UInt, _ mlen: Int,
     return 0
 }
 
-// V1/V2a/V2b: mount data volume `vol` on `dev`, graft it under `parent` at the
+// Mount data volume `vol` on `dev`, graft it under `parent` at the
 // given (dynamic) name, and mirror its tree. Empty-dir guardrail: never hide an
 // existing non-empty directory of that name. Returns true iff the volume mounted.
-//   V3: `formatBlank` threads FORMAT_IF_BLANK to datafsMount (stamp+format a
+//   `formatBlank` threads FORMAT_IF_BLANK to datafsMount (stamp+format a
 //   genuinely blank disk); `readOnly` marks the mount point read-only.
 private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
                            _ namePtr: UnsafePointer<UInt8>, _ nameLen: Int,
@@ -2656,7 +2646,7 @@ private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
     return true
 }
 
-// ---- V3: runtime, capability-gated mount()/unmount() ----------------------
+// ---- Runtime, capability-gated mount()/unmount() ----------------------
 //
 // The mount "table" is the implicit graft itself: a mountpoint VNode carries
 // dataFs + dfsInode(root) + dfsVolume(slot). A runtime unmount recovers
@@ -2667,7 +2657,7 @@ private func mountVolumeAt(_ parent: Int, _ vol: Int, _ dev: Int,
 // SYS_mount(selector, mountpoint, flags) flag bits — must match the userland
 // SWIFTOS_MOUNT_* in userland/lib/syscall.h.
 private let mountFlagRO: UInt = 1 << 0           // mount read-only (default: read-write)
-private let mountFlagPersist: UInt = 1 << 1      // write the entry through to the manifest (V3b)
+private let mountFlagPersist: UInt = 1 << 1      // write the entry through to the manifest
 private let mountFlagFormatIfBlank: UInt = 1 << 2 // format a genuinely blank disk (no magic, sector 0 all zero)
 
 // Length of a NUL-terminated user string already validated by userCString,
@@ -2679,7 +2669,7 @@ private func cstrLen(_ p: UnsafePointer<UInt8>, _ max: Int) -> Int {
 }
 
 // Parse 16 hex chars at p[start..<start+16] into a UInt64; sets ok=false on any
-// non-hex byte. Mirrors the cmdline UUID parse (V2c): first 16 hex = uuidHi, next
+// non-hex byte. Mirrors the cmdline UUID parse: first 16 hex = uuidHi, next
 // 16 = uuidLo.
 private func parseHex16(_ p: UnsafePointer<UInt8>, _ start: Int, _ ok: inout Bool) -> UInt64 {
     var v: UInt64 = 0
@@ -2804,7 +2794,7 @@ func vfsMount(selector selVA: UInt, mountpoint mpVA: UInt, flags: UInt) -> Int {
     if !ok { return Errno.invalid.code }            // busy/non-empty mountpoint or datafs refused
     uartPuts("mount: mounted at run time\n")
 
-    // V3b: PERSIST writes the entry through to /data/.system/mounts so the mount
+    // PERSIST writes the entry through to /data/.system/mounts so the mount
     // re-applies on reboot. The manifest is label-keyed, so persistence needs a
     // labeled volume; an unlabeled volume stays a live-only mount.
     if (flags & mountFlagPersist) != 0 {
@@ -2867,9 +2857,9 @@ func vfsUnmount(mountpoint mpVA: UInt) -> Int {
     return 0
 }
 
-// V3b: write the `<label> /mnt/<name>` entry through to the root volume's mount
+// Write the `<label> /mnt/<name>` entry through to the root volume's mount
 // manifest (/data/.system/mounts), so the runtime mount re-applies at the next
-// boot via the V2b authoritative-manifest path. The manifest is label-keyed: any
+// boot through vfsMountDataFs. The manifest is label-keyed: any
 // existing line for the same label is replaced (re-persisting a label to a new
 // mountpoint updates it). Caller holds vfsLock and has verified the volume is
 // labeled. Returns true on success. Reuses the same VFS+datafs operations as a
@@ -3090,7 +3080,7 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
                             }
                         }
 
-                        // QW1: a reply port holding a moved (replied) handle owns
+                        // A reply port holding a moved (replied) handle owns
                         // a description ref exactly like an endpoint's in-flight
                         // handle — count it so the refcount audit stays balanced.
                         for pr in 0..<maxReplyPorts where replyPorts[pr].inUse {
@@ -3106,7 +3096,7 @@ private func vfsS4bAccountingSelfTestLocked() -> Bool {
                             }
                         }
 
-                        // LA1: the name registry pins each published endpoint's
+                        // The name registry pins each published endpoint's
                         // recv description with a held ref (so it outlives the
                         // publisher's fd). That ref is real — account for it here
                         // or the refCount audit below would see an "extra" ref.
@@ -3273,7 +3263,7 @@ func vfsDeviceInfo(fd: Int, info infoVA: UInt) -> Int {
     return 0
 }
 
-// LA2: resolve `fd` to its device grant's MMIO window for sys_device_mmap. The
+// Resolve `fd` to its device grant's MMIO window for sys_device_mmap. The
 // handle must be a `.device` carrying `.map` (else EACCES), and the named device
 // must be mappable (deviceFlagNoMmioGrant clear, mmioLen != 0). Reads mmioBase/
 // mmioLen under vfsLock, like every other registry access. On success returns
@@ -3307,7 +3297,7 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     var node = resolve(path)
     let f = Int(bitPattern: flags)
 
-    // M13: capability enforcement. Reading the filesystem needs capFsRead;
+    // Capability enforcement. Reading the filesystem needs capFsRead;
     // writing/creating (only the tmpfs is writable) needs capTmpWrite.
     let caps = processCurrentCaps()
     let wantWrite = (f & oWrOnly) != 0 || (f & oRdWr) != 0 ||
@@ -3316,9 +3306,9 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     if wantRead && (caps & capFsRead) == 0 { return Errno.access.code }
     if wantWrite && (caps & capTmpWrite) == 0 { return Errno.access.code }
 
-    // C3: object-scoped confinement. A confined process (confine root != 0) may only
+    // Object-scoped confinement. A confined process (confine root != 0) may only
     // reach paths inside its subtree; isDescendant(_, of: 0) is always true, so this is
-    // a no-op for the unconfined default. See docs/CAPABILITIES.md §6 (C3).
+    // a no-op for the unconfined default. See docs/CAPABILITIES.md §6.
     let confineRoot = confineRootForCurrentProcess()
     if node != -1 && !isDescendant(node, of: confineRoot) { return Errno.access.code }
 
@@ -3327,7 +3317,7 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
             var ls = 0, ll = 0
             let parent = resolveParent(path, &ls, &ll)
             if parent == -1 { return Errno.noEntry.code }
-            if !isDescendant(parent, of: confineRoot) { return Errno.access.code } // C3 confinement
+            if !isDescendant(parent, of: confineRoot) { return Errno.access.code }
             if nodes[parent].readOnly { return Errno.readOnly.code }
             if findChild(parent, path + ls, ll) != -1 { return Errno.exists.code }
             if nodes[parent].dataFs {
@@ -3347,7 +3337,7 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
         }
     }
 
-    // I8: a disk-backed file must match its signed content hash before the
+    // A disk-backed file must match its signed content hash before the
     // first descriptor is handed out (verified once per boot, then cached).
     if !nodes[node].isDir && nodes[node].onDisk && !vfsVerifyNodeContent(node) {
         return Errno.access.code
@@ -3367,7 +3357,7 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     }
 
     let proc = currentVFSProcess()
-    let fd = allocUserFD(proc)            // C7b: enforce the cell handle cap (EMFILE)
+    let fd = allocUserFD(proc)            // enforce the cell handle cap (EMFILE)
     if fd < 0 { return fd }
     let d = allocDescription()
     if d == -1 { return Errno.noSpace.code }
@@ -3378,7 +3368,7 @@ func vfsOpen(path pathVA: UInt, flags: UInt) -> Int {
     openDescriptions[d].offset = (f & oAppend) != 0 ? nodes[node].dataLen : 0
     openDescriptions[d].dirCursor = 0
     openDescriptions[d].flags = f
-    // Rights are per-handle (C1): derive read/write from the open mode and add
+    // Rights are per-handle: derive read/write from the open mode and add
     // the POSIX fd meta-rights that keep dup/fork/fstat/IPC-transfer compatible.
     let r = posixRights(read: (f & oWrOnly) == 0 || (f & oRdWr) != 0,
                         write: (f & oWrOnly) != 0 || (f & oRdWr) != 0)
@@ -3668,7 +3658,7 @@ func vfsKernelReadFile(fd: Int, offset: Int, buffer: UnsafeMutableRawPointer?, c
     return want
 }
 
-// W3: recv(fd, buf, len) with MSG_PEEK on a TCP socket — return buffered bytes
+// recv(fd, buf, len) with MSG_PEEK on a TCP socket — return buffered bytes
 // without consuming them. nginx's `listen ssl` peeks the first byte to detect
 // TLS. Only TCP-socket peek is supported; callers route here only for MSG_PEEK.
 func vfsRecvPeek(fd: Int, buffer: UInt, count: UInt) -> Int {
@@ -3863,9 +3853,7 @@ func vfsWrite(fd: Int, buffer: UInt, count: UInt) -> Int {
             result = w
         } else {
             result = w // 0, or ENOSPC / EIO from datafs
-            // Debug-gated: a healthy D3 boot never logs here (the D3 readonly
-            // failure was SQLITE_READONLY_DBMOVED from garbage st_ino, not a
-            // datafs write errno).
+            // A full disk is the caller's business, so this is a debug record only.
             if result < 0 {
                 klog(.debug, "datafs", "write failed", UInt64(bitPattern: Int64(result)))
             }
@@ -3923,7 +3911,7 @@ func vfsFtruncate(fd: Int, length: Int) -> Int {
     return 0
 }
 
-// D2: fsync(fd)/fdatasync(fd). Flush the fd's filesystem to stable media. For a
+// fsync(fd)/fdatasync(fd). Flush the fd's filesystem to stable media. For a
 // /data (datafs) file this issues the data-disk cache flush; for tmpfs/base or
 // non-file fds there is nothing durable to flush, so it succeeds as a no-op. A
 // failed flush is EIO. An earlier failed write is not repeated here: datafs writes
@@ -3947,7 +3935,7 @@ func vfsFsync(fd: Int) -> Int {
     return 0
 }
 
-// D2: sync(). Flush every writable filesystem to stable media. Only datafs
+// sync(). Flush every writable filesystem to stable media. Only datafs
 // volumes are durable, so this flushes each mounted one (when present). EIO if
 // any of them failed to flush.
 func vfsSyncAll() -> Int {
@@ -3966,7 +3954,7 @@ func vfsDup(fd: Int) -> Int {
     defer { vfsUnlock(daif) }
     guard validFD(proc, fd) else { return Errno.badFD.code }
     guard fdEntryHasRights(proc, fd, .duplicate) else { return Errno.access.code }
-    let newfd = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    let newfd = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if newfd < 0 { return newfd }
     let d = fdEntry(proc, fd).object
     retainDescription(d)
@@ -3984,7 +3972,7 @@ func vfsDup2(oldfd: Int, newfd: Int) -> Int {
     if newfd < 0 || newfd >= maxFDs { return Errno.badFD.code }
     if oldfd == newfd { return newfd }
     guard fdEntryHasRights(proc, oldfd, .duplicate) else { return Errno.access.code }
-    // C7b: dup2 to a FRESH newfd grows the handle table; refuse past the cell cap
+    // dup2 to a FRESH newfd grows the handle table; refuse past the cell cap
     // (EMFILE). Reusing an in-use newfd is net-zero growth, so it is never capped.
     if !fdEntry(proc, newfd).inUse && cellHandleCapWouldExceed(proc, adding: 1) {
         return Errno.manyFiles.code
@@ -4029,7 +4017,7 @@ func vfsFcntl(fd: Int, cmd: Int, arg: Int) -> Int {
         // description, like dup). F_DUPFD_CLOEXEC additionally marks the new fd
         // close-on-exec.
         let start = arg < 0 ? 0 : arg
-        let newfd = allocUserFD(proc, from: start)   // C7b: cell handle cap (EMFILE)
+        let newfd = allocUserFD(proc, from: start)   // cell handle cap (EMFILE)
         if newfd < 0 { return newfd }
         let d = fdEntry(proc, fd).object
         retainDescription(d)
@@ -4068,7 +4056,7 @@ func vfsPipe(fdsVA: UInt) -> Int {
     let proc = currentVFSProcess()
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
-    let rfd = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    let rfd = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if rfd < 0 { return rfd }
     setFDEntry(proc, rfd, HandleEntry(inUse: true, object: -1)) // reserve (counts toward the cap)
     let wfd = allocUserFD(proc, from: 0)
@@ -4103,7 +4091,7 @@ func vfsPipe(fdsVA: UInt) -> Int {
     return 0
 }
 
-// HC34: allocate a pseudo-terminal pair, returning the master fd in *masterVA
+// Allocate a pseudo-terminal pair, returning the master fd in *masterVA
 // and the slave fd in *slaveVA. The slave is the controlling-tty end (line
 // discipline, S_IFCHR); the master is the terminal-server end.
 func vfsOpenpty(masterVA: UInt, slaveVA: UInt) -> Int {
@@ -4113,7 +4101,7 @@ func vfsOpenpty(masterVA: UInt, slaveVA: UInt) -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
 
-    let mfd = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    let mfd = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if mfd < 0 { return mfd }
     setFDEntry(proc, mfd, HandleEntry(inUse: true, object: -1)) // reserve (counts toward the cap)
     let sfd = allocUserFD(proc, from: 0)
@@ -4150,7 +4138,7 @@ func vfsOpenpty(masterVA: UInt, slaveVA: UInt) -> Int {
     return 0
 }
 
-// HC36: set the foreground process for a PTY (the target of tty-generated
+// Set the foreground process for a PTY (the target of tty-generated
 // signals such as Ctrl-C/SIGINT). `fd` may be either end of the pair; `pid`
 // names the foreground process (0 clears it). TIOCSPGRP-shaped but pid-scoped,
 // as we do not yet model process groups. The caller has to be allowed to signal it.
@@ -4233,7 +4221,7 @@ func vfsSocketpair(fdsVA: UInt, flags: Int) -> Int {
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
 
-    fd0 = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    fd0 = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if fd0 < 0 { return fd0 }
     setFDEntry(proc, fd0, HandleEntry(inUse: true, object: -1))
     fd1 = allocUserFD(proc, from: 0)
@@ -4308,14 +4296,13 @@ func vfsEventfd(initval: UInt, flags: UInt) -> Int {
     return fd
 }
 
-// ---- C4a: handle-passing IPC endpoints ------------------------------------
+// ---- Handle-passing IPC endpoints ------------------------------------
 //
 // A minimal capability-passing primitive (docs/CAPABILITIES.md §4): endpoint_create
 // returns a (send, recv) fd pair; ipc_send copies BYTES and MOVES an optional
 // handle into the channel; ipc_recv blocks until a message arrives, copies the bytes
 // out and installs any transferred handle as a new fd in the receiver. This is the
-// keystone for restartable services and cells (request/reply rides the bytes); a
-// bidirectional channel, VMOs and async rings are later sub-milestones. Like a pipe,
+// keystone for restartable services and cells (request/reply rides the bytes). Like a pipe,
 // each endpoint owns a heap message buffer (off the kernel heap — see allocPipe).
 
 private func allocEndpoint() -> Int {
@@ -4333,8 +4320,7 @@ private func allocEndpoint() -> Int {
     return -1
 }
 
-/// endpoint_create(int ends[2]) -> 0; ends[0] = send end, ends[1] = recv end.
-// ---- LA1 name registry helpers (all callers hold vfsLock) ----------------
+// ---- Name registry helpers (all callers hold vfsLock) ----------------
 
 private func cstrLenU8(_ s: UnsafePointer<UInt8>, max: Int) -> Int {
     var i = 0
@@ -4359,7 +4345,7 @@ private func allocServiceNameSlot() -> Int {
     return -1
 }
 
-/// name_register(name, endpoint_fd) -> 0 (LA1). Publish the RECV end of an
+/// name_register(name, endpoint_fd) -> 0. Publish the RECV end of an
 /// endpoint under a short name so a child can resolve the service without a
 /// hard-coded path. Privileged (capConsole), like device_claim — only init / the
 /// supervisor may publish. The registry pins the endpoint with an extra
@@ -4392,7 +4378,7 @@ func vfsNameRegister(nameVA: UInt, fd: Int) -> Int {
         if slot < 0 { return Errno.noSpace.code }
     }
     retainDescription(d) // pin: the endpoint survives the publisher closing its fd
-    // Transfer ownership to the registry: clear ownerProc so the QW3 owner-death
+    // Transfer ownership to the registry: clear ownerProc so the owner-death
     // backstop (releaseEndpointsOwnedBy) does not tear the endpoint down when the
     // publisher exits — the registry pin alone now governs its lifetime, until the
     // name is overwritten/released. (A published service endpoint is owned by the
@@ -4406,7 +4392,7 @@ func vfsNameRegister(nameVA: UInt, fd: Int) -> Int {
     return 0
 }
 
-/// name_lookup(name) -> fd (LA1). Resolve a registered service name and install a
+/// name_lookup(name) -> fd. Resolve a registered service name and install a
 /// FRESH SEND-end handle to its endpoint into the caller's fd table, returning the
 /// new fd (Errno.noEntry if unknown). This is the explicit grant-by-lookup path:
 /// the caller receives only a send capability (write+transfer), never the recv
@@ -4438,12 +4424,13 @@ func vfsNameLookup(nameVA: UInt) -> Int {
     return fd
 }
 
+/// endpoint_create(int ends[2]) -> 0; ends[0] = send end, ends[1] = recv end.
 func vfsEndpointCreate(endsVA: UInt) -> Int {
     guard let out = userWritableBuffer(endsVA, 8) else { return Errno.invalid.code }
     let proc = currentVFSProcess()
     let daif = vfsLock()
     defer { vfsUnlock(daif) }
-    let sfd = allocUserFD(proc, from: 0)   // C7b: cell handle cap (EMFILE)
+    let sfd = allocUserFD(proc, from: 0)   // cell handle cap (EMFILE)
     if sfd < 0 { return sfd }
     setFDEntry(proc, sfd, HandleEntry(inUse: true, object: -1)) // reserve (counts toward the cap)
     let rfd = allocUserFD(proc, from: 0)
@@ -4460,7 +4447,7 @@ func vfsEndpointCreate(endsVA: UInt) -> Int {
                                endpoint: -1, sendDesc: -1, recvDesc: -1)
         return Errno.noMem.code
     }
-    // QW3: stamp the creating process as the owner so reclamation-on-death can
+    // Stamp the creating process as the owner so reclamation-on-death can
     // find and tear down this endpoint deterministically.
     endpoints[ep].ownerProc = proc
     let sd = allocDescription()
@@ -4495,9 +4482,9 @@ func vfsEndpointCreate(endsVA: UInt) -> Int {
 // the 3-arg syscall ABI carries only (fd, &msg)):
 //   SEND  off 0: buf (u64 user VA)  off 8: len (u64)  off 16: handle_fd (i32, <0 = none)
 //   RECV  off 0: buf (u64 user VA)  off 8: cap (u64)  off 16: out_handle_fd (u64 user VA → int)
-//         off 24: out_badge (u64 user VA → u32; 0 = don't report) — QW4
-// QW4 grew the recv struct 24→32. The kernel always reads 32 bytes; the ipc_recv
-// wrapper passes a zero out_badge VA, so old callers are byte-for-byte compatible.
+//         off 24: out_badge (u64 user VA → u32; 0 = don't report)
+// The kernel always reads 32 bytes of the recv struct; the ipc_recv wrapper passes a
+// zero out_badge VA.
 private let ipcSendMsgSize: UInt = 24  // buf(8) + len(8) + handle_fd(4) + requested_rights(4)
 private let ipcRecvMsgSize: UInt = 32  // buf(8) + cap(8) + out_handle_fd(8) + out_badge(8)
 
@@ -4509,7 +4496,7 @@ private func handleNamesEndpoint(_ entry: HandleEntry, endpoint ep: Int) -> Bool
 }
 
 /// ipc_badge(fd, badge) -> 0: stamp a server-chosen client tag onto a send-end
-/// endpoint handle (QW4). The badge rides with the send-capability — through a
+/// endpoint handle. The badge rides with the send-capability — through a
 /// handle transfer or a direct ipc_send — and ipc_recv_badged reports it to the
 /// receiver, so one endpoint shared among many clients can tell them apart with
 /// no side-channel identity lookup (docs/CAPABILITIES.md §4.2). 0 clears the
@@ -4551,9 +4538,9 @@ func vfsIpcSend(fd: Int, msgVA: UInt) -> Int {
     let buf = UInt(le64(m, 0))
     let len = Int(le64(m, 8))
     let handleFd = Int(Int32(bitPattern: le32(m, 16)))
-    // QW5: rights the sender is willing to grant. The handle that crosses gets
+    // Rights the sender is willing to grant. The handle that crosses gets
     // held ∩ requested — monotonic attenuation, never widening. The all-ones
-    // sentinel inherits every held right (the pre-QW5 behavior).
+    // sentinel inherits every held right.
     let requested = Rights(rawValue: le32(m, 20))
     if len < 0 { return Errno.invalid.code }
 
@@ -4572,16 +4559,14 @@ func vfsIpcSend(fd: Int, msgVA: UInt) -> Int {
         for i in 0..<n { dst[i] = src[i] }
     }
     endpoints[ep].msgLen = n
-    // QW4: the badge rides from the sender's send-capability to the receiver.
+    // The badge rides from the sender's send-capability to the receiver.
     endpoints[ep].badge = sender.badge
 
     if handleFd >= 0 {
-        // QW5: install a FRESH, attenuated copy of the source entry. The .transfer
+        // Install a FRESH, attenuated copy of the source entry. The .transfer
         // precondition above guarantees the source could move at all; the
         // intersection only narrows what crosses and can never conjure a right
         // (e.g. .transfer or .write) the sender did not already hold.
-        // QW5: the field could later be packed as (rights<<32)|handle_fd for a
-        // single-register fast path; the msg struct carries both today.
         var moved = fdEntry(proc, handleFd)             // copy the entry...
         moved.rights = attenuate(moved.rights, to: requested) // ...narrow to held ∩ requested
         endpoints[ep].handle = moved
@@ -4589,7 +4574,7 @@ func vfsIpcSend(fd: Int, msgVA: UInt) -> Int {
         setFDEntry(proc, handleFd, HandleEntry())       // ...then clear the source (move, no release)
     }
     endpoints[ep].hasMsg = true
-    // QW2: wake any receiver parked on this endpoint. Wake happens under the
+    // Wake any receiver parked on this endpoint. Wake happens under the
     // same vfsLock the receiver held when it recorded its waiter slot, closing
     // the lost-wakeup window on SMP. The woken receiver re-checks hasMsg under
     // lock; if it races with another receiver the loser re-parks.
@@ -4617,7 +4602,7 @@ func vfsIpcRecv(fd: Int, msgVA: UInt) -> Int {
     let buf = UInt(le64(m, 0))
     let cap = Int(le64(m, 8))
     let outHandleVA = UInt(le64(m, 16))
-    // QW4: optional out-badge pointer. 0 = "don't report" (back-compat with the
+    // Optional out-badge pointer. 0 = "don't report" (back-compat with the
     // 3-arg ipc_recv wrapper); a non-zero VA is validated before any store.
     let outBadgeVA = UInt(le64(m, 24))
     if cap < 0 { return Errno.invalid.code }
@@ -4629,7 +4614,7 @@ func vfsIpcRecv(fd: Int, msgVA: UInt) -> Int {
     }
 
     enable_irq()
-    // QW2: park/wake loop. The receiver records its process slot under vfsLock
+    // Park/wake loop. The receiver records its process slot under vfsLock
     // and sets pBlocked before unlocking, so ipc_send's ipcWakeWaiters (which
     // also runs under vfsLock) cannot lose the wakeup across CPUs. Spurious
     // wakes are harmless — the loop re-checks hasMsg/sendRefs under lock.
@@ -4667,7 +4652,7 @@ func vfsIpcRecv(fd: Int, msgVA: UInt) -> Int {
                 newfd = Int32(installed)
             }
             UnsafeMutableRawPointer(outHandle).storeBytes(of: newfd, toByteOffset: 0, as: Int32.self)
-            // QW4: report the sending send-capability's badge (0 = unbadged) when
+            // Report the sending send-capability's badge (0 = unbadged) when
             // the caller supplied a destination, inside the same locked region.
             if let ob = outBadge {
                 UnsafeMutableRawPointer(ob).storeBytes(of: endpoints[ep].badge, toByteOffset: 0, as: UInt32.self)
@@ -4713,7 +4698,7 @@ func vfsIpcRecv(fd: Int, msgVA: UInt) -> Int {
     }
 }
 
-// QW1: synchronous request/reply over a transient reply port. The user-side msg
+// Synchronous request/reply over a transient reply port. The user-side msg
 // structs use fixed little-endian offsets (like ipc_send/ipc_recv); the u64
 // fields lead so the trailing i32 needs no struct padding the kernel must skip.
 //   CALL  off 0:  buf (u64)        off 8:  len (u64)
@@ -4803,7 +4788,7 @@ func vfsIpcCall(fd: Int, msgVA: UInt) -> Int {
         ipcWakeWaiters(ep)                                  // wake a server parked in reply_recv
 
         // Park on the reply port under the SAME lock the reply side takes, so a
-        // reply that races us cannot be lost (mirrors QW2's recv park).
+        // reply that races us cannot be lost (mirrors the park in ipc_recv).
         if !processPrepareBlockOnFutex() {
             // Slot vanished mid-call (should not happen): undo our delivery so the
             // server never sees a request no one is waiting on, then fail.
@@ -4876,7 +4861,7 @@ func vfsIpcCall(fd: Int, msgVA: UInt) -> Int {
 /// reply to the previous request (named by msg.reply_port; skipped when it is the
 /// 0 sentinel on the first turn), then block for the next request. The reply
 /// deposits ≤ endpointMsgCap bytes (± one moved handle) into the named port and
-/// wakes its parked caller. The receive phase mirrors ipc_recv (QW2 park/wake) and
+/// wakes its parked caller. The receive phase mirrors ipc_recv (park/wake) and
 /// additionally writes the new request's reply-port token to *out_reply_port so
 /// the server can reply to it next turn. A stale/forged token is rejected with
 /// Errno.invalid.code; Errno.pipe.code when every sender closes first.
@@ -4977,7 +4962,7 @@ func vfsIpcReplyRecv(fd: Int, msgVA: UInt) -> Int {
             endpoints[ep].hasMsg = false
             endpoints[ep].msgLen = 0
             endpoints[ep].replyToken = 0
-            endpoints[ep].badge = 0   // QW4: don't leak a stale badge to the next recv
+            endpoints[ep].badge = 0   // don't leak a stale badge to the next recv
             vfsUnlock(daif)
             return n
         }
@@ -5181,10 +5166,10 @@ func vfsChdir(path pathVA: UInt) -> Int {
     return 0
 }
 
-// C3: confine this process's filesystem access to a subtree (object-scoped
+// Confine this process's filesystem access to a subtree (object-scoped
 // authority). Confine-only: the new root must lie within the current confinement,
 // so a confined process cannot widen its own reach. Once set, vfsOpen denies any
-// path outside the subtree. See docs/CAPABILITIES.md §6 (C3).
+// path outside the subtree. See docs/CAPABILITIES.md §6.
 func vfsConfine(path pathVA: UInt) -> Int {
     guard let path = userCString(pathVA) else { return Errno.invalid.code }
     let daif = vfsLock()
@@ -5238,7 +5223,7 @@ func vfsGetcwd(buffer: UInt, size: UInt) -> Int {
     return pos
 }
 
-// M13b: every namespace mutation lands in the tmpfs (the base is read-only), so
+// Every namespace mutation lands in the tmpfs (the base is read-only), so
 // it needs capTmpWrite. open(O_CREAT) is gated in vfsOpen; these path-based
 // syscalls are gated here.
 private func mayWriteTmp() -> Bool { (processCurrentCaps() & capTmpWrite) != 0 }
@@ -5544,7 +5529,7 @@ func vfsPoll(fds fdsVA: UInt, nfds: UInt, timeout: Int) -> Int {
     }
 }
 
-// ---- UDP sockets (net-b) --------------------------------------------------
+// ---- UDP sockets --------------------------------------------------
 //
 // Sockets are ordinary fds (HandleKind .socket) whose OpenDescription.node
 // indexes the kernel socket table (kernel/net/socket.swift). socket() is gated on capNet;
@@ -5582,7 +5567,7 @@ func vfsSocket(domain: Int, type: Int, proto: Int) -> Int {
 private func installSocketFD(_ s: Int, flags: Int = 0) -> Int {
     let proc = currentVFSProcess()
     let daif = vfsLock()
-    let fd = allocUserFD(proc, from: 3)   // C7b: cell handle cap (EMFILE for socket/accept)
+    let fd = allocUserFD(proc, from: 3)   // cell handle cap (EMFILE for socket/accept)
     if fd < 0 {
         vfsUnlock(daif)
         socketClose(s)
@@ -5757,7 +5742,7 @@ func vfsRecvfrom(fd: Int, msgVA: UInt) -> Int {
     return n
 }
 
-// ---- executable lookup (M11d) ---------------------------------------------
+// ---- executable lookup ---------------------------------------------
 
 /// Resolve an absolute kernel path to an executable disk-backed file's extent.
 /// Returns (found, image, diskByteOffset, length); found is false for a missing
@@ -5773,7 +5758,7 @@ func vfsDiskImageExtent(_ path: UnsafePointer<UInt8>)
     if !confinedAllows(node) { return (false, 0, 0, 0, false, 0) }
     if nodes[node].isDir || !nodes[node].onDisk { return (false, 0, 0, 0, false, 0) }
     if (nodes[node].mode & 0o111) == 0 { return (false, 0, 0, 0, false, 0) }
-    // I8: an executable from a signed image must match its content hash before load.
+    // An executable from a signed image must match its content hash before load.
     if !vfsVerifyNodeContent(node) { return (false, 0, 0, 0, false, 0) }
     // setuid-on-exec is honored only for read-only base-image files (the signed
     // trust root); a setuid bit on a tmpfs file is meaningless and ignored.
@@ -5835,7 +5820,7 @@ func vfsReadStaticFile(_ path: StaticString,
     }
 }
 
-/// I2a: on-disk extent of a disk-backed, readable regular file open on `fd`, for
+/// On-disk extent of a disk-backed, readable regular file open on `fd`, for
 /// file-backed mmap. Returns (ok, diskByteOffset, dataLen); ok is false unless
 /// `fd` is a readable, disk-backed (read-only base image) regular file. Authority
 /// was already checked at open time, so no re-confinement check here.
@@ -5848,7 +5833,7 @@ func vfsFileExtent(fd: Int) -> (Bool, Int, Int, Int) {
     guard entry.kind == .file, entry.rights.contains(.read) else { return (false, 0, 0, 0) }
     let node = openDescriptions[entry.object].node
     guard node >= 0, !nodes[node].isDir, nodes[node].onDisk else { return (false, 0, 0, 0) }
-    // I8: mmap'd content must match its signed hash too (cached after open).
+    // mmap'd content must match its signed hash too (cached after open).
     if !vfsVerifyNodeContent(node) { return (false, 0, 0, 0) }
     return (true, nodes[node].diskImage, nodes[node].diskOffset, nodes[node].dataLen)
 }

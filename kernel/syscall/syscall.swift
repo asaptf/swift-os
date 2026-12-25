@@ -48,29 +48,29 @@ private let sysConnect: UInt = 44      // connect(fd, ip, port) — TCP active o
 private let sysResolve: UInt = 45      // resolve(name, server_ip, server_port) -> ip — DNS
 private let sysSysInfo: UInt = 46      // sysinfo(buffer) — system stats for /bin/top
 private let sysProcStat: UInt = 47     // procstat(buffer, capacity) — rich per-proc records
-private let sysThreadCreate: UInt = 48 // thread_create(entry, arg, stackTop) -> tid (rt-a)
-private let sysFutex: UInt = 49        // futex(uaddr, op, val) — minimal WAIT/WAKE (rt-a)
-private let sysConfine: UInt = 50      // confine(path) — restrict FS access to a subtree (C3)
-private let sysEndpointCreate: UInt = 51 // endpoint_create(ends[2]) — IPC endpoint pair (C4a)
-private let sysIpcSend: UInt = 52      // ipc_send(fd, &msg) — bytes + optional handle (C4a)
-private let sysIpcRecv: UInt = 53      // ipc_recv(fd, &msg) -> bytes; installs any handle (C4a)
-private let sysMmap: UInt = 54         // mmap(addr, len, prot, flags) -> base VA — anonymous mmap (Track B)
-private let sysMunmap: UInt = 55       // munmap(addr, len) — unmap+free anonymous pages (Track B)
-private let sysMprotect: UInt = 56     // mprotect(addr, len, prot) — change prot, W^X (Track B)
+private let sysThreadCreate: UInt = 48 // thread_create(entry, arg, stackTop) -> tid
+private let sysFutex: UInt = 49        // futex(uaddr, op, val) — minimal WAIT/WAKE
+private let sysConfine: UInt = 50      // confine(path) — restrict FS access to a subtree
+private let sysEndpointCreate: UInt = 51 // endpoint_create(ends[2]) — IPC endpoint pair
+private let sysIpcSend: UInt = 52      // ipc_send(fd, &msg) — bytes + optional handle
+private let sysIpcRecv: UInt = 53      // ipc_recv(fd, &msg) -> bytes; installs any handle
+private let sysMmap: UInt = 54         // mmap(addr, len, prot, flags) -> base VA — anonymous mmap
+private let sysMunmap: UInt = 55       // munmap(addr, len) — unmap+free anonymous pages
+private let sysMprotect: UInt = 56     // mprotect(addr, len, prot) — change prot, W^X
 private let sysNanosleep: UInt = 57    // nanosleep(seconds, nanos) — block on the timer tick
-private let sysSpawnHandles: UInt = 58 // spawn_handles(path, argv, specs, count) — C2 explicit inheritance
-private let sysMmapFile: UInt = 59     // mmap_file(fd, len, prot) -> base VA — file-backed read-only (I2a)
+private let sysSpawnHandles: UInt = 58 // spawn_handles(path, argv, specs, count) — only the named handles are inherited
+private let sysMmapFile: UInt = 59     // mmap_file(fd, len, prot) -> base VA — file-backed read-only
 private let sysPkgInstall: UInt = 60   // pkg_install(fd, name, version_revision) — append+activate package
 private let sysPkgInfo: UInt = 61      // pkg_info(index, buf, cap) — active package summary
-private let sysDeviceClaim: UInt = 62  // device_claim(name, info*) -> fd (C5b opaque grant)
-private let sysDeviceInfo: UInt = 63   // device_info(fd, info*) -> 0 (C5b metadata)
-private let sysDeviceDiscover: UInt = 64 // device_discover(index, info*) -> 0 (C5c manifest)
-private let sysUpdateConfirm: UInt = 65 // update_confirm() — mark the booted A/B slot healthy (U1c); needs capConsole
-private let sysUpdateActivate: UInt = 66 // update_activate() — promote the inactive A/B slot (U1e); needs capConsole
-private let sysUpdateStage: UInt = 67    // update_stage() — copy the payload disk into the inactive A/B slot (U1f-2b); needs capConsole
-private let sysKernelStage: UInt = 68    // kernel_stage() — copy the active kernel slot image into the inactive ESP slot (U1g-4c); needs capConsole
-private let sysKernelActivate: UInt = 69 // kernel_activate() — flip the active kernel slot in kernel-state (U1g-5d); needs capConsole
-private let sysKernelConfirm: UInt = 70  // kernel_confirm() — mark the booted ESP kernel slot healthy (U1g-5c); needs capConsole
+private let sysDeviceClaim: UInt = 62  // device_claim(name, info*) -> fd (opaque grant)
+private let sysDeviceInfo: UInt = 63   // device_info(fd, info*) -> 0 (metadata)
+private let sysDeviceDiscover: UInt = 64 // device_discover(index, info*) -> 0 (what is present)
+private let sysUpdateConfirm: UInt = 65 // update_confirm() — mark the booted A/B slot healthy; needs capConsole
+private let sysUpdateActivate: UInt = 66 // update_activate() — promote the inactive A/B slot; needs capConsole
+private let sysUpdateStage: UInt = 67    // update_stage() — copy the payload disk into the inactive A/B slot; needs capConsole
+private let sysKernelStage: UInt = 68    // kernel_stage() — copy the active kernel slot image into the inactive ESP slot; needs capConsole
+private let sysKernelActivate: UInt = 69 // kernel_activate() — flip the active kernel slot in kernel-state; needs capConsole
+private let sysKernelConfirm: UInt = 70  // kernel_confirm() — mark the booted ESP kernel slot healthy; needs capConsole
 private let sysEventfd: UInt = 71         // eventfd(initval, flags) — event notification counter
 private let sysPkgStreamBegin: UInt = 72  // pkg_stream_begin(desc) — start streamed package payload install
 private let sysPkgStreamWrite: UInt = 73  // pkg_stream_write(buf, len) — append payload bytes to package store
@@ -84,42 +84,42 @@ private let sysRandom: UInt = 80          // random(buf, cap) — runtime entrop
 private let sysPkgRemove: UInt = 81       // pkg_remove(name) — deactivate package on next boot
 private let sysLogStats: UInt = 82        // log_stats(buf, cap) — needs capLogExport
 private let sysNetInfo: UInt = 83         // netinfo(buffer, cap) — network status snapshot
-private let sysOpenpty: UInt = 84         // openpty(master*, slave*) — pseudo-terminal pair (HC34)
-private let sysPtySetForeground: UInt = 85 // pty_set_foreground(fd, pid) — tty signal target (HC36)
+private let sysOpenpty: UInt = 84         // openpty(master*, slave*) — pseudo-terminal pair
+private let sysPtySetForeground: UInt = 85 // pty_set_foreground(fd, pid) — tty signal target
 private let sysSecurityInfoEx: UInt = 86   // security_info_ex(struct*) — effective + real identity (sudo)
-private let sysFsync: UInt = 87           // fsync(fd)/fdatasync(fd) — flush the fd's filesystem to media (D2)
-private let sysSync: UInt = 88            // sync() — flush all writable filesystems to media (D2)
-private let sysRecv: UInt = 89            // recv(fd, buf, len) MSG_PEEK on TCP — peek without consuming (W3)
+private let sysFsync: UInt = 87           // fsync(fd)/fdatasync(fd) — flush the fd's filesystem to media
+private let sysSync: UInt = 88            // sync() — flush all writable filesystems to media
+private let sysRecv: UInt = 89            // recv(fd, buf, len) MSG_PEEK on TCP — peek without consuming
 private let sysReboot: UInt = 90          // reboot(cmd) — 0=SYSTEM_RESET, 1=SYSTEM_OFF; needs capConsole
-private let sysIpcCall: UInt = 91         // ipc_call(fd, &msg) — send + block for reply (QW1)
-private let sysIpcReplyRecv: UInt = 92    // ipc_reply_recv(fd, &msg) — reply then receive (QW1)
-private let sysIpcBadge: UInt = 93        // ipc_badge(fd, badge) — stamp a server-chosen client tag (QW4)
-private let sysUpdateStageBegin: UInt = 94 // update_stage_begin(version, total) — reserve inactive A/B slot for streaming (OS-3b); needs capConsole
-private let sysUpdateStageWrite: UInt = 95 // update_stage_write(buf, count) — append base-image bytes to the inactive slot (OS-3b); needs capConsole
-private let sysUpdateStageCommit: UInt = 96 // update_stage_commit() — validate, flush, mark slot present+untried (OS-3b); needs capConsole
-private let sysUpdateStageAbort: UInt = 97 // update_stage_abort() — discard an in-progress stage (OS-3b); needs capConsole
-private let sysSpawnHandlesAsync: UInt = 98 // spawn_handles_async(path, argv, specs, count) — non-blocking C2 spawn → child pid (LA1)
-private let sysNameRegister: UInt = 99     // name_register(name, endpoint_fd) — publish a recv-end endpoint under a name (LA1); needs capConsole
-private let sysNameLookup: UInt = 100      // name_lookup(name) → fresh send-end fd — capability grant-by-lookup (LA1)
-private let sysDeviceMmap: UInt = 101      // device_mmap(fd, len) -> base VA — map a claimed device's MMIO window, gated on the grant's .map right (LA2)
-private let sysShmRingCreate: UInt = 102   // shmring_create(pages) → channel id — shared-memory SPSC ring (LA3); needs capNet
-private let sysShmRingMap: UInt = 103      // shmring_map(id) → base user VA (or negative errno) — map a channel's pages (LA3)
-private let sysShmRingClose: UInt = 104    // shmring_close(id) — drop the creator's base reference to a channel (LA3)
+private let sysIpcCall: UInt = 91         // ipc_call(fd, &msg) — send + block for reply
+private let sysIpcReplyRecv: UInt = 92    // ipc_reply_recv(fd, &msg) — reply then receive
+private let sysIpcBadge: UInt = 93        // ipc_badge(fd, badge) — stamp a server-chosen client tag
+private let sysUpdateStageBegin: UInt = 94 // update_stage_begin(version, total) — reserve inactive A/B slot for streaming; needs capConsole
+private let sysUpdateStageWrite: UInt = 95 // update_stage_write(buf, count) — append base-image bytes to the inactive slot; needs capConsole
+private let sysUpdateStageCommit: UInt = 96 // update_stage_commit() — validate, flush, mark slot present+untried; needs capConsole
+private let sysUpdateStageAbort: UInt = 97 // update_stage_abort() — discard an in-progress stage; needs capConsole
+private let sysSpawnHandlesAsync: UInt = 98 // spawn_handles_async(path, argv, specs, count) — non-blocking spawn_handles → child pid
+private let sysNameRegister: UInt = 99     // name_register(name, endpoint_fd) — publish a recv-end endpoint under a name; needs capConsole
+private let sysNameLookup: UInt = 100      // name_lookup(name) → fresh send-end fd — capability grant-by-lookup
+private let sysDeviceMmap: UInt = 101      // device_mmap(fd, len) -> base VA — map a claimed device's MMIO window, gated on the grant's .map right
+private let sysShmRingCreate: UInt = 102   // shmring_create(pages) → channel id — shared-memory SPSC ring; needs capNet
+private let sysShmRingMap: UInt = 103      // shmring_map(id) → base user VA (or negative errno) — map a channel's pages
+private let sysShmRingClose: UInt = 104    // shmring_close(id) — drop the creator's base reference to a channel
 private let sysVirtToPhys: UInt = 105      // virt_to_phys(va, handle_fd) -> PA — resolve a VA to its physical address for a userland device driver's DMA/virtqueue setup, gated on owning a mappable device grant (C5i)
 private let sysTtyInject: UInt = 106       // tty_inject(byte) — feed one byte to the kernel tty input as if typed on the console; the userland input driver's path to the line discipline (C5j); needs capConsole
-private let sysCellStat: UInt = 107        // cell_stat(cellId, buffer, cap) -> live process count; aggregate per-cell resource-accounting domain {processes, residentPages, cpuTicks, handles} (C6a); needs capProcessInspect
-private let sysCellCreate: UInt = 108       // cell_create(root_path, page_cap, handle_cap, out_cell_id) -> .cell control handle fd; allocate a fresh CellId with an optional namespace root (C6c) + page/handle caps (C6d/C7a/C7b); needs capConsole
-private let sysCellSpawn: UInt = 109        // cell_spawn(cell_fd, path, argv, specs, count) -> child pid; launch a process into the cell named by the control handle (C6b)
-private let sysCellPids: UInt = 110         // cell_pids(cell_fd, buf, cap) -> live member count; enumerate a cell's processes by tag for teardown (C6d)
-private let sysCellDestroy: UInt = 111      // cell_destroy(cell_fd) -> 0/EBUSY; free the CellId once the cell has no live members (C6d)
-private let sysKernelInstallBegin: UInt = 112  // kernel_install_begin() — reserve the inactive ESP kernel slot for a streamed NEW-kernel install (OS-1c-2b); needs capConsole
-private let sysKernelInstallWrite: UInt = 113  // kernel_install_write(buf, count) — append kernel-image bytes to the inactive ESP slot (OS-1c-2b); needs capConsole
-private let sysKernelInstallCommit: UInt = 114 // kernel_install_commit(entry) — verify (hash + per-slot sig) and write the signed manifest entry (OS-1c-2b); needs capConsole
-private let sysKernelInstallAbort: UInt = 115  // kernel_install_abort() — discard an in-progress kernel install (OS-1c-2b); needs capConsole
-private let sysRecoveryMode: UInt = 116        // recovery_mode() -> 1 if the kernel command line requested recovery, else 0 (K4)
+private let sysCellStat: UInt = 107        // cell_stat(cellId, buffer, cap) -> live process count; aggregate per-cell resource-accounting domain {processes, residentPages, cpuTicks, handles}; needs capProcessInspect
+private let sysCellCreate: UInt = 108       // cell_create(root_path, page_cap, handle_cap, out_cell_id) -> .cell control handle fd; allocate a fresh CellId with an optional namespace root + page/handle caps; needs capConsole
+private let sysCellSpawn: UInt = 109        // cell_spawn(cell_fd, path, argv, specs, count) -> child pid; launch a process into the cell named by the control handle
+private let sysCellPids: UInt = 110         // cell_pids(cell_fd, buf, cap) -> live member count; enumerate a cell's processes by tag for teardown
+private let sysCellDestroy: UInt = 111      // cell_destroy(cell_fd) -> 0/EBUSY; free the CellId once the cell has no live members
+private let sysKernelInstallBegin: UInt = 112  // kernel_install_begin() — reserve the inactive ESP kernel slot for a streamed NEW-kernel install; needs capConsole
+private let sysKernelInstallWrite: UInt = 113  // kernel_install_write(buf, count) — append kernel-image bytes to the inactive ESP slot; needs capConsole
+private let sysKernelInstallCommit: UInt = 114 // kernel_install_commit(entry) — verify (hash + per-slot sig) and write the signed manifest entry; needs capConsole
+private let sysKernelInstallAbort: UInt = 115  // kernel_install_abort() — discard an in-progress kernel install; needs capConsole
+private let sysRecoveryMode: UInt = 116        // recovery_mode() -> 1 if the kernel command line requested recovery, else 0
 private let sysGetWinsize: UInt = 117          // get_winsize() -> (rows<<16)|cols of the framebuffer text console (0 if serial-only); backs ioctl(TIOCGWINSZ)
-private let sysMount: UInt = 118               // mount(selector, mountpoint, flags) — runtime capability-gated datafs mount (V3); needs capConsole
-private let sysUnmount: UInt = 119             // unmount(mountpoint) — tear down a runtime graft, release the datafs slot (V3); needs capConsole
+private let sysMount: UInt = 118               // mount(selector, mountpoint, flags) — runtime capability-gated datafs mount; needs capConsole
+private let sysUnmount: UInt = 119             // unmount(mountpoint) — tear down a runtime graft, release the datafs slot; needs capConsole
 private let sysSigprocmask: UInt = 120         // sigprocmask(how, set) -> old mask; how: 0 = set, 1 = block, 2 = unblock
 private let sysSigsuspend: UInt = 121          // sigsuspend(mask) -> -EINTR; sleep under `mask` until a signal is delivered
 
@@ -205,7 +205,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = Errno.noEntry.code
         }
     } else if number == sysSpawnHandles {
-        // C2: same synchronous spawn shape, but the child starts empty and receives
+        // Same synchronous spawn shape, but the child starts empty and receives
         // exactly the explicit handle specs named by the caller.
         if let image = execResolve(frame[0]) {
             let (packed, packedLen, argc) = packUserArgv(frame[1])
@@ -324,7 +324,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
                                Int32(truncatingIfNeeded: frame[3]))
         return // result is an address, not an errno
     } else if number == sysMmapFile {
-        // File-backed read-only mmap (I2a). Like mmap, the result is an address
+        // File-backed read-only mmap. Like mmap, the result is an address
         // (base VA) or a negative errno encoded in the UInt, not a plain errno.
         frame[0] = processMmapFile(Int(bitPattern: frame[0]), frame[1], Int32(truncatingIfNeeded: frame[2]))
         return
@@ -361,25 +361,25 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysEventfd {
         result = vfsEventfd(initval: frame[0], flags: frame[1])
     } else if number == sysUpdateConfirm {
-        result = updateStoreConfirm() // U1c: capConsole-gated A/B health-confirm
+        result = updateStoreConfirm() // capConsole-gated A/B health-confirm
     } else if number == sysUpdateActivate {
-        result = updateStoreActivateOther() // U1e: capConsole-gated promote inactive slot
+        result = updateStoreActivateOther() // capConsole-gated promote inactive slot
     } else if number == sysUpdateStage {
-        result = updateStoreStagePayload() // U1f-2b: capConsole-gated payload→inactive slot copy
+        result = updateStoreStagePayload() // capConsole-gated payload→inactive slot copy
     } else if number == sysKernelStage {
-        result = espStageActiveToInactive() // U1g-4c: capConsole-gated kernel-slot stage on the ESP
+        result = espStageActiveToInactive() // capConsole-gated kernel-slot stage on the ESP
     } else if number == sysKernelActivate {
-        result = espActivateOtherKernel() // U1g-5d: capConsole-gated kernel-slot flip via kernel-state
+        result = espActivateOtherKernel() // capConsole-gated kernel-slot flip via kernel-state
     } else if number == sysKernelConfirm {
-        result = espConfirmBootedKernel() // U1g-5c: capConsole-gated kernel-slot health-confirm
+        result = espConfirmBootedKernel() // capConsole-gated kernel-slot health-confirm
     } else if number == sysUpdateStageBegin {
-        result = updateStoreStageBegin(version: UInt64(frame[0]), totalBytes: UInt64(frame[1])) // OS-3b
+        result = updateStoreStageBegin(version: UInt64(frame[0]), totalBytes: UInt64(frame[1]))
     } else if number == sysUpdateStageWrite {
-        result = updateStoreStageWrite(bufVA: frame[0], count: frame[1]) // OS-3b
+        result = updateStoreStageWrite(bufVA: frame[0], count: frame[1])
     } else if number == sysUpdateStageCommit {
-        result = updateStoreStageCommit() // OS-3b
+        result = updateStoreStageCommit()
     } else if number == sysUpdateStageAbort {
-        result = updateStoreStageAbort() // OS-3b
+        result = updateStoreStageAbort()
     } else if number == sysLogRead {
         result = syscallLogRead(buffer: frame[0], capacity: frame[1], maxCount: frame[2])
     } else if number == sysLogStats {
@@ -395,7 +395,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysReboot {
         result = powerControl(command: frame[0]) // 90: capConsole-gated reboot/poweroff
     } else if number == sysSpawnHandlesAsync {
-        // LA1: non-blocking explicit-handle spawn. Same C2 handle-inheritance ABI
+        // Non-blocking explicit-handle spawn. Same handle-inheritance ABI
         // as spawn_handles, but returns the child pid immediately (no block/wait/
         // reap) so a persistent supervisor can drive the child over IPC and reap
         // it itself via waitpid.
@@ -413,13 +413,13 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysNameLookup {
         result = vfsNameLookup(nameVA: frame[0])
     } else if number == sysDeviceMmap {
-        // LA2: returns a base VA on success or a negative errno encoded in the
+        // Returns a base VA on success or a negative errno encoded in the
         // UInt (in [-4095, -1]), exactly like sysMmap; the userland bridge maps
         // that error range to MAP_FAILED.
         frame[0] = processDeviceMmap(Int(bitPattern: frame[0]), frame[1])
         return // result is an address, not an errno
     } else if number == sysShmRingCreate {
-        // LA3: gate on capNet — the shared-memory ring is the net-service data
+        // Gate on capNet — the shared-memory ring is the net-service data
         // path's prerequisite (and reusable by the Node/AI data planes, which run
         // with the net capability). Bad pages args are rejected inside.
         if (processCurrentCaps() & capNet) == 0 {
@@ -451,19 +451,19 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             result = 0
         }
     } else if number == sysKernelInstallBegin {
-        result = kernelInstallBegin() // OS-1c-2b: reserve the inactive ESP kernel slot
+        result = kernelInstallBegin() // reserve the inactive ESP kernel slot
     } else if number == sysKernelInstallWrite {
-        result = kernelInstallWrite(bufVA: frame[0], count: frame[1]) // OS-1c-2b
+        result = kernelInstallWrite(bufVA: frame[0], count: frame[1])
     } else if number == sysKernelInstallCommit {
-        result = kernelInstallCommit(entryVA: frame[0]) // OS-1c-2b
+        result = kernelInstallCommit(entryVA: frame[0])
     } else if number == sysKernelInstallAbort {
-        result = kernelInstallAbort() // OS-1c-2b
+        result = kernelInstallAbort()
     } else if number == sysCellStat {
-        // C6a: aggregate the resource-accounting domain of one CellId.
+        // Aggregate the resource-accounting domain of one CellId.
         result = processCellStat(cell: UInt32(truncatingIfNeeded: frame[0]),
                                  buffer: frame[1], capacity: frame[2])
     } else if number == sysCellCreate {
-        // C6b/C6c/C6d/C7b: allocate a fresh CellId rooted at frame[0] (a namespace
+        // Allocate a fresh CellId rooted at frame[0] (a namespace
         // root path, NULL = unconfined) with an optional resident-page cap frame[1]
         // and handle cap frame[2], return a .cell control handle fd (capConsole).
         result = vfsCellCreate(root: frame[0], pageCap: frame[1], handleCap: frame[2], outId: frame[3])
@@ -488,7 +488,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
             }
         }
     } else if number == sysCellPids {
-        // C6d: enumerate the cell's live members (by tag) so a supervisor can walk +
+        // Enumerate the cell's live members (by tag) so a supervisor can walk +
         // tear down the job tree. Authority is by the control handle at frame[0].
         let cellRaw = vfsCellResolveControl(fd: Int(bitPattern: frame[0]))
         if cellRaw < 0 {
@@ -502,7 +502,7 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
         // backstop that keeps a missed member contained + accounted (§5.3).
         result = vfsCellFree(fd: Int(bitPattern: frame[0]))
     } else if number == sysMount {
-        // V3: runtime capability-gated datafs mount (capConsole gate inside).
+        // Runtime capability-gated datafs mount (capConsole gate inside).
         result = vfsMount(selector: frame[0], mountpoint: frame[1], flags: frame[2])
     } else if number == sysUnmount {
         result = vfsUnmount(mountpoint: frame[0])

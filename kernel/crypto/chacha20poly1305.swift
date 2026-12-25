@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// chacha20poly1305.swift — RFC 8439 AEAD_CHACHA20_POLY1305 (net-h).
+// chacha20poly1305.swift — RFC 8439 AEAD_CHACHA20_POLY1305.
 //
 // Pure Swift: no Foundation, no MMIO, no heap allocation, no syscalls — same
 // purity as kernel/net/packet.swift, so it compiles BOTH for the host unit test

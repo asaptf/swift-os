@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ramdisk.swift — RAM-backed read-only base image (H3).
+// ramdisk.swift — RAM-backed read-only base image.
 //
 // On the Hetzner ARM VM the boot disk is virtio-scsi over PCIe, which the kernel
 // does not drive. Rather than write a virtio-scsi driver just to mount the

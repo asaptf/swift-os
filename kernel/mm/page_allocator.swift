@@ -78,7 +78,7 @@ struct PageAllocator {
 
     /// Allocate one free frame whose index is in [lo, hi). First-fit within the
     /// range. Returns its physical address, or nil if the range has no free frame.
-    /// Used for PMM zoning (LM4): the kernel's linear ("low") map covers only the
+    /// Used for PMM zoning: the kernel's linear ("low") map covers only the
     /// first 1 GiB of RAM, so page tables and kernel structures must come from the
     /// low zone while bulk user data pages (e.g. a demand-paged model) can come
     /// from the high zone the kernel reaches through its high-RAM window.

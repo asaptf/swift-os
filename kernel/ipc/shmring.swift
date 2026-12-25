@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // shmring.swift — sans-IO single-producer/single-consumer shared-memory ring.
 //
-// LA3 step 1. This is the protocol core for the shared-memory data path that an
+// The protocol core for the shared-memory data path that an
 // eventual userland network service (and the Node.js / AI data planes) map and
 // drive directly, without a syscall per record. Like the net core in kernel/net,
 // it performs NO I/O and owns NO memory: every entry point operates on a
