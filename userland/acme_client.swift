@@ -26,7 +26,12 @@ private let oTrunc: Int32 = 0x80
 // every HTTPS connection authenticates the server against these roots.
 private var gVerifyEnabled = false
 private var gVerifyRoots: [[UInt8]] = []
-private var gVerifyNow: UInt64 = 0
+
+/// The time to check a certificate against. Read at each check: an order can take
+/// minutes, and the CA may date the new certificate later than our start.
+private func certificateCheckTime() -> UInt64 {
+    unixToYYYYMMDDHHMMSS(UInt64(swiftos_time()))
+}
 
 // MARK: - small output helpers
 
@@ -153,7 +158,7 @@ private func httpsExchange(_ t: Target, _ request: [UInt8]) -> [UInt8]? {
     if gVerifyEnabled {
         client.enableVerification(rootsDER: gVerifyRoots,
                                   hostname: String(decoding: t.host, as: UTF8.self),
-                                  now: gVerifyNow)
+                                  now: certificateCheckTime())
     }
     var sk = [UInt8](repeating: 0, count: 32)
     var ch = [UInt8](repeating: 0, count: 32)
@@ -392,7 +397,6 @@ func main(_ argc: Int32,
         let roots = pemReadCertificates(pem)
         if roots.isEmpty { emitLine("acme: FAIL no certs in ca"); return 1 }
         gVerifyRoots = roots
-        gVerifyNow = unixToYYYYMMDDHHMMSS(UInt64(swiftos_time()))
         gVerifyEnabled = true
         emitLine("acme: verification enabled")
     } else {
@@ -524,7 +528,7 @@ func main(_ argc: Int32,
         guard let leaf = chain.first,
               leaf.spkiKey == [4] + cert.x + cert.y,
               x509VerifyChain(leaf: leaf, intermediates: Array(chain.dropFirst()),
-                              roots: roots, hostname: domain, now: gVerifyNow) else {
+                              roots: roots, hostname: domain, now: certificateCheckTime()) else {
             emitLine("acme: FAIL issued certificate verification"); return 1
         }
     }

@@ -15,7 +15,7 @@
 #
 # Usage: acme_mock_server.py PORT CERT KEY BASE_URL ISSUED_PEM CSR_OUT REQLOG
 
-import sys, ssl, json, base64, os, subprocess
+import sys, ssl, json, base64, os, subprocess, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 OPENSSL   = os.environ.get("OPENSSL", "openssl")
@@ -134,6 +134,9 @@ class Handler(BaseHTTPRequestHandler):
                 log(f"captured CSR {len(der)}B")
                 if os.environ.get("ACME_SIGN_CSR") == "1":
                     global ISSUED_PEM
+                    # Date the certificate later than the client's start: a client
+                    # that checks it against its start time must fail every time.
+                    time.sleep(2)
                     subprocess.run([OPENSSL, "x509", "-req", "-inform", "DER", "-in", CSR_OUT,
                                     "-CA", CERT, "-CAkey", KEY, "-set_serial", "1001",
                                     "-days", "2", "-copy_extensions", "copyall",
