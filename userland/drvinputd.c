@@ -130,9 +130,9 @@ int main(int argc, char **argv) {
                 return 1;
             }
             device_fd = received_fd;
-            puts_raw("drvinputd: C5b device grant accepted\n");
+            puts_raw("drvinputd: device grant accepted\n");
             if (is_real_virtio_input(&info)) {
-                puts_raw("drvinputd: C5c virtio-input grant accepted\n");
+                puts_raw("drvinputd: virtio-input grant accepted\n");
             }
             gen_msg(msg, "DEVACK", gen);
             if (ipc_send(ready_fd, msg, 7, -1, SWIFTOS_RIGHTS_ALL_INHERIT) != 0) {

@@ -29,7 +29,7 @@ TOP_SWIFT="$ROOT/userland/top.swift"
 SWIFT_USER_C="$ROOT/userland/lib/swift_user.c"
 SWIFT_USER_H="$ROOT/userland/lib/swift_user.h"
 API_REFERENCE="$ROOT/docs/API_REFERENCE.md"
-S4_STRESS_C="$ROOT/userland/s4stress.c"
+S4_STRESS_C="$ROOT/userland/resourcestress.c"
 S4_STRESS_TEST="$ROOT/tests/s4_resource_stress_test.sh"
 SELFTEST_SCHEDULING_SWIFT="$ROOT/kernel/selftest/scheduling.swift"
 SMP_RESOURCE_STRESS_TEST="$ROOT/tests/smp_resource_stress_test.sh"
@@ -553,10 +553,10 @@ if [[ -z "$secondary_irq_park_block" ]] ||
 fi
 
 for needle in \
-  'USER_S4STRESS_ELF := $(BUILD)/s4stress.elf' \
-  '$(BUILD)/user_s4stress.o: userland/s4stress.c userland/lib/syscall.h userland/lib/fs.h Makefile' \
-  '$(USER_S4STRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_s4stress.o userland/user.ld Makefile' \
-  'cp $(USER_S4STRESS_ELF) $(BASE_ROOT)/bin/s4stress' \
+  'USER_RESOURCESTRESS_ELF := $(BUILD)/resourcestress.elf' \
+  '$(BUILD)/user_resourcestress.o: userland/resourcestress.c userland/lib/syscall.h userland/lib/fs.h Makefile' \
+  '$(USER_RESOURCESTRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_resourcestress.o userland/user.ld Makefile' \
+  'cp $(USER_RESOURCESTRESS_ELF) $(BASE_ROOT)/bin/resourcestress' \
   'SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/s4_resource_stress_test.sh' \
   's4-resource-stress-test: build $(QEMU_DTB_SMP4) base-image'; do
   if ! grep -Fq -- "$needle" "$MAKEFILE"; then
@@ -566,12 +566,12 @@ for needle in \
 done
 
 for needle in \
-  'S4F-ALLOC-OK' \
-  'S4F-PIPE-OK' \
-  'S4F-TMPFS-OK' \
-  'S4F-FORK-OK' \
-  'S4F-SPAWN-OK' \
-  'S4F-OK resource stress completed' \
+  'resourcestress: ALLOC-OK' \
+  'resourcestress: PIPE-OK' \
+  'resourcestress: TMPFS-OK' \
+  'resourcestress: FORK-OK' \
+  'resourcestress: SPAWN-OK' \
+  'resourcestress: OK: resource stress completed' \
   'SYS_MMAP, 0, (long)pageSize' \
   'munmap(mem, pageSize)' \
   'pipe(fds)' \
@@ -580,7 +580,7 @@ for needle in \
   'rename(pathA, pathB)' \
   'mkdir(dirPath, 0)'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_C"; then
-    echo "FAIL: S4f /bin/s4stress workload missing resource exercise: $needle." >&2
+    echo "FAIL: S4f /bin/resourcestress workload missing resource exercise: $needle." >&2
     exit 1
   fi
 done
@@ -593,7 +593,7 @@ fi
 for needle in \
   'SMP_CPUS="${SMP_CPUS:-4}"' \
   '-smp "$SMP_CPU_COUNT"' \
-  'grep -qF "S4F-OK resource stress completed" "$LOG"' \
+  'grep -qF "resourcestress: OK: resource stress completed" "$LOG"' \
   '[I] smp: timer ticks on CPU detail=$((SMP_CPU_COUNT - 1))'; do
   if ! grep -Fq -- "$needle" "$S4_STRESS_TEST"; then
     echo "FAIL: S4f resource stress harness missing runtime guard: $needle." >&2

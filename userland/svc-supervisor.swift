@@ -282,7 +282,7 @@ func main(_ argc: Int32,
           _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = argc; _ = argv; _ = envp
-    swiftos_puts("svc-supervisor: LA1 supervisor active\n")
+    swiftos_puts("svc-supervisor: supervisor active\n")
 
     var gen = 1
     var restarts = 0
@@ -311,8 +311,8 @@ func main(_ argc: Int32,
     // virtio-input device from userland, so a kill+restart recovered a live
     // hardware driver — the kernel ran no virtio-input driver at all this boot.
     if droveVirtio {
-        swiftos_puts("C5i OK: userland virtio-input driver initialized and recovered\n")
+        swiftos_puts("svc-supervisor: OK: userland virtio-input driver initialized and recovered\n")
     }
-    swiftos_puts("LA1 OK: persistent supervisor + Swift userland service over name-registry grant\n")
+    swiftos_puts("svc-supervisor: OK: persistent supervisor + Swift userland service over name-registry grant\n")
     return 0
 }

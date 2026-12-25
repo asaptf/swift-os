@@ -338,7 +338,7 @@ netinfo: ready yes
 netinfo: ipv4 10.0.2.15/24 source dhcp
 netinfo: gateway4 10.0.2.2
 netinfo: dns4 10.0.2.3
-netinfo: HC27 OK
+netinfo: OK
 netinfo: check ok
 ```
 

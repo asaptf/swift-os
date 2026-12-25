@@ -6,11 +6,11 @@
 # Boots at -smp 4 so a lost cross-CPU wakeup causes the child to hang and the
 # await to time out, failing the test.
 #
-# Markers emitted by /bin/qw2-ipc:
-#   QW2-RECV-PARKED  — child reached ipc_recv before any message
-#   QW2-RECV-OK <n>  — child received the bytes the parent sent after parking
-#   QW2-EOF-OK       — parked receiver woke with errPipe when sender closed
-#   QW2 OK           — all scenarios passed
+# Markers emitted by /bin/ipc-blocking:
+#   RECV-PARKED  — child reached ipc_recv before any message
+#   RECV-OK <n>  — child received the bytes the parent sent after parking
+#   EOF-OK       — parked receiver woke with errPipe when sender closed
+#   ipc-blocking: OK           — all scenarios passed
 
 set -u
 
@@ -86,13 +86,13 @@ await() {  # await MARKER [MAXSEC]
 # Boot and login.
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
 
-# Run the blocking IPC demo at -smp 4. QW2-RECV-PARKED must appear first
+# Run the blocking IPC demo at -smp 4. RECV-PARKED must appear first
 # (child reaches recv before the parent sends), then the recv/EOF results.
-send_line '/bin/qw2-ipc'
-await "QW2-RECV-PARKED" 30
-await "QW2-RECV-OK 5" 30
-await "QW2-EOF-OK" 30
-await "QW2 OK" 30
+send_line '/bin/ipc-blocking'
+await "RECV-PARKED" 30
+await "RECV-OK 5" 30
+await "EOF-OK" 30
+await "ipc-blocking: OK" 30
 
 send_line 'exit'
 stop_qemu
@@ -100,16 +100,16 @@ QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
-grep -qF "QW2-RECV-PARKED"  <<<"$clean" || { echo "FAIL: QW2-RECV-PARKED not seen" >&2; ok=0; }
-grep -qF "QW2-RECV-OK 5"    <<<"$clean" || { echo "FAIL: QW2-RECV-OK 5 not seen"   >&2; ok=0; }
-grep -qF "QW2-EOF-OK"        <<<"$clean" || { echo "FAIL: QW2-EOF-OK not seen"      >&2; ok=0; }
-grep -qF "QW2 OK"            <<<"$clean" || { echo "FAIL: QW2 OK not seen"          >&2; ok=0; }
+grep -qF "RECV-PARKED"  <<<"$clean" || { echo "FAIL: RECV-PARKED not seen" >&2; ok=0; }
+grep -qF "RECV-OK 5"    <<<"$clean" || { echo "FAIL: RECV-OK 5 not seen"   >&2; ok=0; }
+grep -qF "EOF-OK"        <<<"$clean" || { echo "FAIL: EOF-OK not seen"      >&2; ok=0; }
+grep -qF "ipc-blocking: OK"            <<<"$clean" || { echo "FAIL: ipc-blocking: OK not seen"          >&2; ok=0; }
 
-# QW2-RECV-PARKED must precede QW2-RECV-OK (receiver parked before message arrived).
-parked_line=$(grep -n "QW2-RECV-PARKED" <<<"$clean" | head -1 | cut -d: -f1)
-recvok_line=$(grep -n "QW2-RECV-OK"     <<<"$clean" | head -1 | cut -d: -f1)
+# RECV-PARKED must precede RECV-OK (receiver parked before message arrived).
+parked_line=$(grep -n "RECV-PARKED" <<<"$clean" | head -1 | cut -d: -f1)
+recvok_line=$(grep -n "RECV-OK"     <<<"$clean" | head -1 | cut -d: -f1)
 if [[ -n "$parked_line" && -n "$recvok_line" && "$parked_line" -ge "$recvok_line" ]]; then
-  echo "FAIL: QW2-RECV-PARKED did not precede QW2-RECV-OK in output" >&2
+  echo "FAIL: RECV-PARKED did not precede RECV-OK in output" >&2
   ok=0
 fi
 

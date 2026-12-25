@@ -40,7 +40,7 @@ private func b1AnonMmap() -> Bool {
     let len: UInt = 8192 // two pages, to cross a page boundary
     let base = swiftos_mmap(len, PROT_R | PROT_W)
     if base == 0 {
-        say("mmapdemo: B1-FAIL mmap returned 0\n")
+        say("mmapdemo: ANON-FAIL mmap returned 0\n")
         return false
     }
     let buf = UnsafeMutablePointer<UInt8>(bitPattern: UInt(base))!
@@ -49,7 +49,7 @@ private func b1AnonMmap() -> Bool {
     var preZero = true
     for i in 0..<Int(len) where buf[i] != 0 { preZero = false; break }
     if !preZero {
-        say("mmapdemo: B1-FAIL fresh mapping not zero-filled\n")
+        say("mmapdemo: ANON-FAIL fresh mapping not zero-filled\n")
         _ = swiftos_munmap(base, len)
         return false
     }
@@ -59,16 +59,16 @@ private func b1AnonMmap() -> Bool {
     var ok = true
     for i in 0..<Int(len) where buf[i] != UInt8((i * 37 + 11) & 0xff) { ok = false; break }
     if !ok {
-        say("mmapdemo: B1-FAIL pattern readback mismatch\n")
+        say("mmapdemo: ANON-FAIL pattern readback mismatch\n")
         _ = swiftos_munmap(base, len)
         return false
     }
 
     if swiftos_munmap(base, len) != 0 {
-        say("mmapdemo: B1-FAIL munmap returned error\n")
+        say("mmapdemo: ANON-FAIL munmap returned error\n")
         return false
     }
-    say("mmapdemo: B1-OK anon mmap zero+write+read+munmap\n")
+    say("mmapdemo: ANON-OK anon mmap zero+write+read+munmap\n")
     return true
 }
 
@@ -84,7 +84,7 @@ private func b2JitAndWx() -> Bool {
     let len: UInt = 4096
     let base = swiftos_mmap(len, PROT_R | PROT_W)
     if base == 0 {
-        say("mmapdemo: B2-FAIL mmap RW returned 0\n")
+        say("mmapdemo: JIT-FAIL mmap RW returned 0\n")
         return false
     }
     let code = UnsafeMutablePointer<UInt8>(bitPattern: UInt(base))!
@@ -92,7 +92,7 @@ private func b2JitAndWx() -> Bool {
 
     // 2) mprotect RW -> RX. This must succeed (W^X allows RX).
     if swiftos_mprotect(base, len, PROT_R | PROT_X) != 0 {
-        say("mmapdemo: B2-FAIL mprotect RW->RX rejected\n")
+        say("mmapdemo: JIT-FAIL mprotect RW->RX rejected\n")
         _ = swiftos_munmap(base, len)
         return false
     }
@@ -102,9 +102,9 @@ private func b2JitAndWx() -> Bool {
                            to: (@convention(c) () -> Int32).self)
     let r = fn()
     if r == 42 {
-        say("mmapdemo: B2-OK jit RW->RX call returned 42\n")
+        say("mmapdemo: JIT-OK jit RW->RX call returned 42\n")
     } else {
-        say("mmapdemo: B2-FAIL jit call returned ")
+        say("mmapdemo: JIT-FAIL jit call returned ")
         printUInt(UInt(bitPattern: Int(r)))
         swiftos_putc(0x0A)
         ok = false
@@ -112,7 +112,7 @@ private func b2JitAndWx() -> Bool {
 
     // 4) W^X: mprotect of a live mapping to RWX must fail.
     if swiftos_mprotect(base, len, PROT_R | PROT_W | PROT_X) == 0 {
-        say("mmapdemo: B2-FAIL mprotect ->RWX was allowed (W^X breach)\n")
+        say("mmapdemo: JIT-FAIL mprotect ->RWX was allowed (W^X breach)\n")
         ok = false
     } else {
         say("mmapdemo: WX-OK mprotect ->RWX rejected\n")
@@ -123,7 +123,7 @@ private func b2JitAndWx() -> Bool {
     // 5) W^X: mmap RWX must fail (return 0, no mapping handed out).
     let rwx = swiftos_mmap(len, PROT_R | PROT_W | PROT_X)
     if rwx != 0 {
-        say("mmapdemo: B2-FAIL mmap RWX was allowed (W^X breach)\n")
+        say("mmapdemo: JIT-FAIL mmap RWX was allowed (W^X breach)\n")
         _ = swiftos_munmap(rwx, len)
         ok = false
     } else {
@@ -167,32 +167,32 @@ private func i6FileMunmap() -> Bool {
 
     // 1) motd via mmap_file matches motd via read().
     let motdLen = readPrefix("/etc/motd", &expect, 8)
-    if motdLen <= 0 { say("mmapdemo: I6-FAIL cannot read /etc/motd\n"); return false }
+    if motdLen <= 0 { say("mmapdemo: FILE-FAIL cannot read /etc/motd\n"); return false }
     let (mBase, mSize) = mmapFile("/etc/motd")
-    if mBase == 0 { say("mmapdemo: I6-FAIL mmap_file(/etc/motd) failed\n"); return false }
+    if mBase == 0 { say("mmapdemo: FILE-FAIL mmap_file(/etc/motd) failed\n"); return false }
     let mPtr = UnsafePointer<UInt8>(bitPattern: UInt(mBase))!
     for i in 0..<motdLen where mPtr[i] != expect[i] { ok = false }
-    if !ok { say("mmapdemo: I6-FAIL mmap_file content != read content\n"); return false }
+    if !ok { say("mmapdemo: FILE-FAIL mmap_file content != read content\n"); return false }
     _ = swiftos_munmap(mBase, mSize)
 
     // 2) hostname mapped into the recycled VA must show hostname bytes, not
     //    stale motd bytes demand-filled through a surviving VMA.
     let hostLen = readPrefix("/etc/hostname", &expect, 8)
-    if hostLen <= 0 { say("mmapdemo: I6-FAIL cannot read /etc/hostname\n"); return false }
+    if hostLen <= 0 { say("mmapdemo: FILE-FAIL cannot read /etc/hostname\n"); return false }
     let (hBase, hSize) = mmapFile("/etc/hostname")
-    if hBase == 0 { say("mmapdemo: I6-FAIL mmap_file(/etc/hostname) failed\n"); return false }
+    if hBase == 0 { say("mmapdemo: FILE-FAIL mmap_file(/etc/hostname) failed\n"); return false }
     let hPtr = UnsafePointer<UInt8>(bitPattern: UInt(hBase))!
     for i in 0..<hostLen where hPtr[i] != expect[i] { ok = false }
     _ = swiftos_munmap(hBase, hSize)
-    if !ok { say("mmapdemo: I6-FAIL stale VMA served old file content\n"); return false }
-    say("mmapdemo: I6-OK file munmap drops stale VMA\n")
+    if !ok { say("mmapdemo: FILE-FAIL stale VMA served old file content\n"); return false }
+    say("mmapdemo: FILE-OK file munmap drops stale VMA\n")
 
     // 3) Slot recycling: more map/unmap cycles than the 8-slot VMA table.
     var cycles = 0
     while cycles < 12 {
         let (base, size) = mmapFile("/etc/motd")
         if base == 0 {
-            say("mmapdemo: I6-FAIL vma slots exhausted at cycle ")
+            say("mmapdemo: FILE-FAIL vma slots exhausted at cycle ")
             printUInt(UInt(cycles)); say("\n")
             return false
         }
@@ -201,7 +201,7 @@ private func i6FileMunmap() -> Bool {
         _ = swiftos_munmap(base, size)
         cycles += 1
     }
-    say("mmapdemo: I6-OK file vma slots recycled\n")
+    say("mmapdemo: FILE-OK file vma slots recycled\n")
     return true
 }
 

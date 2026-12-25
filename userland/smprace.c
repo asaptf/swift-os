@@ -9,7 +9,7 @@
 // and tmpfs (create/write/read/unlink), and the pipe pool (pipe/dup/close).
 //
 // The point is to put MORE THAN ONE CPU inside those locked paths at the same
-// instant, which a CPU0-only userland stress (s4stress/satstress) cannot do.
+// instant, which a CPU0-only userland stress (resourcestress/satstress) cannot do.
 // Correctness is asserted by the kernel after every copy is reaped: the S4a-S4e
 // lock-boundary guards must still be balanced and pmm_free_count must return to
 // its pre-churn baseline (runSmpRaceStressDemo checks both). Each copy also

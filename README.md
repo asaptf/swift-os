@@ -142,11 +142,11 @@ What exists today, in the order it was built:
   discovery metadata, proves future hardware-authority bits stay clear, keeps
   the current device grant metadata-only, transfers an opaque device handle,
   proves the grant moves, stays busy while the service owns it, is reclaimed
-  after exit, and recovers with `C5a OK: restartable driver service recovered
-  over IPC`, `C5b OK: opaque device handle transferred and released`, `C5c OK:
-  virtio-input device grant discovered and matched`, `C5d OK: virtio input
-  discovery metadata surfaced`, `C5e OK: device authority withheld until
-  explicit handoff`, and `C5f OK: device grant rights stayed metadata-only`.
+  after exit, and recovers with `drvsvc: OK: restartable driver service recovered
+  over IPC`, `drvsvc: OK: opaque device handle transferred and released`, `drvsvc: OK:
+  virtio-input device grant discovered and matched`, `drvsvc: OK: virtio input
+  discovery metadata surfaced`, `drvsvc: OK: device authority withheld until
+  explicit handoff`, and `drvsvc: OK: device grant rights stayed metadata-only`.
   The aggregate acceptance gate is `make c5-test`. The real handoff followed in
   C5h–C5j: `/bin/inputd` maps the virtio-input MMIO window through its grant,
   drives the virtqueue from userland, and feeds the tty (`make

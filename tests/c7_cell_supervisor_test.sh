@@ -11,7 +11,7 @@
 #     the faulted generation's accounting reclaimed.
 #   Phase B: a service that crashes immediately is restarted up to the bounded cap (3),
 #     each generation reclaimed, then the supervisor halts the crash loop.
-# The probe prints "C7c OK" only when every step holds. Single-core by default; the
+# The probe prints "cell-supervisor: OK" only when every step holds. Single-core by default; the
 # Makefile target also runs it under -smp 4.
 
 set -u
@@ -25,14 +25,14 @@ guest_login root
 guest_run /bin/cell-supervisor
 
 guest_expect \
-  "C7c probe: gen 1 up, cell=" \
-  "C7c probe: gen 1 faulted (detected exit code " \
-  "C7c probe: gen 2 up, cell=" \
-  "C7c probe: restarted in a fresh CellId" \
-  "C7c probe: gen 1 cell reclaimed, accounting reset" \
-  "C7c probe: crash-loop attempt 1 reclaimed" \
-  "C7c probe: crash-loop attempt 3 reclaimed" \
-  "C7c probe: restart cap reached (3), halting crash loop" \
-  "C7c OK: supervised restart in a fresh cell, accounting reclaimed, bounded crash loop halted"
-guest_forbid "C7c FAIL:"
+  "cell-supervisor: gen 1 up, cell=" \
+  "cell-supervisor: gen 1 faulted (detected exit code " \
+  "cell-supervisor: gen 2 up, cell=" \
+  "cell-supervisor: restarted in a fresh CellId" \
+  "cell-supervisor: gen 1 cell reclaimed, accounting reset" \
+  "cell-supervisor: crash-loop attempt 1 reclaimed" \
+  "cell-supervisor: crash-loop attempt 3 reclaimed" \
+  "cell-supervisor: restart cap reached (3), halting crash loop" \
+  "cell-supervisor: OK: supervised restart in a fresh cell, accounting reclaimed, bounded crash loop halted"
+guest_forbid "cell-supervisor: FAIL:"
 guest_pass "C7c persistent supervisor restarted the service in a fresh cell + bounded the crash loop"

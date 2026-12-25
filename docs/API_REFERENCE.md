@@ -55,9 +55,9 @@ source, then follow its Makefile rule and acceptance test.
 | Raw C syscall and fd behavior | `userland/hello.c`, `userland/fdopsdemo.c` | `userland/lib/syscall.h`, `userland/lib/fs.h`, `pipe`, `poll`, `dup2` | `make boot-test` |
 | Process launch and explicit handles | `userland/argvdemo.c`, `userland/spawndemo.c` | `spawn`, `spawn_handles`, `swiftos_spawn_handle`, handle rights | `make boot-test`, `./tests/spawn_self_exec_test.sh` |
 | Security context and confinement | `userland/securitydemo.c`, `userland/identitydemo.c` | `security_info`, `login`, `confine`, capability bits | `./tests/fs_syscalls_test.sh`, `make boot-test`, `./tests/cap_enforce_test.sh`, `./tests/console_login_test.sh` |
-| IPC endpoint and handle transfer | `userland/c4b_sockxfer.c` | `endpoint_create`, `ipc_send`, `ipc_recv`, transfer rights | `./tests/ipc_socket_transfer_test.sh` |
+| IPC endpoint and handle transfer | `userland/ipc_sockxfer.c` | `endpoint_create`, `ipc_send`, `ipc_recv`, transfer rights | `./tests/ipc_socket_transfer_test.sh` |
 | Synchronous request/reply IPC | `userland/ipc_call_test.c` | `ipc_call`, `ipc_reply_recv`, reply-port correlation | `make ipc-call-test` |
-| Endpoint badges (client tagging) | `userland/qw4_badge.c` | `ipc_badge`, `ipc_recv_badged`, send-capability badge | `make qw4-badge-test` |
+| Endpoint badges (client tagging) | `userland/ipc_badge.c` | `ipc_badge`, `ipc_recv_badged`, send-capability badge | `make qw4-badge-test` |
 | Opaque device discovery and grants | `userland/drvsvcdemo.c`, `userland/drvinputd.c` | `device_discover`, `device_claim`, `device_info`, endpoint handle transfer | `make c5-device-authority-test` |
 | Cells: isolate + supervise a service | `userland/cell-supervisor.swift`, `userland/cell-kv-supervisor.swift` | `cell_create` (root + page/handle caps), `cell_spawn`, `cell_stat`, `cell_pids`, `cell_destroy` | `make c6-cell-service-test`, `make c7-cell-supervisor-test`, `make c7-cell-realservice-test` |
 | UDP or TCP service | `userland/udpecho.swift`, `userland/tcpecho.swift`, `userland/httpd.swift` | socket helpers, `swiftos_bind`, `swiftos_accept`, `swiftos_poll` | `./tests/udp_echo_test.sh`, `./tests/tcp_echo_test.sh`, `./tests/httpd_test.sh` |

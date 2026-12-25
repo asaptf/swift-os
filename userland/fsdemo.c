@@ -63,50 +63,46 @@ int main(void) {
 
     // C3: confine FS access to /etc and prove path operations cannot escape it.
     if (confine("/etc") != 0) {
-        puts_raw("C3-SCOPE-CONFINE-FAIL\n");
+        puts_raw("CONFINE-SETUP-FAIL\n");
         return 1;
     }
     int cin = open("/etc/motd", O_RDONLY);
     if (cin >= 0) {
         puts_raw("CONFINE-IN-OK\n");
-        puts_raw("C3-SCOPE-IN-OK\n");
         close(cin);
     } else {
         puts_raw("CONFINE-IN-FAIL\n");
-        puts_raw("C3-SCOPE-IN-FAIL\n");
         return 1;
     }
     int cout = open("/bin/ps", O_RDONLY);
     if (cout == -13) {
-        puts_raw("CONFINE-OUT-OK\n");
-        puts_raw("C3-SCOPE-OPEN-OUT-OK err=-13\n");
+        puts_raw("CONFINE-OPEN-OUT-OK err=-13\n");
     } else {
-        puts_raw("CONFINE-OUT-LEAK\n");
-        puts_raw("C3-SCOPE-OPEN-OUT-LEAK\n");
+        puts_raw("CONFINE-OPEN-OUT-LEAK\n");
         if (cout >= 0) close(cout);
         return 1;
     }
     if (stat("/bin/ps", &st) == -13) {
-        puts_raw("C3-SCOPE-STAT-OUT-OK err=-13\n");
+        puts_raw("CONFINE-STAT-OUT-OK err=-13\n");
     } else {
-        puts_raw("C3-SCOPE-STAT-OUT-LEAK\n");
+        puts_raw("CONFINE-STAT-OUT-LEAK\n");
         return 1;
     }
     if (confine("/") == -13) {
-        puts_raw("C3-SCOPE-WIDEN-OK err=-13\n");
+        puts_raw("CONFINE-WIDEN-OK err=-13\n");
     } else {
-        puts_raw("C3-SCOPE-WIDEN-LEAK\n");
+        puts_raw("CONFINE-WIDEN-LEAK\n");
         return 1;
     }
-    int created = open("/tmp/c3-out", O_WRONLY | O_CREAT);
+    int created = open("/tmp/confine-out", O_WRONLY | O_CREAT);
     if (created == -13) {
-        puts_raw("C3-SCOPE-CREATE-OUT-OK err=-13\n");
+        puts_raw("CONFINE-CREATE-OUT-OK err=-13\n");
     } else {
-        puts_raw("C3-SCOPE-CREATE-OUT-LEAK\n");
+        puts_raw("CONFINE-CREATE-OUT-LEAK\n");
         if (created >= 0) close(created);
         return 1;
     }
-    puts_raw("C3-SCOPE-OK\n");
+    puts_raw("CONFINE-OK\n");
 
     return 0;
 }

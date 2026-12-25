@@ -504,7 +504,7 @@ W int mkfifo(const char *path, mode_t mode) { (void)path; (void)mode; errno = EN
 W int uname(struct utsname *u) {
     if (!u) { errno = EFAULT; return -1; }
     strcpy(u->sysname, "swift-os"); strcpy(u->nodename, "swiftos");
-    strcpy(u->release, "0.1"); strcpy(u->version, "M8"); strcpy(u->machine, "aarch64");
+    strcpy(u->release, "0.1"); strcpy(u->version, "#1"); strcpy(u->machine, "aarch64");
     return 0;
 }
 W int clearenv(void) { if (environ) environ[0] = 0; return 0; }

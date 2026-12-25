@@ -10818,3 +10818,22 @@ The kernel now starts init and nothing else. What the demo proved has its own te
 Tests log in through `console_login` in `tests/lib/console_login.sh`. It gives up at once when
 the kernel panics or QEMU is gone. `run_qemu_harness.sh` retries a boot that never reached the
 login prompt, as it did for the demo prompt.
+
+### Programs and log lines are named by what they do (2026-12-25)
+
+Log lines, names and comments in the kernel and in `userland/` carried the code of the
+milestone that added them (`S4a OK`, `C7d probe`, `pmmS4aConcurrencySelfTest`). They now say what
+the code does, and `kernel-style-test` refuses new ones. The entries above keep the old words. A
+program prints its own name where it printed a code: `C6a OK:` is `cellstatprobe: OK:`.
+
+Five programs had a code for a name:
+
+| Was | Is |
+| --- | --- |
+| `/bin/c4b-sockxfer` | `/bin/ipc-sockxfer` |
+| `/bin/qw2-ipc` | `/bin/ipc-blocking` |
+| `/bin/qw4-badge` | `/bin/ipc-badge` |
+| `/bin/qw5-rightsxfer` | `/bin/ipc-rights` |
+| `/bin/s4stress` | `/bin/resourcestress` |
+
+`uname` reported the version `M8`; it reports `#1`.

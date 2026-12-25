@@ -92,7 +92,7 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line '/bin/llm'
-await "LM2: matmul pool workers=" 90 || drive_fail "LM2 pool banner missing"
+await "matmul pool: workers=" 90 || drive_fail "LM2 pool banner missing"
 await "llm: done" 360 || drive_fail "llm did not finish generating"
 
 send_line 'echo BACK-IN-SHELL'
@@ -107,7 +107,7 @@ fail() { echo "FAIL: $1" >&2; ok=0; }
 
 grep -qF "CPUs that run processes" <<<"$CLEAN" \
   || fail "processes do not run on every CPU"
-grep -qE "LM2: matmul pool workers=[2-9]" <<<"$CLEAN" \
+grep -qE "matmul pool: workers=[2-9]" <<<"$CLEAN" \
   || fail "matmul pool did not start with multiple workers"
 grep -qF "there was a little girl named Lily" <<<"$CLEAN" \
   || fail "generated story does not match the llama2.c reference"
@@ -118,7 +118,7 @@ grep -qE "llm: [0-9]+ tokens in [0-9]+ ms" <<<"$CLEAN" \
 grep -qF "BACK-IN-SHELL" <<<"$CLEAN" || fail "did not return to a working shell"
 
 if [[ "$ok" -eq 1 ]]; then
-  WORKERS="$(grep -oE 'LM2: matmul pool workers=[0-9]+' <<<"$CLEAN" | head -1)"
+  WORKERS="$(grep -oE 'matmul pool: workers=[0-9]+' <<<"$CLEAN" | head -1)"
   TPS="$(grep -oE '\([0-9]+ tok/s\)' <<<"$CLEAN" | head -1)"
   echo "PASS: LM2 multi-thread matmul under -smp $SMP_CPU_COUNT ($WORKERS) ${TPS:+$TPS}, golden output intact"
   exit 0

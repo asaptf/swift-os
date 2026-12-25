@@ -26,9 +26,9 @@ guest_run /bin/svc-supervisor
 
 guest_expect \
   "svc-input: device grant accepted gen 2" \
-  "C5h OK: MMIO 0x" \
+  "svc-input: MMIO 0x" \
   "mapped from userland, MAGIC verified" \
-  "LA1 OK: persistent supervisor + Swift userland service over name-registry grant"
+  "svc-supervisor: OK: persistent supervisor + Swift userland service over name-registry grant"
 guest_forbid \
   "svc-input: device info mismatch" \
   "svc-input: device_mmap failed" \

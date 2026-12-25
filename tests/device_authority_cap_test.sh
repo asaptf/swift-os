@@ -65,7 +65,7 @@ console_login guest "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 grep -qF "session: principal=3 session=3 caps=2" "$LOG" \
   || drive_fail "guest did not log in with the restricted context"
 send_line '/bin/deviceauthdemo'
-await "C5g OK: non-console principal cannot discover or claim device grants" 60 \
+await "deviceauthdemo: OK: non-console principal cannot discover or claim device grants" 60 \
   || drive_fail "device authority capability probe did not finish cleanly"
 send_line 'exit'
 await "init: session ended" 60 || true
@@ -80,7 +80,7 @@ for marker in \
   "session: principal=3 session=3 caps=2" \
   "DEVICE-AUTH-DISCOVER-DENY-OK err=-13" \
   "DEVICE-AUTH-CLAIM-DENY-OK err=-13" \
-  "C5g OK: non-console principal cannot discover or claim device grants"; do
+  "deviceauthdemo: OK: non-console principal cannot discover or claim device grants"; do
   grep -qF "$marker" <<<"$clean" || { echo "FAIL: missing marker: $marker" >&2; ok=0; }
 done
 

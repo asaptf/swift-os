@@ -9,7 +9,7 @@
 # anon mmap is ALSO refused (cross-path), and the supervisor asserts cell_stat's
 # residentPages stays <= cap. An uncapped (global) member — the supervisor itself —
 # grows well past the cap pages, proving the guard is a no-op for the common case.
-# The probe prints "C7a OK" only when every step holds. Single-core by default; the
+# The probe prints "cellgrowprobe: OK" only when every step holds. Single-core by default; the
 # Makefile target also runs it under -smp 4.
 
 set -u
@@ -23,11 +23,11 @@ guest_login root
 guest_run /bin/cellgrowprobe
 
 guest_expect \
-  "C7a probe: created cell=" \
+  "cellgrowprobe: created cell=" \
   "CELLGROWER: sbrk refused at the cap" \
   "CELLGROWER: mmap also refused (cross-path)" \
-  "C7a probe: cell residentPages within cap (intra-member cap enforced)" \
-  "C7a probe: uncapped global member unaffected by the cell cap" \
-  "C7a OK: intra-member resident-page cap enforced, uncapped growth unaffected"
-guest_forbid "C7a FAIL:" "CELLGROWER FAIL:"
+  "cellgrowprobe: cell residentPages within cap (intra-member cap enforced)" \
+  "cellgrowprobe: uncapped global member unaffected by the cell cap" \
+  "cellgrowprobe: OK: intra-member resident-page cap enforced, uncapped growth unaffected"
+guest_forbid "cellgrowprobe: FAIL:" "CELLGROWER FAIL:"
 guest_pass "C7a intra-member resident-page cap enforced (sbrk + mmap), uncapped growth unaffected"

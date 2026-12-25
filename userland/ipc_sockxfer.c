@@ -1,4 +1,4 @@
-// c4b_sockxfer.c — C4b socket-handle transfer smoke.
+// ipc_sockxfer.c — C4b socket-handle transfer smoke.
 //
 // The parent creates and binds a UDP socket after fork, moves that socket handle
 // over a C4 endpoint, and the child receives/echoes a host datagram through the
@@ -9,7 +9,7 @@
 
 #define AF_INET 2
 #define SOCK_DGRAM 2
-#define C4B_PORT 5566
+#define ECHO_PORT 5566
 #define ERR_BADFD (-9)
 
 int puts_raw(const char *s);
@@ -67,13 +67,13 @@ static long udp_recvfrom(int fd, void *buf, unsigned long cap,
 int main(void) {
     int ep[2];
     if (endpoint_create(ep) != 0) {
-        puts_raw("c4b-sockxfer: endpoint_create failed\n");
+        puts_raw("ipc-sockxfer: endpoint_create failed\n");
         return 1;
     }
 
     int pid = fork();
     if (pid < 0) {
-        puts_raw("c4b-sockxfer: fork failed\n");
+        puts_raw("ipc-sockxfer: fork failed\n");
         return 1;
     }
 
@@ -83,27 +83,27 @@ int main(void) {
         int sock = -1;
         long cn = ipc_recv(ep[1], ctrl, sizeof(ctrl), &sock);
         if (cn != 4 || !streq_n(ctrl, "SOCK", 4) || sock < 0) {
-            puts_raw("c4b-sockxfer: child did not receive socket handle\n");
+            puts_raw("ipc-sockxfer: child did not receive socket handle\n");
             return 1;
         }
-        puts_raw("C4B-SOCKET-XFER-RECV\n");
+        puts_raw("SOCKET-XFER-RECV\n");
 
         char buf[64];
         unsigned int src_ip = 0;
         unsigned short src_port = 0;
         long n = udp_recvfrom(sock, buf, sizeof(buf), &src_ip, &src_port);
         if (n != 8 || !streq_n(buf, "c4b-sock", 8)) {
-            puts_raw("c4b-sockxfer: child recvfrom failed\n");
+            puts_raw("ipc-sockxfer: child recvfrom failed\n");
             return 1;
         }
-        puts_raw("C4B-SOCKET-RECV-OK\n");
+        puts_raw("SOCKET-RECV-OK\n");
 
         long sent = udp_sendto(sock, buf, (unsigned long)n, src_ip, src_port);
         if (sent != n) {
-            puts_raw("c4b-sockxfer: child echo failed\n");
+            puts_raw("ipc-sockxfer: child echo failed\n");
             return 1;
         }
-        puts_raw("C4B-SOCKET-ECHO-OK\n");
+        puts_raw("SOCKET-ECHO-OK\n");
         close(sock);
         close(ep[1]);
         return 42;
@@ -112,18 +112,18 @@ int main(void) {
     close(ep[1]);
     int sock = udp_socket();
     if (sock < 0) {
-        puts_raw("c4b-sockxfer: socket failed\n");
+        puts_raw("ipc-sockxfer: socket failed\n");
         return 1;
     }
-    if (udp_bind(sock, C4B_PORT) != 0) {
-        puts_raw("c4b-sockxfer: bind failed\n");
+    if (udp_bind(sock, ECHO_PORT) != 0) {
+        puts_raw("ipc-sockxfer: bind failed\n");
         close(sock);
         return 1;
     }
-    puts_raw("c4b-sockxfer: listening on 5566\n");
+    puts_raw("ipc-sockxfer: listening on 5566\n");
 
     if (ipc_send(ep[0], "SOCK", 4, sock, SWIFTOS_RIGHTS_ALL_INHERIT) != 0) {
-        puts_raw("c4b-sockxfer: ipc_send socket failed\n");
+        puts_raw("ipc-sockxfer: ipc_send socket failed\n");
         return 1;
     }
 
@@ -132,20 +132,20 @@ int main(void) {
     unsigned short moved_port = 0;
     long moved = udp_recvfrom(sock, &moved_probe, 1, &moved_ip, &moved_port);
     if (moved == ERR_BADFD) {
-        puts_raw("C4B-SOCKET-MOVE-ONLY-OK err=-9\n");
+        puts_raw("SOCKET-MOVE-ONLY-OK err=-9\n");
     } else {
-        puts_raw(moved >= 0 ? "C4B-SOCKET-MOVE-ONLY-LEAK\n"
-                            : "C4B-SOCKET-MOVE-ONLY-FAIL\n");
+        puts_raw(moved >= 0 ? "SOCKET-MOVE-ONLY-LEAK\n"
+                            : "SOCKET-MOVE-ONLY-FAIL\n");
         return 1;
     }
 
     int status = 0;
     int waited = waitpid(pid, &status, 0);
     if (waited != pid || ((status >> 8) & 0xff) != 42) {
-        puts_raw("c4b-sockxfer: child wait failed\n");
+        puts_raw("ipc-sockxfer: child wait failed\n");
         return 1;
     }
     close(ep[0]);
-    puts_raw("C4b OK: endpoint IPC moved socket handle safely\n");
+    puts_raw("ipc-sockxfer: OK: endpoint IPC moved socket handle safely\n");
     return 0;
 }

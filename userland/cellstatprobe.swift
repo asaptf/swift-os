@@ -13,7 +13,7 @@
 //   4. closes the pipe so the children hit EOF and exit, reaps them;
 //   5. re-reads cell_stat and asserts the process count is back to baseline —
 //      a reaped process's charge is removed from the domain.
-// The boot test (tests/c6_cell_accounting_test.sh) asserts on the "C6a OK" marker.
+// The boot test (tests/c6_cell_accounting_test.sh) asserts on the "cellstatprobe: OK" marker.
 
 private let globalCellRaw: UInt32 = 1   // matches kernel globalCell = CellId(raw: 1)
 private let childCount = 3
@@ -35,7 +35,7 @@ private func putUInt(_ value: UInt) {
 }
 
 private func report(_ label: StaticString, _ s: swiftos_cell_stat) {
-    swiftos_puts("C6a probe: ")
+    swiftos_puts("cellstatprobe: ")
     label.withUTF8Buffer { buf in
         for b in buf { swiftos_putc(b) }
     }
@@ -67,7 +67,7 @@ func main(_ argc: Int32,
     // end until the parent closes the write end, then they hit EOF and exit.
     var fds = [Int32](repeating: -1, count: 2)
     if fds.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C6a FAIL: pipe() failed\n")
+        swiftos_puts("cellstatprobe: FAIL: pipe() failed\n")
         return 1
     }
     let rfd = fds[0]
@@ -77,7 +77,7 @@ func main(_ argc: Int32,
     for i in 0..<childCount {
         let pid = swiftos_fork()
         if pid < 0 {
-            swiftos_puts("C6a FAIL: fork() failed\n")
+            swiftos_puts("cellstatprobe: FAIL: fork() failed\n")
             return 1
         }
         if pid == 0 {
@@ -97,13 +97,13 @@ func main(_ argc: Int32,
 
     var ok = true
     if live.processes != base.processes + UInt32(childCount) {
-        swiftos_puts("C6a FAIL: process count did not grow by N\n"); ok = false
+        swiftos_puts("cellstatprobe: FAIL: process count did not grow by N\n"); ok = false
     }
     if live.resident_pages <= base.resident_pages {
-        swiftos_puts("C6a FAIL: resident pages did not grow\n"); ok = false
+        swiftos_puts("cellstatprobe: FAIL: resident pages did not grow\n"); ok = false
     }
     if live.handles <= base.handles {
-        swiftos_puts("C6a FAIL: handle count did not grow\n"); ok = false
+        swiftos_puts("cellstatprobe: FAIL: handle count did not grow\n"); ok = false
     }
 
     // Release the barrier: closing both ends in the parent makes every child's
@@ -118,11 +118,11 @@ func main(_ argc: Int32,
     let after = readCell()
     report("after-reap", after)
     if after.processes != base.processes {
-        swiftos_puts("C6a FAIL: reaped children still charged to the cell\n"); ok = false
+        swiftos_puts("cellstatprobe: FAIL: reaped children still charged to the cell\n"); ok = false
     }
 
     if ok {
-        swiftos_puts("C6a OK: per-cell accounting tracks live processes and reclaims reaped charge\n")
+        swiftos_puts("cellstatprobe: OK: per-cell accounting tracks live processes and reclaims reaped charge\n")
         return 0
     }
     return 1

@@ -7,7 +7,7 @@
 # growth (ENOMEM), enumerate the live members by tag (cell_pids), prove cell_destroy
 # is refused while members live (EBUSY), then release the members (pipe barrier
 # EOF), reap them, free the CellId (cell_destroy), and prove the CellId is reusable
-# + the stale handle is rejected. The probe prints "C6d OK" only when every step
+# + the stale handle is rejected. The probe prints "cellcapprobe: OK" only when every step
 # holds. Single-core by default; the Makefile target also runs it under -smp 4.
 
 set -u
@@ -21,13 +21,13 @@ guest_login root
 guest_run /bin/cellcapprobe
 
 guest_expect \
-  "C6d probe: created cell=" \
+  "cellcapprobe: created cell=" \
   "cap refused further growth=yes" \
-  "C6d probe: cell_pids enumerated " \
-  "C6d probe: destroy refused while members live (EBUSY)" \
-  "C6d probe: cell destroyed, accounting reclaimed" \
-  "C6d probe: CellId reusable (re-created cell=" \
-  "C6d probe: stale handle to destroyed cell rejected" \
-  "C6d OK: page cap enforced, members enumerated, cell torn down and CellId reclaimed"
-guest_forbid "C6d FAIL:"
+  "cellcapprobe: cell_pids enumerated " \
+  "cellcapprobe: destroy refused while members live (EBUSY)" \
+  "cellcapprobe: cell destroyed, accounting reclaimed" \
+  "cellcapprobe: CellId reusable (re-created cell=" \
+  "cellcapprobe: stale handle to destroyed cell rejected" \
+  "cellcapprobe: OK: page cap enforced, members enumerated, cell torn down and CellId reclaimed"
+guest_forbid "cellcapprobe: FAIL:"
 guest_pass "C6d cell resident-page cap enforced, members enumerated + torn down, CellId reclaimed"

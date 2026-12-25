@@ -59,13 +59,13 @@ int main(void) {
     if (endpoint_create(write_deny_ep) != 0 ||
         endpoint_create(send_xfer_deny_ep) != 0 ||
         endpoint_create(recv_xfer_deny_ep) != 0) {
-        puts_raw("C4A-ENDPOINT-RIGHTS-SETUP-FAIL\n");
+        puts_raw("ENDPOINT-RIGHTS-SETUP-FAIL\n");
         return 1;
     }
 
     int pending = open("/etc/hostname", O_RDONLY);
     if (pending < 0 || ipc_send(recv_xfer_deny_ep[0], "R", 1, pending, SWIFTOS_RIGHTS_ALL_INHERIT) != 0) {
-        puts_raw("C4A-ENDPOINT-RIGHTS-SETUP-FAIL\n");
+        puts_raw("ENDPOINT-RIGHTS-SETUP-FAIL\n");
         return 1;
     }
 
@@ -83,7 +83,7 @@ int main(void) {
     long endpoint_status = spawn_handles("/bin/argvdemo", endpoint_argv,
                                          endpoint_handles,
                                          sizeof(endpoint_handles) / sizeof(endpoint_handles[0]));
-    print_status("spawndemo: C4A endpoint rights child exit status ", endpoint_status);
+    print_status("spawndemo: endpoint rights child exit status ", endpoint_status);
     close(write_deny_ep[0]);
     close(write_deny_ep[1]);
     close(send_xfer_deny_ep[0]);

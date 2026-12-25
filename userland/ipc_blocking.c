@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// qw2_ipc.c — QW2 blocking IPC acceptance fixture.
+// ipc_blocking.c — QW2 blocking IPC acceptance fixture.
 //
 // Scenario 1 (recv parks, sender wakes): parent creates an endpoint, forks a
-// child. The child prints QW2-RECV-PARKED and calls ipc_recv on the empty
+// child. The child prints RECV-PARKED and calls ipc_recv on the empty
 // endpoint — it must block until the parent sends. The parent sleeps ~200 ms
 // (enough for the child to park), sends "hello" (5 bytes), and the child
-// receives and prints QW2-RECV-OK 5.
+// receives and prints RECV-OK 5.
 //
 // Scenario 2 (EOF wake): parent creates a second endpoint, forks another
 // child. The child closes its own copy of the send end (so only the parent
 // holds it), then parks on ipc_recv. The parent closes the send end; sendRefs
 // reaches 0 and the parked receiver wakes with errPipe (-32), which the child
-// reports as QW2-EOF-OK.
+// reports as EOF-OK.
 //
-// Emitting QW2 OK at the end signals full acceptance.
+// Emitting ipc-blocking: OK at the end signals full acceptance.
 
 #include "lib/syscall.h"
 
@@ -39,13 +39,13 @@ int main(void) {
     // ---- Scenario 1: child parks on recv, parent sends after delay ----------
     int ep[2];
     if (endpoint_create(ep) != 0) {
-        puts_raw("qw2-ipc: endpoint_create failed\n");
+        puts_raw("ipc-blocking: endpoint_create failed\n");
         return 1;
     }
 
     int child1 = fork();
     if (child1 < 0) {
-        puts_raw("qw2-ipc: fork failed\n");
+        puts_raw("ipc-blocking: fork failed\n");
         return 1;
     }
 
@@ -53,15 +53,15 @@ int main(void) {
         char buf[64];
         int hfd = -1;
         // Print the marker BEFORE the blocking call so the test can observe it.
-        puts_raw("QW2-RECV-PARKED\n");
+        puts_raw("RECV-PARKED\n");
         long n = ipc_recv(ep[1], buf, sizeof(buf), &hfd);
         if (n < 0) {
-            puts_raw("qw2-ipc: ipc_recv failed\n");
+            puts_raw("ipc-blocking: ipc_recv failed\n");
             return 1;
         }
         char nbuf[16];
         fmt_int((int)n, nbuf);
-        puts_raw("QW2-RECV-OK ");
+        puts_raw("RECV-OK ");
         puts_raw(nbuf);
         puts_raw("\n");
         return 0;
@@ -72,7 +72,7 @@ int main(void) {
     sleep_100ms();
     const char msg[] = "hello";
     if (ipc_send(ep[0], msg, 5, -1, SWIFTOS_RIGHTS_ALL_INHERIT) != 0) {
-        puts_raw("qw2-ipc: ipc_send failed\n");
+        puts_raw("ipc-blocking: ipc_send failed\n");
         return 1;
     }
     int st1 = 0;
@@ -81,13 +81,13 @@ int main(void) {
     // ---- Scenario 2: child parks on recv, parent closes send → EOF ----------
     int ep2[2];
     if (endpoint_create(ep2) != 0) {
-        puts_raw("qw2-ipc: endpoint_create 2 failed\n");
+        puts_raw("ipc-blocking: endpoint_create 2 failed\n");
         return 1;
     }
 
     int child2 = fork();
     if (child2 < 0) {
-        puts_raw("qw2-ipc: fork 2 failed\n");
+        puts_raw("ipc-blocking: fork 2 failed\n");
         return 1;
     }
 
@@ -101,9 +101,9 @@ int main(void) {
         long n = ipc_recv(ep2[1], buf2, sizeof(buf2), &hfd2);
         // errPipe = -32 (kernel/vfs/vfs.swift errPipe constant)
         if (n == -32) {
-            puts_raw("QW2-EOF-OK\n");
+            puts_raw("EOF-OK\n");
         } else {
-            puts_raw("qw2-ipc: expected errPipe (-32)\n");
+            puts_raw("ipc-blocking: expected errPipe (-32)\n");
             return 1;
         }
         return 0;
@@ -118,6 +118,6 @@ int main(void) {
     int st2 = 0;
     waitpid(child2, &st2, 0);
 
-    puts_raw("QW2 OK\n");
+    puts_raw("ipc-blocking: OK\n");
     return 0;
 }

@@ -20,16 +20,16 @@ guest_release_input_device
 guest_run /bin/svc-supervisor
 
 guest_expect \
-  "svc-supervisor: LA1 supervisor active" \
+  "svc-supervisor: supervisor active" \
   "svc-supervisor: registered service in name registry" \
   "svc-supervisor: resolved service endpoint via name lookup" \
-  "svc-input: LA1 service ready gen 1" \
+  "svc-input: service ready gen 1" \
   "svc-supervisor: service exited; restarting next generation" \
-  "svc-input: LA1 service ready gen 2" \
+  "svc-input: service ready gen 2" \
   "svc-input: device grant accepted gen 2" \
   "svc-supervisor: device grant transferred via IPC" \
   "svc-supervisor: device grant reclaimed" \
-  "LA1 OK: persistent supervisor + Swift userland service over name-registry grant"
+  "svc-supervisor: OK: persistent supervisor + Swift userland service over name-registry grant"
 guest_forbid \
   "svc-input: invalid generation" \
   "svc-input: device handle missing" \

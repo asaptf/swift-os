@@ -9,7 +9,7 @@
 # the handle constructor, not just at spawn); the supervisor asserts cell_stat's
 # handles stays <= cap. An uncapped (global) member — the supervisor itself — opens
 # well past `cap` handles unaffected, proving the guard is a no-op for the common
-# case. The probe prints "C7b OK" only when every step holds. Single-core by
+# case. The probe prints "cellhandleprobe: OK" only when every step holds. Single-core by
 # default; the Makefile target also runs it under -smp 4.
 
 set -u
@@ -23,10 +23,10 @@ guest_login root
 guest_run /bin/cellhandleprobe
 
 guest_expect \
-  "C7b probe: created cell=" \
+  "cellhandleprobe: created cell=" \
   "CELLOPENER: open refused at the cap (EMFILE)" \
-  "C7b probe: cell handles within cap (intra-member cap enforced)" \
-  "C7b probe: uncapped global member unaffected by the cell cap" \
-  "C7b OK: per-cell handle cap enforced, uncapped growth unaffected"
-guest_forbid "C7b FAIL:" "CELLOPENER FAIL:"
+  "cellhandleprobe: cell handles within cap (intra-member cap enforced)" \
+  "cellhandleprobe: uncapped global member unaffected by the cell cap" \
+  "cellhandleprobe: OK: per-cell handle cap enforced, uncapped growth unaffected"
+guest_forbid "cellhandleprobe: FAIL:" "CELLOPENER FAIL:"
 guest_pass "C7b per-cell handle cap enforced (EMFILE), uncapped growth unaffected"

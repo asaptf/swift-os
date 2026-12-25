@@ -121,16 +121,16 @@ func main(_ argc: Int32,
     var outPipe = [Int32](repeating: -1, count: 2)
     if inPipe.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 ||
        outPipe.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C7d FAIL: pipe() failed\n"); return 1
+        swiftos_puts("cell-kv-supervisor: FAIL: pipe() failed\n"); return 1
     }
     var cell1: UInt32 = 0
     let cellFd1 = swiftos_cell_create("/tmp", pageCap, handleCap, &cell1)
-    if cellFd1 < 0 || cell1 < 2 { swiftos_puts("C7d FAIL: cell_create failed\n"); return 1 }
+    if cellFd1 < 0 || cell1 < 2 { swiftos_puts("cell-kv-supervisor: FAIL: cell_create failed\n"); return 1 }
 
     let pid1 = spawnKV(cellFd: cellFd1, stdinRead: inPipe[0], stdoutWrite: outPipe[1])
-    if pid1 <= 0 { swiftos_puts("C7d FAIL: cell_spawn /bin/kv failed\n"); return 1 }
+    if pid1 <= 0 { swiftos_puts("cell-kv-supervisor: FAIL: cell_spawn /bin/kv failed\n"); return 1 }
     _ = swiftos_close(inPipe[0]); _ = swiftos_close(outPipe[1]) // the service owns its ends
-    swiftos_puts("C7d probe: gen 1 /bin/kv up in cell=")
+    swiftos_puts("cell-kv-supervisor: gen 1 /bin/kv up in cell=")
     putUInt(UInt(cell1)); swiftos_puts(" root=/tmp\n")
 
     // Real client round-trip against the cell-hosted service. kv reads one line per
@@ -140,22 +140,22 @@ func main(_ argc: Int32,
     let set1 = awaitToken(outPipe[0], "OK")
     writeStr(inPipe[1], "GET greeting\n")
     if set1 && awaitToken(outPipe[0], "c7d-real-value") {
-        swiftos_puts("C7d probe: round-trip OK (GET returned the stored value)\n")
+        swiftos_puts("cell-kv-supervisor: round-trip OK (GET returned the stored value)\n")
     } else {
-        swiftos_puts("C7d FAIL: no round-trip from the cell-hosted kv\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: no round-trip from the cell-hosted kv\n"); ok = false
     }
 
     // Isolation + accounting: the service holds only its granted handles (within the
     // cap) and is charged to its cell.
     let s1 = statOf(cell1)
-    swiftos_puts("C7d probe: cell_stat processes=")
+    swiftos_puts("cell-kv-supervisor: cell_stat processes=")
     putUInt(UInt(s1.procs)); swiftos_puts(" handles=")
     putUInt(UInt(s1.handles)); swiftos_putc(0x0A)
-    if s1.procs != 1 { swiftos_puts("C7d FAIL: service not charged to its cell\n"); ok = false }
+    if s1.procs != 1 { swiftos_puts("cell-kv-supervisor: FAIL: service not charged to its cell\n"); ok = false }
     if s1.handles > Int(handleCap) {
-        swiftos_puts("C7d FAIL: service handles exceeded the cap\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: service handles exceeded the cap\n"); ok = false
     } else {
-        swiftos_puts("C7d probe: service isolated (handles within cap)\n")
+        swiftos_puts("cell-kv-supervisor: service isolated (handles within cap)\n")
     }
 
     // ---- Fault + supervised restart in a FRESH cell -------------------------
@@ -164,7 +164,7 @@ func main(_ argc: Int32,
     var st1: Int32 = 0
     _ = swiftos_waitpid(Int32(pid1), &st1)
     _ = swiftos_close(outPipe[0])
-    swiftos_puts("C7d probe: gen 1 exited, supervisor detected it\n")
+    swiftos_puts("cell-kv-supervisor: gen 1 exited, supervisor detected it\n")
 
     // Restart in a fresh cell BEFORE reclaiming the old one, so the CellId differs.
     var in2 = [Int32](repeating: -1, count: 2)
@@ -173,14 +173,14 @@ func main(_ argc: Int32,
     _ = out2.withUnsafeMutableBufferPointer { swiftos_pipe($0.baseAddress) }
     var cell2: UInt32 = 0
     let cellFd2 = swiftos_cell_create("/tmp", pageCap, handleCap, &cell2)
-    if cellFd2 < 0 || cell2 < 2 { swiftos_puts("C7d FAIL: restart cell_create failed\n"); return 1 }
+    if cellFd2 < 0 || cell2 < 2 { swiftos_puts("cell-kv-supervisor: FAIL: restart cell_create failed\n"); return 1 }
     let pid2 = spawnKV(cellFd: cellFd2, stdinRead: in2[0], stdoutWrite: out2[1])
-    if pid2 <= 0 { swiftos_puts("C7d FAIL: restart spawn failed\n"); return 1 }
+    if pid2 <= 0 { swiftos_puts("cell-kv-supervisor: FAIL: restart spawn failed\n"); return 1 }
     _ = swiftos_close(in2[0]); _ = swiftos_close(out2[1])
     if cell2 == cell1 {
-        swiftos_puts("C7d FAIL: restart reused the old CellId\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: restart reused the old CellId\n"); ok = false
     } else {
-        swiftos_puts("C7d probe: gen 2 /bin/kv restarted in a fresh cell=")
+        swiftos_puts("cell-kv-supervisor: gen 2 /bin/kv restarted in a fresh cell=")
         putUInt(UInt(cell2)); swiftos_putc(0x0A)
     }
 
@@ -188,25 +188,25 @@ func main(_ argc: Int32,
     // new process, not the old one: GET of the gen-1 key returns "(nil)".
     writeStr(in2[1], "GET greeting\n")
     if awaitToken(out2[0], "(nil)") {
-        swiftos_puts("C7d probe: restarted service has fresh state (GET -> (nil))\n")
+        swiftos_puts("cell-kv-supervisor: restarted service has fresh state (GET -> (nil))\n")
     } else {
-        swiftos_puts("C7d FAIL: restarted service did not start fresh\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: restarted service did not start fresh\n"); ok = false
     }
     // And it still serves live work.
     writeStr(in2[1], "SET k2 v2\n")
     let set2 = awaitToken(out2[0], "OK")
     writeStr(in2[1], "GET k2\n")
     if !(set2 && awaitToken(out2[0], "v2")) {
-        swiftos_puts("C7d FAIL: restarted service did not serve a round-trip\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: restarted service did not serve a round-trip\n"); ok = false
     }
 
     // ---- Reclaim gen 1, then tear down gen 2 --------------------------------
     if swiftos_cell_destroy(cellFd1) != 0 {
-        swiftos_puts("C7d FAIL: could not reclaim the faulted cell\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: could not reclaim the faulted cell\n"); ok = false
     } else if statOf(cell1).procs != 0 {
-        swiftos_puts("C7d FAIL: faulted cell still charged after reclaim\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: faulted cell still charged after reclaim\n"); ok = false
     } else {
-        swiftos_puts("C7d probe: gen 1 cell reclaimed, accounting reset\n")
+        swiftos_puts("cell-kv-supervisor: gen 1 cell reclaimed, accounting reset\n")
     }
 
     _ = swiftos_close(in2[1])
@@ -214,13 +214,13 @@ func main(_ argc: Int32,
     _ = swiftos_waitpid(Int32(pid2), &st2)
     _ = swiftos_close(out2[0])
     if swiftos_cell_destroy(cellFd2) != 0 {
-        swiftos_puts("C7d FAIL: could not tear down gen 2\n"); ok = false
+        swiftos_puts("cell-kv-supervisor: FAIL: could not tear down gen 2\n"); ok = false
     } else {
-        swiftos_puts("C7d probe: gen 2 cell torn down cleanly\n")
+        swiftos_puts("cell-kv-supervisor: gen 2 cell torn down cleanly\n")
     }
 
     if ok {
-        swiftos_puts("C7d OK: a real service (/bin/kv) ran isolated in a supervised cell, restarted in a fresh cell, and tore down cleanly\n")
+        swiftos_puts("cell-kv-supervisor: OK: a real service (/bin/kv) ran isolated in a supervised cell, restarted in a fresh cell, and tore down cleanly\n")
         return 0
     }
     return 1

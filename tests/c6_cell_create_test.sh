@@ -7,7 +7,7 @@
 # (SYS_cell_create), launches /bin/cellchild into it (SYS_cell_spawn) with a pipe
 # barrier, and reads SYS_cell_stat to prove the child is charged to the NEW cell and
 # not to globalCell, then reaps it and proves the charge is reclaimed. The probe
-# prints "C6b OK: ..." only when every assertion holds. Single-core by default; the
+# prints "cellcreateprobe: OK: ..." only when every assertion holds. Single-core by default; the
 # Makefile target also runs it under -smp 4.
 
 set -u
@@ -21,11 +21,11 @@ guest_login root
 guest_run /bin/cellcreateprobe
 
 guest_expect \
-  "C6b probe: spawn into non-cell fd refused (authority by handle)" \
-  "C6b probe: created cell=" \
+  "cellcreateprobe: spawn into non-cell fd refused (authority by handle)" \
+  "cellcreateprobe: created cell=" \
   "CELLCHILD: alive in cell" \
-  "C6b probe: with-child" \
-  "C6b probe: after-reap" \
-  "C6b OK: cell created, child charged to it (not globalCell), and reclaimed on reap"
-guest_forbid "C6b FAIL:"
+  "cellcreateprobe: with-child" \
+  "cellcreateprobe: after-reap" \
+  "cellcreateprobe: OK: cell created, child charged to it (not globalCell), and reclaimed on reap"
+guest_forbid "cellcreateprobe: FAIL:"
 guest_pass "C6b cell created, child charged to the new cell (not globalCell), reclaimed on reap"

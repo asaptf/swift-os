@@ -776,33 +776,33 @@ make c5-device-authority-test
 Expected serial markers include:
 
 ```text
-drvsvc: C5a supervisor starting
+drvsvc: supervisor starting
 drvsvc: generation 1 ready
 drvsvc: generation 1 event
 drvsvc: generation 1 stopped
 drvsvc: generation 2 ready
 drvsvc: generation 2 event
-drvsvc: C5c device manifest matched
-drvsvc: C5c discovery exhausted
-drvsvc: C5d virtio-input metadata discovered
-drvsvc: C5b device grant claimed
-drvsvc: C5c virtio-input grant matched
-drvsvc: C5b device grant moved
-drvinputd: C5b device grant accepted
-drvinputd: C5c virtio-input grant accepted
-drvsvc: C5b device busy while service owns grant
+drvsvc: device manifest matched
+drvsvc: discovery exhausted
+drvsvc: virtio-input metadata discovered
+drvsvc: device grant claimed
+drvsvc: virtio-input grant matched
+drvsvc: device grant moved
+drvinputd: device grant accepted
+drvinputd: virtio-input grant accepted
+drvsvc: device busy while service owns grant
 drvsvc: generation 2 stopped
-drvsvc: C5b device grant reclaimed
-C5a OK: restartable driver service recovered over IPC
-C5b OK: opaque device handle transferred and released
-C5c OK: virtio-input device grant discovered and matched
-C5d OK: virtio input discovery metadata surfaced
-C5e OK: device authority withheld until explicit handoff
+drvsvc: device grant reclaimed
+drvsvc: OK: restartable driver service recovered over IPC
+drvsvc: OK: opaque device handle transferred and released
+drvsvc: OK: virtio-input device grant discovered and matched
+drvsvc: OK: virtio input discovery metadata surfaced
+drvsvc: OK: device authority withheld until explicit handoff
 ```
 
 The broad headless boot path exercises the same lifecycle through
 `pseudo-input.0` and should instead print
-`C5c OK: device discovery manifest matched pseudo input`.
+`drvsvc: OK: device discovery manifest matched pseudo input`.
 
 If the test fails, keep the serial tail printed by
 `tests/driver_service_test.sh`. A marker such as `drvinputd: missing endpoint

@@ -8,7 +8,7 @@
 //   3. a child launched into that cell (/bin/cellnschild) is confined: a file
 //      inside /www resolves, but /etc and the global root are refused — the child
 //      exits 0 only if every namespace check held.
-// The boot test (tests/c6_cell_namespace_test.sh) asserts on the "C6c OK" marker.
+// The boot test (tests/c6_cell_namespace_test.sh) asserts on the "cellnsprobe: OK" marker.
 
 private let rightWrite: UInt32 = 1 << 1
 
@@ -60,37 +60,37 @@ func main(_ argc: Int32,
     // 1. Default cell is unconfined: the supervisor (globalCell) can reach /etc.
     let f = swiftos_open("/etc/motd", 0)
     if f < 0 {
-        swiftos_puts("C6c FAIL: default cell was unexpectedly confined\n")
+        swiftos_puts("cellnsprobe: FAIL: default cell was unexpectedly confined\n")
         return 1
     }
     _ = swiftos_close(f)
-    swiftos_puts("C6c probe: default cell unconfined (/etc/motd readable)\n")
+    swiftos_puts("cellnsprobe: default cell unconfined (/etc/motd readable)\n")
 
     // 2. Create a cell rooted at /www.
     var cell: UInt32 = 0
     let cellFd = swiftos_cell_create("/www", 0, 0, &cell)
     if cellFd < 0 || cell < 2 {
-        swiftos_puts("C6c FAIL: cell_create(/www) did not return a fresh cell + handle\n")
+        swiftos_puts("cellnsprobe: FAIL: cell_create(/www) did not return a fresh cell + handle\n")
         return 1
     }
-    swiftos_puts("C6c probe: created cell=")
+    swiftos_puts("cellnsprobe: created cell=")
     putUInt(UInt(cell))
     swiftos_puts(" rooted at /www\n")
 
     // 3. Launch the child into the cell and require a clean (exit 0) namespace report.
     let childPid = spawnChildIntoCell(cellFd: cellFd)
     if childPid <= 0 {
-        swiftos_puts("C6c FAIL: cell_spawn into the rooted cell failed\n")
+        swiftos_puts("cellnsprobe: FAIL: cell_spawn into the rooted cell failed\n")
         return 1
     }
     var status: Int32 = 0
     _ = swiftos_waitpid(Int32(childPid), &status)
     let exitCode = (Int(status) >> 8) & 0xff
     if exitCode != 0 {
-        swiftos_puts("C6c FAIL: child reported a namespace violation\n")
+        swiftos_puts("cellnsprobe: FAIL: child reported a namespace violation\n")
         return 1
     }
 
-    swiftos_puts("C6c OK: cell namespace root confined the child; default cell unconfined\n")
+    swiftos_puts("cellnsprobe: OK: cell namespace root confined the child; default cell unconfined\n")
     return 0
 }

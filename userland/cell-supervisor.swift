@@ -161,9 +161,9 @@ func main(_ argc: Int32,
 
     // ---- Phase A: supervised restart recovery -------------------------------
     guard let gen1 = bringUp() else {
-        swiftos_puts("C7c FAIL: could not bring gen 1 up\n"); return 1
+        swiftos_puts("cell-supervisor: FAIL: could not bring gen 1 up\n"); return 1
     }
-    swiftos_puts("C7c probe: gen 1 up, cell=")
+    swiftos_puts("cell-supervisor: gen 1 up, cell=")
     putUInt(UInt(gen1.cellRaw)); swiftos_putc(0x0A)
 
     // Fault gen 1: the service exits non-zero on "die"; the supervisor detects it.
@@ -171,34 +171,34 @@ func main(_ argc: Int32,
     var st1: Int32 = 0
     _ = swiftos_waitpid(gen1.pid, &st1)
     let code1 = (Int(st1) >> 8) & 0xff
-    swiftos_puts("C7c probe: gen 1 faulted (detected exit code ")
+    swiftos_puts("cell-supervisor: gen 1 faulted (detected exit code ")
     putUInt(UInt(code1)); swiftos_puts(")\n")
 
     // FDIR: restart in a FRESH cell BEFORE reclaiming the faulted one, so the new
     // generation provably gets a different CellId (the supervisor never recycles the
     // faulted domain's tag under a live successor).
     guard let gen2 = bringUp() else {
-        swiftos_puts("C7c FAIL: could not restart gen 2\n")
+        swiftos_puts("cell-supervisor: FAIL: could not restart gen 2\n")
         _ = teardownCell(gen1.cellFd, gen1.cellRaw); return 1
     }
-    swiftos_puts("C7c probe: gen 2 up, cell=")
+    swiftos_puts("cell-supervisor: gen 2 up, cell=")
     putUInt(UInt(gen2.cellRaw)); swiftos_putc(0x0A)
     if gen2.cellRaw == gen1.cellRaw {
-        swiftos_puts("C7c FAIL: restart reused the faulted CellId\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: restart reused the faulted CellId\n"); ok = false
     } else {
-        swiftos_puts("C7c probe: restarted in a fresh CellId\n")
+        swiftos_puts("cell-supervisor: restarted in a fresh CellId\n")
     }
 
     // Reclaim the faulted generation; its accounting must drop to zero.
     if !teardownCell(gen1.cellFd, gen1.cellRaw) {
-        swiftos_puts("C7c FAIL: could not reclaim the faulted cell\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: could not reclaim the faulted cell\n"); ok = false
     } else if processesIn(gen1.cellRaw) != 0 {
-        swiftos_puts("C7c FAIL: faulted cell still charged after reclaim\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: faulted cell still charged after reclaim\n"); ok = false
     } else {
-        swiftos_puts("C7c probe: gen 1 cell reclaimed, accounting reset\n")
+        swiftos_puts("cell-supervisor: gen 1 cell reclaimed, accounting reset\n")
     }
     if processesIn(gen2.cellRaw) != 1 {
-        swiftos_puts("C7c FAIL: gen 2 service not charged to its fresh cell\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: gen 2 service not charged to its fresh cell\n"); ok = false
     }
     _ = swiftos_close(gen1.cmdSend); _ = swiftos_close(gen1.replyRecv)
 
@@ -208,7 +208,7 @@ func main(_ argc: Int32,
     _ = swiftos_waitpid(gen2.pid, &st2)
     _ = swiftos_close(gen2.cmdSend); _ = swiftos_close(gen2.replyRecv)
     if !teardownCell(gen2.cellFd, gen2.cellRaw) {
-        swiftos_puts("C7c FAIL: could not reclaim gen 2\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: could not reclaim gen 2\n"); ok = false
     }
 
     // ---- Phase B: bounded restart halts a crash loop ------------------------
@@ -220,12 +220,12 @@ func main(_ argc: Int32,
         var raw: UInt32 = 0
         let cellFd = swiftos_cell_create(nil, pageCap, handleCap, &raw)
         if cellFd < 0 || raw < 2 {
-            swiftos_puts("C7c FAIL: crash-loop cell_create failed\n"); ok = false; break
+            swiftos_puts("cell-supervisor: FAIL: crash-loop cell_create failed\n"); ok = false; break
         }
         let pid = spawnServiceIntoCell(cellFd: cellFd, mode: "crash",
                                        cmdRecv: -1, replySend: -1)
         if pid <= 0 {
-            swiftos_puts("C7c FAIL: crash-loop spawn failed\n"); ok = false
+            swiftos_puts("cell-supervisor: FAIL: crash-loop spawn failed\n"); ok = false
             _ = swiftos_cell_destroy(cellFd); break
         }
         var st: Int32 = 0
@@ -234,21 +234,21 @@ func main(_ argc: Int32,
         prevRaw = raw
         if !teardownCell(cellFd, raw) { allReclaimed = false }
         attempts += 1
-        swiftos_puts("C7c probe: crash-loop attempt ")
+        swiftos_puts("cell-supervisor: crash-loop attempt ")
         putUInt(UInt(attempts)); swiftos_puts(" reclaimed (cell=")
         putUInt(UInt(raw)); swiftos_puts(")\n")
     }
     if attempts == maxRestarts {
-        swiftos_puts("C7c probe: restart cap reached (")
+        swiftos_puts("cell-supervisor: restart cap reached (")
         putUInt(UInt(maxRestarts)); swiftos_puts("), halting crash loop\n")
     } else {
-        swiftos_puts("C7c FAIL: crash loop did not run to the restart cap\n"); ok = false
+        swiftos_puts("cell-supervisor: FAIL: crash loop did not run to the restart cap\n"); ok = false
     }
-    if !allReclaimed { swiftos_puts("C7c FAIL: a crash-loop generation leaked\n"); ok = false }
+    if !allReclaimed { swiftos_puts("cell-supervisor: FAIL: a crash-loop generation leaked\n"); ok = false }
     _ = allFresh // each generation reused a freed slot deterministically; not asserted
 
     if ok {
-        swiftos_puts("C7c OK: supervised restart in a fresh cell, accounting reclaimed, bounded crash loop halted\n")
+        swiftos_puts("cell-supervisor: OK: supervised restart in a fresh cell, accounting reclaimed, bounded crash loop halted\n")
         return 0
     }
     return 1

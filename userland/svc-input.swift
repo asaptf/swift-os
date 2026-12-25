@@ -139,7 +139,7 @@ func probeMmioGrant(_ fd: Int32, _ info: swiftos_device_info) -> UInt {
         return 0
     }
     // Report the physical window base (deterministic), not the per-run mapped VA.
-    swiftos_puts("C5h OK: MMIO ")
+    swiftos_puts("svc-input: MMIO ")
     putHex(info.mmio_base)
     swiftos_puts(" mapped from userland, MAGIC verified\n")
     return base
@@ -273,7 +273,7 @@ func main(_ argc: Int32,
     let commandFD: Int32 = 3
     let replyFD: Int32 = 4
 
-    swiftos_puts("svc-input: LA1 service ready gen ")
+    swiftos_puts("svc-input: service ready gen ")
     swiftos_putc(UInt8(ascii: "0") + UInt8(gen))
     swiftos_putc(UInt8(ascii: "\n"))
 

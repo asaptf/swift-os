@@ -482,7 +482,7 @@ manifest entries left behind after globals move or disappear.
   tables each have a lock of their own. The heap reuses freed blocks by size class without
   merging them. The futex wait table has its own lock too.
 - `kernel/selftest/` checks all of this at boot under `-smp 1` to `-smp 8`, and
-  `/bin/s4stress` repeats the resource churn from a shell. `SYS_sysinfo` and `/bin/top`
+  `/bin/resourcestress` repeats the resource churn from a shell. `SYS_sysinfo` and `/bin/top`
   show the timer and idle ticks of every CPU.
 - The mapping state of a process is protected by its `address-space` lock, which lives
   in the slot of the leader (`processOffAddressSpaceLock`): the user page tables, the

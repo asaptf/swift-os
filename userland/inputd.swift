@@ -87,7 +87,7 @@ func main(_ argc: Int32,
             // the foreground program would see a bare ESC + literal junk.
             if !bytes.isEmpty && !announced {
                 announced = true
-                swiftos_puts("C5j OK: TTY bytes injected from userland driver\n")
+                swiftos_puts("inputd: OK: TTY bytes injected from userland driver\n")
             }
             for byte in bytes {
                 _ = swiftos_tty_inject(byte)

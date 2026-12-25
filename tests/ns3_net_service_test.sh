@@ -33,7 +33,7 @@ guest_expect \
   "netsvc-demo: service stopped; restarting next generation" \
   "netsvc: ready gen 2" \
   "netsvc-demo: gen 2 relayed ARP reply, 10.0.2.2 is at 52:55:0a:00:02:02" \
-  "NS3 OK: restartable userland net service relayed frames over shmring"
+  "netsvc-demo: OK: restartable userland net service relayed frames over shmring"
 guest_forbid \
   "netsvc-demo: no secondary virtio-net device; skipping" \
   "netsvc-demo: spawn failed" \

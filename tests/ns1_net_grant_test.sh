@@ -8,7 +8,7 @@
 # the mappable virtio-net.0 grant, sys_device_mmap's the transport window, and reads
 # the device identity + config MAC through the mapping. Asserts:
 #   * the userland probe mapped the NIC and read the MAC + verified DEVID
-#     (NS1 OK marker with the QEMU slirp default MAC 52:54:00:12:34:56);
+#     (netmmapprobe: OK marker with the QEMU slirp default MAC 52:54:00:12:34:56);
 #   * the in-kernel net stack is UNDISTURBED — it still brings the NIC up and gets
 #     an ICMP echo reply through slirp (coexistence: the grant is map-only and the
 #     probe reads read-only registers).
@@ -27,7 +27,7 @@ guest_run /bin/netmmapprobe
 
 guest_expect \
   "net: virtio-net up, MAC 52:54:00:12:34:56" \
-  "NS1 OK: virtio-net MMIO mapped from userland, MAC 52:54:00:12:34:56, DEVID verified" \
+  "netmmapprobe: OK: virtio-net MMIO mapped from userland, MAC 52:54:00:12:34:56, DEVID verified" \
   "net: ICMP echo reply from 10.0.2.2"
 guest_forbid \
   "netmmapprobe: net grant not usable" \

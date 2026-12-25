@@ -6,7 +6,7 @@
 # each blocked on a pipe barrier, and reads SYS_cell_stat around the fork/reap. It
 # asserts the aggregate {processes, residentPages, handles} grows by exactly N live
 # processes (and that pages + handles grow with them), then that a reaped process's
-# charge is reclaimed from the domain. The probe prints "C6a OK: ..." only when
+# charge is reclaimed from the domain. The probe prints "cellstatprobe: OK: ..." only when
 # every assertion holds. Single-core by default; the Makefile target also runs it
 # under -smp 4.
 
@@ -21,9 +21,9 @@ guest_login root
 guest_run /bin/cellstatprobe
 
 guest_expect \
-  "C6a probe: baseline" \
-  "C6a probe: with-children" \
-  "C6a probe: after-reap" \
-  "C6a OK: per-cell accounting tracks live processes and reclaims reaped charge"
-guest_forbid "C6a FAIL:"
+  "cellstatprobe: baseline" \
+  "cellstatprobe: with-children" \
+  "cellstatprobe: after-reap" \
+  "cellstatprobe: OK: per-cell accounting tracks live processes and reclaims reaped charge"
+guest_forbid "cellstatprobe: FAIL:"
 guest_pass "C6a per-cell resource accounting tracked live processes and reclaimed reaped charge"

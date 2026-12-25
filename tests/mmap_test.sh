@@ -111,18 +111,18 @@ QP=""
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
 # B1 — anonymous mmap.
-grep -qF "mmapdemo: B1-OK" <<<"$clean" || { echo "FAIL: B1 anon mmap (zero/write/read/munmap)" >&2; ok=0; }
+grep -qF "mmapdemo: ANON-OK" <<<"$clean" || { echo "FAIL: B1 anon mmap (zero/write/read/munmap)" >&2; ok=0; }
 # B2 — JIT pattern + W^X.
-grep -qF "mmapdemo: B2-OK jit RW->RX call returned 42" <<<"$clean" \
+grep -qF "mmapdemo: JIT-OK jit RW->RX call returned 42" <<<"$clean" \
   || { echo "FAIL: B2 mprotect RW->RX + call != 42" >&2; ok=0; }
 grep -qF "mmapdemo: WX-OK mprotect ->RWX rejected" <<<"$clean" \
   || { echo "FAIL: W^X did not reject mprotect ->RWX" >&2; ok=0; }
 grep -qF "mmapdemo: WX-OK mmap RWX rejected" <<<"$clean" \
   || { echo "FAIL: W^X did not reject mmap RWX" >&2; ok=0; }
 # I6 — munmap of a file-backed mapping deactivates its demand-page VMA.
-grep -qF "mmapdemo: I6-OK file munmap drops stale VMA" <<<"$clean" \
+grep -qF "mmapdemo: FILE-OK file munmap drops stale VMA" <<<"$clean" \
   || { echo "FAIL: stale file VMA survived munmap (old content served)" >&2; ok=0; }
-grep -qF "mmapdemo: I6-OK file vma slots recycled" <<<"$clean" \
+grep -qF "mmapdemo: FILE-OK file vma slots recycled" <<<"$clean" \
   || { echo "FAIL: file VMA slots are not recycled by munmap" >&2; ok=0; }
 grep -qF "mmapdemo: FAULTS-OK threads share fresh file pages" <<<"$clean" \
   || { echo "FAIL: threads faulting on the same fresh file pages" >&2; ok=0; }

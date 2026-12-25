@@ -86,27 +86,27 @@ func main(_ argc: Int32,
     if argc > 1 {
         let old = swiftos_sbrk(0)
         if swiftos_sbrk(1 << 30) != sbrkFail {
-            swiftos_puts("M8c brk: refused grow not tested, 1 GiB was available\n")
+            swiftos_puts("brkdemo: refused grow not tested, 1 GiB was available\n")
             return 0
         }
         if refusalLeftMemoryFree(old) {
-            swiftos_puts("M8c brk: refused grow OK\n")
+            swiftos_puts("brkdemo: refused grow OK\n")
             return 0
         }
-        swiftos_puts("M8c brk: refused grow FAIL\n")
+        swiftos_puts("brkdemo: refused grow FAIL\n")
         return 1
     }
     if !readWrite() {
-        swiftos_puts("M8c brk: FAIL\n")
+        swiftos_puts("brkdemo: FAIL\n")
         return 1
     }
-    swiftos_puts("M8c brk: heap read/write OK\n")
+    swiftos_puts("brkdemo: heap read/write OK\n")
     let cycles = shrinkRegrow()
     if inForkedChild { return cycles ? 0 : 1 }
     if !cycles {
-        swiftos_puts("M8c brk: shrink FAIL\n")
+        swiftos_puts("brkdemo: shrink FAIL\n")
         return 1
     }
-    swiftos_puts("M8c brk: shrink and regrow OK\n")
+    swiftos_puts("brkdemo: shrink and regrow OK\n")
     return 0
 }

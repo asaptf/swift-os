@@ -46,36 +46,36 @@ int main(int argc, char **argv) {
         }
         struct stat st;
         if (fstat(3, &st) == 0) {
-            puts_raw("C3-FSTAT-ALLOW-OK\n");
+            puts_raw("RIGHTS-FSTAT-ALLOW-OK\n");
         } else {
-            puts_raw("C3-FSTAT-ALLOW-FAIL\n");
+            puts_raw("RIGHTS-FSTAT-ALLOW-FAIL\n");
             return 1;
         }
         if (write(3, "x", 1) < 0) {
-            puts_raw("C3-WRITE-DENY-OK\n");
+            puts_raw("RIGHTS-WRITE-DENY-OK\n");
         } else {
-            puts_raw("C3-WRITE-DENY-LEAK\n");
+            puts_raw("RIGHTS-WRITE-DENY-LEAK\n");
             return 1;
         }
         int d = dup(3);
         if (d < 0) {
-            puts_raw("C3-DUP-DENY-OK\n");
+            puts_raw("RIGHTS-DUP-DENY-OK\n");
         } else {
-            puts_raw("C3-DUP-DENY-LEAK\n");
+            puts_raw("RIGHTS-DUP-DENY-LEAK\n");
             close(d);
             return 1;
         }
         char dbuf[96];
         if (getdents(4, dbuf, sizeof(dbuf)) < 0) {
-            puts_raw("C3-GETDENTS-DENY-OK\n");
+            puts_raw("RIGHTS-GETDENTS-DENY-OK\n");
         } else {
-            puts_raw("C3-GETDENTS-DENY-LEAK\n");
+            puts_raw("RIGHTS-GETDENTS-DENY-LEAK\n");
             return 1;
         }
         if (fstat(5, &st) < 0) {
-            puts_raw("C3-FSTAT-DENY-OK\n");
+            puts_raw("RIGHTS-FSTAT-DENY-OK\n");
         } else {
-            puts_raw("C3-FSTAT-DENY-LEAK\n");
+            puts_raw("RIGHTS-FSTAT-DENY-LEAK\n");
             return 1;
         }
     }
@@ -84,41 +84,41 @@ int main(int argc, char **argv) {
         int received = -2;
         long r = ipc_send(3, "W", 1, -1, SWIFTOS_RIGHTS_ALL_INHERIT);
         if (r == -9) {
-            puts_raw("C4A-ENDPOINT-WRITE-DENY-OK err=-9\n");
+            puts_raw("ENDPOINT-WRITE-DENY-OK err=-9\n");
         } else {
-            puts_raw(r >= 0 ? "C4A-ENDPOINT-WRITE-DENY-LEAK\n"
-                            : "C4A-ENDPOINT-WRITE-DENY-FAIL\n");
+            puts_raw(r >= 0 ? "ENDPOINT-WRITE-DENY-LEAK\n"
+                            : "ENDPOINT-WRITE-DENY-FAIL\n");
             return 1;
         }
 
         r = ipc_recv(4, b, sizeof(b), &received);
         if (r == -9) {
-            puts_raw("C4A-ENDPOINT-READ-DENY-OK err=-9\n");
+            puts_raw("ENDPOINT-READ-DENY-OK err=-9\n");
         } else {
-            puts_raw(r >= 0 ? "C4A-ENDPOINT-READ-DENY-LEAK\n"
-                            : "C4A-ENDPOINT-READ-DENY-FAIL\n");
+            puts_raw(r >= 0 ? "ENDPOINT-READ-DENY-LEAK\n"
+                            : "ENDPOINT-READ-DENY-FAIL\n");
             return 1;
         }
 
         r = ipc_send(5, "T", 1, 6, SWIFTOS_RIGHTS_ALL_INHERIT);
         if (r == -13) {
-            puts_raw("C4A-ENDPOINT-SEND-XFER-DENY-OK err=-13\n");
+            puts_raw("ENDPOINT-SEND-XFER-DENY-OK err=-13\n");
         } else {
-            puts_raw(r >= 0 ? "C4A-ENDPOINT-SEND-XFER-DENY-LEAK\n"
-                            : "C4A-ENDPOINT-SEND-XFER-DENY-FAIL\n");
+            puts_raw(r >= 0 ? "ENDPOINT-SEND-XFER-DENY-LEAK\n"
+                            : "ENDPOINT-SEND-XFER-DENY-FAIL\n");
             return 1;
         }
 
         r = ipc_recv(7, b, sizeof(b), &received);
         if (r == -13) {
-            puts_raw("C4A-ENDPOINT-RECV-XFER-DENY-OK err=-13\n");
+            puts_raw("ENDPOINT-RECV-XFER-DENY-OK err=-13\n");
         } else {
-            puts_raw(r >= 0 ? "C4A-ENDPOINT-RECV-XFER-DENY-LEAK\n"
-                            : "C4A-ENDPOINT-RECV-XFER-DENY-FAIL\n");
+            puts_raw(r >= 0 ? "ENDPOINT-RECV-XFER-DENY-LEAK\n"
+                            : "ENDPOINT-RECV-XFER-DENY-FAIL\n");
             return 1;
         }
 
-        puts_raw("C4A-XFER-RIGHTS-OK\n");
+        puts_raw("XFER-RIGHTS-OK\n");
     }
     return argc;
 }

@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # qw5_rights_intersection_test.sh — QW5 rights = held ∩ requested on IPC transfer.
 #
-# Boots the base image, logs in, and runs /bin/qw5-rightsxfer. The program moves a
+# Boots the base image, logs in, and runs /bin/ipc-rights. The program moves a
 # /dev/zero handle (READ|WRITE|TRANSFER) over a C4 endpoint requesting only
 # READ|TRANSFER; the receiver proves a read succeeds, a write is denied (WRITE was
 # attenuated away), and the sender's source fd was invalidated (move semantics).
-# Passes when "QW5: PASS" appears; fails on any "QW5: FAIL" marker or QEMU exit.
+# Passes when "ipc-rights: PASS" appears; fails on any "ipc-rights: FAIL" marker or QEMU exit.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -79,10 +79,10 @@ QP=$!
 exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
-send_text $'/bin/qw5-rightsxfer\n'
+send_text $'/bin/ipc-rights\n'
 
 # Wait for the verdict, then drop back to the shell so QEMU shuts down cleanly.
-if await "QW5: PASS" 60; then
+if await "ipc-rights: PASS" 60; then
   send_text $'exit\n'
 fi
 
@@ -91,17 +91,17 @@ stop_qemu
 QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
-if grep -qF "QW5: FAIL" <<<"$clean"; then
+if grep -qF "ipc-rights: FAIL" <<<"$clean"; then
   echo "FAIL: a QW5 assertion failed:" >&2
-  grep -F "QW5:" <<<"$clean" >&2
+  grep -F "ipc-rights:" <<<"$clean" >&2
   exit 1
 fi
-if grep -qF "QW5: PASS" <<<"$clean"; then
+if grep -qF "ipc-rights: PASS" <<<"$clean"; then
   echo "PASS: IPC handle transfer attenuated rights to held ∩ requested (QW5 acceptance)"
   exit 0
 fi
 
-echo "FAIL: QW5: PASS marker never appeared" >&2
+echo "FAIL: ipc-rights: PASS marker never appeared" >&2
 echo "--- serial (qw5 region) ---" >&2
-sed -n '/QW5:/,$p' <<<"$clean" | head -40 >&2
+sed -n '/ipc-rights:/,$p' <<<"$clean" | head -40 >&2
 exit 1

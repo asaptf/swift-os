@@ -23,19 +23,17 @@ guest_expect \
   "cwd2=/etc" \
   "tmp/note: hi-tmpfs" \
   "CONFINE-IN-OK" \
-  "CONFINE-OUT-OK" \
-  "C3-SCOPE-IN-OK" \
-  "C3-SCOPE-OPEN-OUT-OK err=-13" \
-  "C3-SCOPE-STAT-OUT-OK err=-13" \
-  "C3-SCOPE-WIDEN-OK err=-13" \
-  "C3-SCOPE-CREATE-OUT-OK err=-13" \
-  "C3-SCOPE-OK" \
+  "CONFINE-OPEN-OUT-OK err=-13" \
+  "CONFINE-STAT-OUT-OK err=-13" \
+  "CONFINE-WIDEN-OK err=-13" \
+  "CONFINE-CREATE-OUT-OK err=-13" \
+  "CONFINE-OK" \
   "securitydemo: syscall abuse checks OK"
 guest_forbid \
-  "C3-SCOPE-CONFINE-FAIL" \
-  "C3-SCOPE-IN-FAIL" \
-  "C3-SCOPE-OPEN-OUT-LEAK" \
-  "C3-SCOPE-STAT-OUT-LEAK" \
-  "C3-SCOPE-WIDEN-LEAK" \
-  "C3-SCOPE-CREATE-OUT-LEAK"
+  "CONFINE-SETUP-FAIL" \
+  "CONFINE-IN-FAIL" \
+  "CONFINE-OPEN-OUT-LEAK" \
+  "CONFINE-STAT-OUT-LEAK" \
+  "CONFINE-WIDEN-LEAK" \
+  "CONFINE-CREATE-OUT-LEAK"
 guest_pass "file syscalls, path confinement and syscall abuse checks"

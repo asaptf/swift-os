@@ -10,7 +10,7 @@
 # service (closes its stdin), detects the exit via waitpid, restarts it in a FRESH
 # cell (a different CellId) whose store is empty (GET -> "(nil)", proving a
 # genuinely new process), serves another round-trip, and tears the cell down
-# cleanly. The probe prints "C7d OK" only when every step holds. Single-core by
+# cleanly. The probe prints "cell-kv-supervisor: OK" only when every step holds. Single-core by
 # default; the Makefile target also runs it under -smp 4.
 
 set -u
@@ -24,14 +24,14 @@ guest_login root
 guest_run /bin/cell-kv-supervisor
 
 guest_expect \
-  "C7d probe: gen 1 /bin/kv up in cell=" \
-  "C7d probe: round-trip OK (GET returned the stored value)" \
-  "C7d probe: service isolated (handles within cap)" \
-  "C7d probe: gen 1 exited, supervisor detected it" \
-  "C7d probe: gen 2 /bin/kv restarted in a fresh cell=" \
-  "C7d probe: restarted service has fresh state (GET -> (nil))" \
-  "C7d probe: gen 1 cell reclaimed, accounting reset" \
-  "C7d probe: gen 2 cell torn down cleanly" \
-  "C7d OK: a real service (/bin/kv) ran isolated in a supervised cell"
-guest_forbid "C7d FAIL:"
+  "cell-kv-supervisor: gen 1 /bin/kv up in cell=" \
+  "cell-kv-supervisor: round-trip OK (GET returned the stored value)" \
+  "cell-kv-supervisor: service isolated (handles within cap)" \
+  "cell-kv-supervisor: gen 1 exited, supervisor detected it" \
+  "cell-kv-supervisor: gen 2 /bin/kv restarted in a fresh cell=" \
+  "cell-kv-supervisor: restarted service has fresh state (GET -> (nil))" \
+  "cell-kv-supervisor: gen 1 cell reclaimed, accounting reset" \
+  "cell-kv-supervisor: gen 2 cell torn down cleanly" \
+  "cell-kv-supervisor: OK: a real service (/bin/kv) ran isolated in a supervised cell"
+guest_forbid "cell-kv-supervisor: FAIL:"
 guest_pass "C7d real service /bin/kv ran isolated + supervised in a cell, restarted fresh, torn down"

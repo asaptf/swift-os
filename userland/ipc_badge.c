@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// qw4_badge.c — QW4 endpoint-badge smoke.
+// ipc_badge.c — QW4 endpoint-badge smoke.
 //
 // A single process proves a server-chosen badge rides on the send-capability
 // HandleEntry, not the endpoint: it creates two endpoint pairs (two clients on
@@ -78,78 +78,78 @@ int main(void) {
     int epA[2], epB[2], epU[2];
     if (endpoint_create(epA) != 0 || endpoint_create(epB) != 0 ||
         endpoint_create(epU) != 0) {
-        puts_raw("qw4-badge: endpoint_create failed\n");
+        puts_raw("ipc-badge: endpoint_create failed\n");
         return 1;
     }
 
     // Stamp a distinct badge into each client's SEND end. epU is left unbadged.
     if (ipc_badge(epA[0], BADGE_A) != 0) {
-        puts_raw("qw4-badge: ipc_badge A failed\n");
+        puts_raw("ipc-badge: ipc_badge A failed\n");
         return 1;
     }
     if (ipc_badge(epB[0], BADGE_B) != 0) {
-        puts_raw("qw4-badge: ipc_badge B failed\n");
+        puts_raw("ipc-badge: ipc_badge B failed\n");
         return 1;
     }
 
     // Badging the RECV end (or any non-send-endpoint fd) must be rejected.
     if (ipc_badge(epA[1], BADGE_A) == 0) {
-        puts_raw("qw4-badge: ipc_badge wrongly accepted a recv-end fd\n");
+        puts_raw("ipc-badge: ipc_badge wrongly accepted a recv-end fd\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-RECVEND-REJECTED-OK\n");
+    puts_raw("BADGE-RECVEND-REJECTED-OK\n");
 
     unsigned int badge = 0;
     if (send_recv(epA[0], epA[1], "aaaa", 4, &badge) != 0) {
-        puts_raw("qw4-badge: client A send/recv failed\n");
+        puts_raw("ipc-badge: client A send/recv failed\n");
         return 1;
     }
     if (badge != BADGE_A) {
-        puts_raw("qw4-badge: client A badge mismatch\n");
+        puts_raw("ipc-badge: client A badge mismatch\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-A1-OK\n");
+    puts_raw("BADGE-A1-OK\n");
 
     if (send_recv(epB[0], epB[1], "bbbb", 4, &badge) != 0) {
-        puts_raw("qw4-badge: client B send/recv failed\n");
+        puts_raw("ipc-badge: client B send/recv failed\n");
         return 1;
     }
     if (badge != BADGE_B) {
-        puts_raw("qw4-badge: client B badge mismatch\n");
+        puts_raw("ipc-badge: client B badge mismatch\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-B2-OK\n");
+    puts_raw("BADGE-B2-OK\n");
 
     if (send_recv(epU[0], epU[1], "uuuu", 4, &badge) != 0) {
-        puts_raw("qw4-badge: unbadged send/recv failed\n");
+        puts_raw("ipc-badge: unbadged send/recv failed\n");
         return 1;
     }
     if (badge != 0) {
-        puts_raw("qw4-badge: unbadged send reported a non-zero badge\n");
+        puts_raw("ipc-badge: unbadged send reported a non-zero badge\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-UNBADGED-ZERO-OK\n");
+    puts_raw("BADGE-UNBADGED-ZERO-OK\n");
 
     int mres = test_mixed_one_endpoint();
     if (mres != 0) {
-        puts_raw(mres > 0 ? "qw4-badge: mixed-on-one-endpoint badge mismatch\n"
-                          : "qw4-badge: mixed-on-one-endpoint setup failed\n");
+        puts_raw(mres > 0 ? "ipc-badge: mixed-on-one-endpoint badge mismatch\n"
+                          : "ipc-badge: mixed-on-one-endpoint setup failed\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-MIXED-OK\n");
+    puts_raw("BADGE-MIXED-OK\n");
 
     int rres = test_badge_slot_reuse();
     if (rres != 0) {
-        puts_raw(rres > 0 ? "qw4-badge: stale badge bled across slot reuse\n"
-                          : "qw4-badge: slot-reuse setup failed\n");
+        puts_raw(rres > 0 ? "ipc-badge: stale badge bled across slot reuse\n"
+                          : "ipc-badge: slot-reuse setup failed\n");
         return 1;
     }
-    puts_raw("QW4-BADGE-REUSE-CLEAN-OK\n");
+    puts_raw("BADGE-REUSE-CLEAN-OK\n");
 
     close(epA[0]); close(epA[1]);
     close(epB[0]); close(epB[1]);
     close(epU[0]); close(epU[1]);
 
-    puts_raw("QW4 OK: badges distinguish clients on a shared endpoint\n");
+    puts_raw("ipc-badge: OK: badges distinguish clients on a shared endpoint\n");
     return 0;
 }

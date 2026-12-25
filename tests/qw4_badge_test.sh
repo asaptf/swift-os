@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # qw4_badge_test.sh — QW4 endpoint-badge acceptance.
 #
-# Boots the base image, logs in, and runs /bin/qw4-badge, which stamps a distinct
+# Boots the base image, logs in, and runs /bin/ipc-badge, which stamps a distinct
 # server-chosen badge into two clients' send handles on otherwise-identical
 # endpoints, sends a message on each, and proves ipc_recv_badged reports the badge
 # that was stamped — and 0 for an unbadged send. No network needed: a reactive
@@ -23,9 +23,9 @@ if [[ ! -f "$DISK" ]]; then
   ( cd "$ROOT" && make base-image ) >/dev/null 2>&1 || { echo "FAIL: cannot build base.img" >&2; exit 2; }
 fi
 
-LOG="$(mktemp -t swiftos-qw4-badge.XXXXXX)"
-PIDFILE="$(mktemp -t swiftos-qw4-badge-pid.XXXXXX)"
-INFIFO="$(mktemp -u -t swiftos-qw4-badge-in.XXXXXX)"; mkfifo "$INFIFO"
+LOG="$(mktemp -t swiftos-ipc-badge.XXXXXX)"
+PIDFILE="$(mktemp -t swiftos-ipc-badge-pid.XXXXXX)"
+INFIFO="$(mktemp -u -t swiftos-ipc-badge-in.XXXXXX)"; mkfifo "$INFIFO"
 QP=""
 stop_qemu() {
   if [[ -f "$PIDFILE" ]]; then
@@ -91,9 +91,9 @@ QP=$!
 exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
-send_text $'/bin/qw4-badge\n'
+send_text $'/bin/ipc-badge\n'
 
-send_after "QW4 OK: badges distinguish clients on a shared endpoint" 60 $'exit\n'
+send_after "ipc-badge: OK: badges distinguish clients on a shared endpoint" 60 $'exit\n'
 
 exec 3>&-
 stop_qemu
@@ -101,25 +101,25 @@ QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
-grep -qF "QW4-BADGE-RECVEND-REJECTED-OK" <<<"$clean" \
+grep -qF "BADGE-RECVEND-REJECTED-OK" <<<"$clean" \
   || { echo "FAIL: ipc_badge did not reject a recv-end fd" >&2; ok=0; }
-grep -qF "QW4-BADGE-A1-OK" <<<"$clean" \
+grep -qF "BADGE-A1-OK" <<<"$clean" \
   || { echo "FAIL: client A badge (0xA1) not reported by ipc_recv_badged" >&2; ok=0; }
-grep -qF "QW4-BADGE-B2-OK" <<<"$clean" \
+grep -qF "BADGE-B2-OK" <<<"$clean" \
   || { echo "FAIL: client B badge (0xB2) not reported by ipc_recv_badged" >&2; ok=0; }
-grep -qF "QW4-BADGE-UNBADGED-ZERO-OK" <<<"$clean" \
+grep -qF "BADGE-UNBADGED-ZERO-OK" <<<"$clean" \
   || { echo "FAIL: unbadged send did not report badge == 0" >&2; ok=0; }
-grep -qF "QW4-BADGE-MIXED-OK" <<<"$clean" \
+grep -qF "BADGE-MIXED-OK" <<<"$clean" \
   || { echo "FAIL: mixed badged/unbadged on one endpoint did not track the per-message badge" >&2; ok=0; }
-grep -qF "QW4-BADGE-REUSE-CLEAN-OK" <<<"$clean" \
+grep -qF "BADGE-REUSE-CLEAN-OK" <<<"$clean" \
   || { echo "FAIL: a stale badge bled across endpoint slot reuse" >&2; ok=0; }
-grep -qF "QW4 OK: badges distinguish clients on a shared endpoint" <<<"$clean" \
+grep -qF "ipc-badge: OK: badges distinguish clients on a shared endpoint" <<<"$clean" \
   || { echo "FAIL: final QW4 marker missing" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
   echo "PASS: endpoint badges distinguish clients on a shared endpoint (QW4 acceptance)"
   exit 0
 fi
-echo "--- serial (qw4-badge region) ---" >&2
-sed -n '/qw4-badge\|QW4/,$p' <<<"$clean" | head -80 >&2
+echo "--- serial (ipc-badge region) ---" >&2
+sed -n '/ipc-badge\|QW4/,$p' <<<"$clean" | head -80 >&2
 exit 1

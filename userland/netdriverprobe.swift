@@ -40,7 +40,7 @@ func main(_ argc: Int32,
     var drv = vnetInit(UInt(bitPattern: Int(r)), fd)
     if !drv.ok { swiftos_puts("netdriverprobe: virtio-net init failed\n"); _ = swiftos_close(fd); return 1 }
 
-    swiftos_puts("NS2: userland virtio-net up on virtio-net.1, MAC ")
+    swiftos_puts("netdriverprobe: userland virtio-net up on virtio-net.1, MAC ")
     for j in 0..<6 { if j != 0 { swiftos_putc(UInt8(ascii: ":")) }; vnHex2(drv.mac[j]) }
     swiftos_putc(UInt8(ascii: "\n"))
 
@@ -55,7 +55,7 @@ func main(_ argc: Int32,
             while spin < 20 {
                 let n = vnetRxNext(&drv, rx, 1536)
                 if n > 0 && vnIsGatewayArpReply(rx, n) {
-                    swiftos_puts("NS2 OK: userland virtio-net TX/RX — ARP reply, 10.0.2.2 is at ")
+                    swiftos_puts("netdriverprobe: OK: userland virtio-net TX/RX — ARP reply, 10.0.2.2 is at ")
                     for k in 0..<6 { if k != 0 { swiftos_putc(UInt8(ascii: ":")) }; vnHex2(vnB8(rx, 22 + k)) }
                     swiftos_putc(UInt8(ascii: "\n"))
                     _ = swiftos_close(fd)

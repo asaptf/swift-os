@@ -13,7 +13,7 @@
 //   4. an UNCAPPED (global) member — the supervisor itself — grows well past `cap`
 //      pages unaffected, so the guard is a no-op for the common case.
 // Then it releases the grower, reaps it, and destroys the cell. The boot test
-// (tests/c7_cell_pagecap_test.sh) asserts on the "C7a OK" marker.
+// (tests/c7_cell_pagecap_test.sh) asserts on the "cellgrowprobe: OK" marker.
 //
 // pageCap sizing: every process's base resident charge is ELF load pages plus
 // userStackPages (currently 512 = 2 MiB; raised for npm deep call stacks). The
@@ -104,12 +104,12 @@ func main(_ argc: Int32,
     var cell: UInt32 = 0
     let cellFd = swiftos_cell_create(nil, pageCap, 0, &cell)
     if cellFd < 0 || cell < 2 {
-        swiftos_puts("C7a FAIL: cell_create with a page cap failed (rc=")
+        swiftos_puts("cellgrowprobe: FAIL: cell_create with a page cap failed (rc=")
         putUInt(UInt(bitPattern: Int(cellFd)))
         swiftos_puts(")\n")
         return 1
     }
-    swiftos_puts("C7a probe: created cell=")
+    swiftos_puts("cellgrowprobe: created cell=")
     putUInt(UInt(cell))
     swiftos_puts(" pageCap=")
     putUInt(pageCap)
@@ -119,19 +119,19 @@ func main(_ argc: Int32,
     // tells the supervisor it is capped-out and alive).
     var bar = [Int32](repeating: -1, count: 2)
     if bar.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C7a FAIL: pipe (barrier) failed\n"); return 1
+        swiftos_puts("cellgrowprobe: FAIL: pipe (barrier) failed\n"); return 1
     }
     let barR = bar[0], barW = bar[1]
     var sigp = [Int32](repeating: -1, count: 2)
     if sigp.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C7a FAIL: pipe (signal) failed\n"); return 1
+        swiftos_puts("cellgrowprobe: FAIL: pipe (signal) failed\n"); return 1
     }
     let sigR = sigp[0], sigW = sigp[1]
 
     // 2. Launch the grower into the capped cell.
     let pid = spawnGrower(cellFd: cellFd, barrierRfd: barR, signalWfd: sigW)
     if pid <= 0 {
-        swiftos_puts("C7a FAIL: cell_spawn of the grower failed (rc=")
+        swiftos_puts("cellgrowprobe: FAIL: cell_spawn of the grower failed (rc=")
         putUInt(UInt(bitPattern: pid))
         swiftos_puts(")\n")
         return 1
@@ -146,7 +146,7 @@ func main(_ argc: Int32,
     var s1: UInt8 = 0
     let rn = swiftos_read(sigR, &s1, 1)
     if rn != 1 {
-        swiftos_puts("C7a FAIL: grower never signaled capped-out (read returned ")
+        swiftos_puts("cellgrowprobe: FAIL: grower never signaled capped-out (read returned ")
         putUInt(UInt(bitPattern: Int(rn)))
         swiftos_puts(")\n")
         // Still try to release/reap so we don't leak the cell for later probes.
@@ -159,31 +159,31 @@ func main(_ argc: Int32,
     }
     if s1 == 0 {
         // Grower deliberately signaled failure (e.g. zero-growth sbrk refusal).
-        swiftos_puts("C7a FAIL: grower reported failure via signal byte 0\n")
+        swiftos_puts("cellgrowprobe: FAIL: grower reported failure via signal byte 0\n")
         ok = false
     }
 
     // 4. Sample the cell aggregate: it must NEVER exceed the cap, and the grower
     //    must have actually grown past its base footprint into the growth window.
     let resident = residentPagesIn(cell)
-    swiftos_puts("C7a probe: capped member residentPages=")
+    swiftos_puts("cellgrowprobe: capped member residentPages=")
     putUInt(resident)
     swiftos_puts(" cap=")
     putUInt(pageCap)
     swiftos_putc(0x0A)
     if resident > pageCap {
-        swiftos_puts("C7a FAIL: cell residentPages exceeded the cap\n"); ok = false
+        swiftos_puts("cellgrowprobe: FAIL: cell residentPages exceeded the cap\n"); ok = false
     } else if resident < minResidentAfterGrowth {
-        swiftos_puts("C7a FAIL: grower resident set never entered the growth window (")
+        swiftos_puts("cellgrowprobe: FAIL: grower resident set never entered the growth window (")
         putUInt(resident)
         swiftos_puts(" < ")
         putUInt(minResidentAfterGrowth)
         swiftos_puts(")\n"); ok = false
     } else {
-        swiftos_puts("C7a probe: cell residentPages within cap (intra-member cap enforced)\n")
+        swiftos_puts("cellgrowprobe: cell residentPages within cap (intra-member cap enforced)\n")
     }
     if processesIn(cell) != 1 {
-        swiftos_puts("C7a FAIL: unexpected live member count in the capped cell\n"); ok = false
+        swiftos_puts("cellgrowprobe: FAIL: unexpected live member count in the capped cell\n"); ok = false
     }
 
     // 5. Release the grower (close the barrier write end -> EOF) and reap it.
@@ -192,7 +192,7 @@ func main(_ argc: Int32,
     _ = swiftos_waitpid(Int32(pid), &status)
     _ = swiftos_close(sigR)
     if processesIn(cell) != 0 {
-        swiftos_puts("C7a FAIL: the grower remained charged after reap\n"); ok = false
+        swiftos_puts("cellgrowprobe: FAIL: the grower remained charged after reap\n"); ok = false
     }
 
     // 6. An uncapped (global) member is unaffected: the supervisor itself grows its
@@ -203,13 +203,13 @@ func main(_ argc: Int32,
         if swiftos_sbrk(Int(pageBytes)) == sbrkFail { break }
         globalGrew += 1
     }
-    swiftos_puts("C7a probe: uncapped global growth pages=")
+    swiftos_puts("cellgrowprobe: uncapped global growth pages=")
     putUInt(UInt(globalGrew))
     swiftos_putc(0x0A)
     if globalGrew >= target {
-        swiftos_puts("C7a probe: uncapped global member unaffected by the cell cap\n")
+        swiftos_puts("cellgrowprobe: uncapped global member unaffected by the cell cap\n")
     } else {
-        swiftos_puts("C7a FAIL: uncapped global growth was refused after ")
+        swiftos_puts("cellgrowprobe: FAIL: uncapped global growth was refused after ")
         putUInt(UInt(globalGrew))
         swiftos_puts(" pages (wanted ")
         putUInt(UInt(target))
@@ -218,13 +218,13 @@ func main(_ argc: Int32,
 
     // 7. Tear the now-empty cell down.
     if swiftos_cell_destroy(cellFd) != 0 {
-        swiftos_puts("C7a FAIL: cell_destroy of the empty cell failed\n"); ok = false
+        swiftos_puts("cellgrowprobe: FAIL: cell_destroy of the empty cell failed\n"); ok = false
     }
 
     if ok {
-        swiftos_puts("C7a OK: intra-member resident-page cap enforced, uncapped growth unaffected\n")
+        swiftos_puts("cellgrowprobe: OK: intra-member resident-page cap enforced, uncapped growth unaffected\n")
         return 0
     }
-    swiftos_puts("C7a FAIL: probe did not reach a clean OK verdict\n")
+    swiftos_puts("cellgrowprobe: FAIL: probe did not reach a clean OK verdict\n")
     return 1
 }

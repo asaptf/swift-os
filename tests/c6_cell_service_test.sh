@@ -7,7 +7,7 @@
 # launches a real request/reply service (/bin/cellhello) inside it, drives a live
 # ping/pong round-trip over the granted endpoints, confirms the service is isolated
 # (the service itself proves a confined namespace + no ambient handles) and charged
-# to the cell, then tears it down and reclaims the domain. The probe prints "C6e OK"
+# to the cell, then tears it down and reclaims the domain. The probe prints "cellsvcprobe: OK"
 # only when every step holds. Single-core by default; the Makefile target also runs
 # it under -smp 4.
 
@@ -22,14 +22,14 @@ guest_login root
 guest_run /bin/cellsvcprobe
 
 guest_expect \
-  "C6e probe: assembled cell=" \
+  "cellsvcprobe: assembled cell=" \
   "CELLHELLO: namespace confined (/etc denied)" \
   "CELLHELLO: only granted handles (no ambient fd 0)" \
   "CELLHELLO: serving on the granted endpoint" \
-  "C6e probe: service replied pong from inside the cell" \
-  "C6e probe: cell_stat processes=1" \
+  "cellsvcprobe: service replied pong from inside the cell" \
+  "cellsvcprobe: cell_stat processes=1" \
   "CELLHELLO: stopped" \
-  "C6e probe: cell torn down, accounting reclaimed" \
-  "C6e OK: a real service ran isolated in a cell (namespace + handles + cap) and tore down cleanly"
-guest_forbid "C6e FAIL:" "CELLHELLO FAIL:"
+  "cellsvcprobe: cell torn down, accounting reclaimed" \
+  "cellsvcprobe: OK: a real service ran isolated in a cell (namespace + handles + cap) and tore down cleanly"
+guest_forbid "cellsvcprobe: FAIL:" "CELLHELLO FAIL:"
 guest_pass "C6e a real service ran isolated in a cell and tore down cleanly"

@@ -11,7 +11,7 @@
 # kernel tty via SYS_tty_inject, where console-login reads them. Asserts:
 #   * inputd came up and owns the device (driver-ready marker);
 #   * a send-key'd character is injected and reaches the tty
-#     (C5j OK: TTY bytes injected from userland driver), and the byte appears at the
+#     (inputd: OK: TTY bytes injected from userland driver), and the byte appears at the
 #     login prompt (proving it reached the line discipline, not just the driver).
 # Requires python3 for the QMP socket; SKIPs cleanly without it.
 
@@ -111,7 +111,7 @@ await "swift-os login:" 60 || fail "login prompt did not appear"
 #    injected bytes — including the newline — reached the line discipline and a real
 #    reader) and advance to the password prompt.
 send_keys g u e s t ret
-await "C5j OK: TTY bytes injected from userland driver" 30 \
+await "inputd: OK: TTY bytes injected from userland driver" 30 \
   || fail "userland driver did not inject a send-key'd byte into the tty"
 await "Password:" 30 \
   || fail "injected keystrokes did not drive console-login through a username line read"
@@ -123,7 +123,7 @@ clean="$(sed 's/\r//' "$LOG")"
 for marker in \
   "virtio-kbd: kernel skipped virtioKbdInit (userland driver owns virtio-input)" \
   "inputd: virtio-input driver ready; injecting to tty" \
-  "C5j OK: TTY bytes injected from userland driver"; do
+  "inputd: OK: TTY bytes injected from userland driver"; do
   grep -qF "$marker" <<<"$clean" || { echo "FAIL: missing marker: $marker" >&2; exit 1; }
 done
 for marker in "panic:" "inputd: device_mmap failed" "inputd: virtio init failed" "inputd: device grant not usable"; do

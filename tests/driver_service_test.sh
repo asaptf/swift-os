@@ -25,35 +25,35 @@ guest_login root
 guest_run /bin/drvsvcdemo
 
 guest_expect \
-  "drvsvc: C5a supervisor starting" \
+  "drvsvc: supervisor starting" \
   "drvsvc: generation 1 ready" \
   "drvsvc: generation 1 event" \
   "drvsvc: generation 1 stopped" \
   "drvsvc: generation 2 ready" \
   "drvsvc: generation 2 event" \
-  "drvsvc: C5c device manifest matched" \
-  "drvsvc: C5c discovery exhausted" \
-  "drvsvc: C5b device grant claimed" \
-  "drvsvc: C5f device grant rights metadata-only" \
-  "drvsvc: C5b device grant moved" \
-  "drvinputd: C5b device grant accepted" \
-  "drvsvc: C5b device busy while service owns grant" \
+  "drvsvc: device manifest matched" \
+  "drvsvc: discovery exhausted" \
+  "drvsvc: device grant claimed" \
+  "drvsvc: device grant rights metadata-only" \
+  "drvsvc: device grant moved" \
+  "drvinputd: device grant accepted" \
+  "drvsvc: device busy while service owns grant" \
   "drvsvc: generation 2 stopped" \
-  "drvsvc: C5b device grant reclaimed" \
-  "C5a OK: restartable driver service recovered over IPC" \
-  "C5b OK: opaque device handle transferred and released" \
-  "C5e OK: device authority withheld until explicit handoff" \
-  "C5f OK: device grant rights stayed metadata-only"
+  "drvsvc: device grant reclaimed" \
+  "drvsvc: OK: restartable driver service recovered over IPC" \
+  "drvsvc: OK: opaque device handle transferred and released" \
+  "drvsvc: OK: device authority withheld until explicit handoff" \
+  "drvsvc: OK: device grant rights stayed metadata-only"
 if [[ "$device" == "virtio-input" ]]; then
   guest_expect \
-    "drvsvc: C5d virtio-input metadata discovered" \
-    "drvsvc: C5c virtio-input grant matched" \
-    "drvinputd: C5c virtio-input grant accepted" \
-    "drvsvc: C5c virtio-input grant reclaimed" \
-    "C5c OK: virtio-input device grant discovered and matched" \
-    "C5d OK: virtio input discovery metadata surfaced"
+    "drvsvc: virtio-input metadata discovered" \
+    "drvsvc: virtio-input grant matched" \
+    "drvinputd: virtio-input grant accepted" \
+    "drvsvc: virtio-input grant reclaimed" \
+    "drvsvc: OK: virtio-input device grant discovered and matched" \
+    "drvsvc: OK: virtio input discovery metadata surfaced"
 else
-  guest_expect "C5c OK: device discovery manifest matched pseudo input"
+  guest_expect "drvsvc: OK: device discovery manifest matched pseudo input"
 fi
 guest_forbid \
   "drvinputd: missing endpoint args" \

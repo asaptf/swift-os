@@ -151,7 +151,7 @@ func main(_ argc: Int32,
         put("none\n")
     }
 
-    put("netinfo: HC27 OK\n")
+    put("netinfo: OK\n")
     if check {
         var ok = true
         if (flags & flagReady) == 0 || ipv4 == 0 || prefix4 == 0 || gateway4 == 0 || dns4 == 0 {

@@ -119,7 +119,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5a — restartable driver-service supervisor smoke (DONE, 2026-06-10)",
         target: "c5-driver-service-test",
         targetFragments: ["C5_INPUT_DEVICE=1", "./tests/driver_service_test.sh"],
-        markerNeedles: ["C5a OK: restartable driver service recovered over IPC"],
+        markerNeedles: ["drvsvc: OK: restartable driver service recovered over IPC"],
         docsNeedles: ["make c5-driver-service-test"]
     ),
     Milestone(
@@ -128,7 +128,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5b — opaque device-handle handoff scaffold (DONE, 2026-06-10)",
         target: "c5-device-handle-test",
         targetFragments: ["c5-driver-service-test"],
-        markerNeedles: ["C5b OK: opaque device handle transferred and released"],
+        markerNeedles: ["drvsvc: OK: opaque device handle transferred and released"],
         docsNeedles: ["make c5-device-handle-test"]
     ),
     Milestone(
@@ -137,7 +137,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5c — virtio-input device discovery and manifest matching (DONE, 2026-06-10)",
         target: "c5-device-discovery-test",
         targetFragments: ["c5-driver-service-test"],
-        markerNeedles: ["C5c OK: virtio-input device grant discovered and matched"],
+        markerNeedles: ["drvsvc: OK: virtio-input device grant discovered and matched"],
         docsNeedles: ["make c5-device-discovery-test"]
     ),
     Milestone(
@@ -146,7 +146,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5d — virtio-input discovery metadata (DONE, 2026-06-10)",
         target: "c5-device-metadata-test",
         targetFragments: ["c5-driver-service-test"],
-        markerNeedles: ["C5d OK: virtio input discovery metadata surfaced"],
+        markerNeedles: ["drvsvc: OK: virtio input discovery metadata surfaced"],
         docsNeedles: ["make c5-device-metadata-test"]
     ),
     Milestone(
@@ -155,7 +155,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5e — device authority envelope preflight (DONE, 2026-06-10)",
         target: "c5-device-authority-test",
         targetFragments: ["c5-driver-service-test"],
-        markerNeedles: ["C5e OK: device authority withheld until explicit handoff"],
+        markerNeedles: ["drvsvc: OK: device authority withheld until explicit handoff"],
         docsNeedles: ["make c5-device-authority-test"]
     ),
     Milestone(
@@ -164,7 +164,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5f — metadata-only device grant rights contract (DONE, 2026-06-10)",
         target: "c5-device-rights-test",
         targetFragments: ["tests/handle_test.swift", "tests/device_authority_guard_test.sh"],
-        markerNeedles: ["C5f OK: device grant rights stayed metadata-only"],
+        markerNeedles: ["drvsvc: OK: device grant rights stayed metadata-only"],
         docsNeedles: ["make c5-device-rights-test"]
     ),
     Milestone(
@@ -173,7 +173,7 @@ private let milestones: [Milestone] = [
         notesNeedle: "### C5 aggregate readiness gate (DONE, 2026-06-10)",
         target: "c5-test",
         targetFragments: ["c5-device-authority-test", "c5-device-rights-test"],
-        markerNeedles: ["C5f OK: device grant rights stayed metadata-only"],
+        markerNeedles: ["drvsvc: OK: device grant rights stayed metadata-only"],
         docsNeedles: ["make c5-test"]
     )
 ]

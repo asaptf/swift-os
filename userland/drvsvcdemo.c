@@ -38,10 +38,10 @@ struct device_expect {
     int real;
 };
 
-static int c5c_real_device_seen = 0;
+static int real_device_seen = 0;
 static int saw_virtio_input_metadata = 0;
-static int c5e_authority_withheld_seen = 0;
-static int c5f_metadata_rights_seen = 0;
+static int authority_withheld_seen = 0;
+static int metadata_rights_seen = 0;
 
 static void u32_to_str(int v, char out[12]) {
     char tmp[12];
@@ -136,10 +136,10 @@ static int discover_input_device(struct swiftos_device_info *info,
         puts_raw("drvsvc: device manifest mismatch\n");
         return 0;
     }
-    puts_raw("drvsvc: C5c device manifest matched\n");
+    puts_raw("drvsvc: device manifest matched\n");
     if (expect->real) {
         saw_virtio_input_metadata = 1;
-        puts_raw("drvsvc: C5d virtio-input metadata discovered\n");
+        puts_raw("drvsvc: virtio-input metadata discovered\n");
     }
 
     // C5h: with a real virtio-input window present there are now two discoverable
@@ -150,7 +150,7 @@ static int discover_input_device(struct swiftos_device_info *info,
         puts_raw("drvsvc: device discovery exhaustion failed\n");
         return 0;
     }
-    puts_raw("drvsvc: C5c discovery exhausted\n");
+    puts_raw("drvsvc: discovery exhausted\n");
     return 1;
 }
 
@@ -170,11 +170,11 @@ static int run_device_handoff(int command_fd, int event_fd, struct device_expect
         puts_raw("drvsvc: device info mismatch\n");
         return 0;
     }
-    c5e_authority_withheld_seen = 1;
-    puts_raw("drvsvc: C5b device grant claimed\n");
+    authority_withheld_seen = 1;
+    puts_raw("drvsvc: device grant claimed\n");
     if (expect->real) {
-        c5c_real_device_seen = 1;
-        puts_raw("drvsvc: C5c virtio-input grant matched\n");
+        real_device_seen = 1;
+        puts_raw("drvsvc: virtio-input grant matched\n");
     }
 
     int dup_fd = dup(dev_fd);
@@ -184,8 +184,8 @@ static int run_device_handoff(int command_fd, int event_fd, struct device_expect
         puts_raw("drvsvc: device dup unexpectedly succeeded\n");
         return 0;
     }
-    c5f_metadata_rights_seen = 1;
-    puts_raw("drvsvc: C5f device grant rights metadata-only\n");
+    metadata_rights_seen = 1;
+    puts_raw("drvsvc: device grant rights metadata-only\n");
 
     if (ipc_send(command_fd, "DEVH", 4, dev_fd, SWIFTOS_RIGHTS_ALL_INHERIT) != 0) {
         close(dev_fd);
@@ -197,7 +197,7 @@ static int run_device_handoff(int command_fd, int event_fd, struct device_expect
         puts_raw("drvsvc: moved device fd still valid\n");
         return 0;
     }
-    puts_raw("drvsvc: C5b device grant moved\n");
+    puts_raw("drvsvc: device grant moved\n");
 
     if (!expect_msg(event_fd, "DEVACK2", 7,
                     "drvsvc: device ack mismatch\n")) {
@@ -210,7 +210,7 @@ static int run_device_handoff(int command_fd, int event_fd, struct device_expect
         puts_raw("drvsvc: busy claim failed\n");
         return 0;
     }
-    puts_raw("drvsvc: C5b device busy while service owns grant\n");
+    puts_raw("drvsvc: device busy while service owns grant\n");
     return 1;
 }
 
@@ -227,9 +227,9 @@ static int verify_device_reclaimed(const struct device_expect *expect) {
         return 0;
     }
     close(fd);
-    puts_raw("drvsvc: C5b device grant reclaimed\n");
+    puts_raw("drvsvc: device grant reclaimed\n");
     if (expect->real) {
-        puts_raw("drvsvc: C5c virtio-input grant reclaimed\n");
+        puts_raw("drvsvc: virtio-input grant reclaimed\n");
     }
     return 1;
 }
@@ -323,24 +323,24 @@ static int run_generation(int gen) {
 }
 
 int main(void) {
-    puts_raw("drvsvc: C5a supervisor starting\n");
+    puts_raw("drvsvc: supervisor starting\n");
     if (!run_generation(1)) { return 1; }
     if (!run_generation(2)) { return 1; }
-    puts_raw("C5a OK: restartable driver service recovered over IPC\n");
-    puts_raw("C5b OK: opaque device handle transferred and released\n");
-    if (c5c_real_device_seen) {
-        puts_raw("C5c OK: virtio-input device grant discovered and matched\n");
+    puts_raw("drvsvc: OK: restartable driver service recovered over IPC\n");
+    puts_raw("drvsvc: OK: opaque device handle transferred and released\n");
+    if (real_device_seen) {
+        puts_raw("drvsvc: OK: virtio-input device grant discovered and matched\n");
     } else {
-        puts_raw("C5c OK: device discovery manifest matched pseudo input\n");
+        puts_raw("drvsvc: OK: device discovery manifest matched pseudo input\n");
     }
     if (saw_virtio_input_metadata) {
-        puts_raw("C5d OK: virtio input discovery metadata surfaced\n");
+        puts_raw("drvsvc: OK: virtio input discovery metadata surfaced\n");
     }
-    if (c5e_authority_withheld_seen) {
-        puts_raw("C5e OK: device authority withheld until explicit handoff\n");
+    if (authority_withheld_seen) {
+        puts_raw("drvsvc: OK: device authority withheld until explicit handoff\n");
     }
-    if (c5f_metadata_rights_seen) {
-        puts_raw("C5f OK: device grant rights stayed metadata-only\n");
+    if (metadata_rights_seen) {
+        puts_raw("drvsvc: OK: device grant rights stayed metadata-only\n");
     }
     return 0;
 }

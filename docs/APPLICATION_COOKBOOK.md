@@ -539,5 +539,5 @@ Use these checked-in programs as reference implementations:
 | `userland/mmapdemo.swift` | Anonymous mmap, munmap, mprotect, W^X |
 | `userland/llmd.swift` | File-backed mmap, TCP service, model-bundle verification |
 | `userland/spawndemo.c` | `spawn`, `spawn_handles`, handle inheritance |
-| `userland/c4b_sockxfer.c` | Endpoint handle transfer |
+| `userland/ipc_sockxfer.c` | Endpoint handle transfer |
 | `userland/drvsvcdemo.c`, `userland/drvinputd.c` | Restartable service supervision, device discovery, and opaque grant transfer |

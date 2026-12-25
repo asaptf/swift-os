@@ -89,7 +89,7 @@ exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
 send_line "/bin/netinfo"
-await "netinfo: HC27 OK" 90 || true
+await "netinfo: OK" 90 || true
 send_line "/bin/netinfo --check"
 await "netinfo: check ok" 90 || true
 exec 3>&-
@@ -110,7 +110,7 @@ grep -Eq "netinfo: ipv6 fe80:[0-9a-f:]+ prefix 64 source (link-local|static)" <<
   || { echo "FAIL: netinfo did not report the IPv6 address/prefix/source" >&2; ok=0; }
 grep -qF "netinfo: gateway6 " <<<"$clean" \
   || { echo "FAIL: netinfo did not report IPv6 gateway status" >&2; ok=0; }
-grep -qF "netinfo: HC27 OK" <<<"$clean" \
+grep -qF "netinfo: OK" <<<"$clean" \
   || { echo "FAIL: netinfo completion marker missing" >&2; ok=0; }
 grep -qF "netinfo: check ok" <<<"$clean" \
   || { echo "FAIL: netinfo --check did not report a successful deploy gate" >&2; ok=0; }

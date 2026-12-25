@@ -260,7 +260,7 @@ func llamaMatmulPoolStart(requested: Int) -> Int {
         poolStarted = true
         llamaMatmulF32Dispatch = nil
         llamaQMatmulDispatch = nil
-        swiftos_puts("LM2: matmul pool workers=1 (serial)\n")
+        swiftos_puts("matmul pool: workers=1 (serial)\n")
         return 1
     }
 
@@ -291,7 +291,7 @@ func llamaMatmulPoolStart(requested: Int) -> Int {
         llamaMatmulF32Dispatch = llamaMatmulF32Parallel
         llamaQMatmulDispatch = llamaQMatmulParallel
     }
-    swiftos_puts("LM2: matmul pool workers=")
+    swiftos_puts("matmul pool: workers=")
     poolPutUInt(UInt(poolWorkerCount))
     swiftos_puts("\n")
     return poolWorkerCount

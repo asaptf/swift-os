@@ -10,7 +10,7 @@
 //      accounting domain and NOT to globalCell (the child blocks on a pipe barrier,
 //      so the measurement is race-free);
 //   4. releasing the barrier + reaping the child reclaims the new cell's charge.
-// The boot test (tests/c6_cell_create_test.sh) asserts on the "C6b OK" marker.
+// The boot test (tests/c6_cell_create_test.sh) asserts on the "cellcreateprobe: OK" marker.
 
 private let globalCellRaw: UInt32 = 1
 private let rightRead: UInt32 = 1 << 0
@@ -41,7 +41,7 @@ private func processesIn(_ cellRaw: UInt32) -> Int {
 private func reportCell(_ label: StaticString, _ cellRaw: UInt32) {
     var s = swiftos_cell_stat()
     _ = swiftos_cell_query(cellRaw, &s)
-    swiftos_puts("C6b probe: ")
+    swiftos_puts("cellcreateprobe: ")
     label.withUTF8Buffer { for b in $0 { swiftos_putc(b) } }
     swiftos_puts(" cell=")
     putUInt(UInt(cellRaw))
@@ -93,19 +93,19 @@ func main(_ argc: Int32,
     //    so spawning into it must be refused before anything is launched.
     let denied = Int(swiftos_cell_spawn(1, "/bin/cellchild", nil, nil, 0))
     if denied >= 0 {
-        swiftos_puts("C6b FAIL: spawn into a non-cell fd was not refused\n"); ok = false
+        swiftos_puts("cellcreateprobe: FAIL: spawn into a non-cell fd was not refused\n"); ok = false
     } else {
-        swiftos_puts("C6b probe: spawn into non-cell fd refused (authority by handle)\n")
+        swiftos_puts("cellcreateprobe: spawn into non-cell fd refused (authority by handle)\n")
     }
 
     // 2. Create a cell.
     var newCell: UInt32 = 0
     let cellFd = swiftos_cell_create(nil, 0, 0, &newCell) // unconfined, no cap (C6c/C6d test those)
     if cellFd < 0 || newCell < 2 {
-        swiftos_puts("C6b FAIL: cell_create did not return a fresh cell + handle\n")
+        swiftos_puts("cellcreateprobe: FAIL: cell_create did not return a fresh cell + handle\n")
         return 1
     }
-    swiftos_puts("C6b probe: created cell=")
+    swiftos_puts("cellcreateprobe: created cell=")
     putUInt(UInt(newCell))
     swiftos_puts(" handleFd=")
     putUInt(UInt(cellFd))
@@ -113,14 +113,14 @@ func main(_ argc: Int32,
 
     let globBaseline = processesIn(globalCellRaw)
     if processesIn(newCell) != 0 {
-        swiftos_puts("C6b FAIL: fresh cell was not empty\n"); ok = false
+        swiftos_puts("cellcreateprobe: FAIL: fresh cell was not empty\n"); ok = false
     }
     reportCell("fresh", newCell)
 
     // 3. Pipe barrier + spawn the child into the new cell.
     var fds = [Int32](repeating: -1, count: 2)
     if fds.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C6b FAIL: pipe() failed\n")
+        swiftos_puts("cellcreateprobe: FAIL: pipe() failed\n")
         return 1
     }
     let rfd = fds[0]
@@ -128,7 +128,7 @@ func main(_ argc: Int32,
 
     let childPid = spawnChildIntoCell(cellFd: cellFd, rfd: rfd)
     if childPid <= 0 {
-        swiftos_puts("C6b FAIL: cell_spawn into the held cell failed\n")
+        swiftos_puts("cellcreateprobe: FAIL: cell_spawn into the held cell failed\n")
         return 1
     }
 
@@ -136,10 +136,10 @@ func main(_ argc: Int32,
     // cell, and globalCell must be unchanged (the child is NOT in globalCell).
     reportCell("with-child", newCell)
     if processesIn(newCell) != 1 {
-        swiftos_puts("C6b FAIL: child not charged to the new cell\n"); ok = false
+        swiftos_puts("cellcreateprobe: FAIL: child not charged to the new cell\n"); ok = false
     }
     if processesIn(globalCellRaw) != globBaseline {
-        swiftos_puts("C6b FAIL: child leaked into globalCell accounting\n"); ok = false
+        swiftos_puts("cellcreateprobe: FAIL: child leaked into globalCell accounting\n"); ok = false
     }
 
     // 4. Release the barrier so the child hits EOF and exits; reap it; the new
@@ -150,11 +150,11 @@ func main(_ argc: Int32,
     _ = swiftos_waitpid(Int32(childPid), &status)
     reportCell("after-reap", newCell)
     if processesIn(newCell) != 0 {
-        swiftos_puts("C6b FAIL: reaped child still charged to the cell\n"); ok = false
+        swiftos_puts("cellcreateprobe: FAIL: reaped child still charged to the cell\n"); ok = false
     }
 
     if ok {
-        swiftos_puts("C6b OK: cell created, child charged to it (not globalCell), and reclaimed on reap\n")
+        swiftos_puts("cellcreateprobe: OK: cell created, child charged to it (not globalCell), and reclaimed on reap\n")
         return 0
     }
     return 1

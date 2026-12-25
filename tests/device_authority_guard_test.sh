@@ -33,8 +33,8 @@ if ! grep -Fq 'deviceMetadataGrantRights()' "$VFS_SWIFT"; then
 fi
 
 for needle in \
-  'drvsvc: C5f device grant rights metadata-only' \
-  'C5f OK: device grant rights stayed metadata-only'; do
+  'drvsvc: device grant rights metadata-only' \
+  'drvsvc: OK: device grant rights stayed metadata-only'; do
   if ! grep -Fq -- "$needle" "$DRVSVC_C" "$DRIVER_TEST"; then
     echo "FAIL: C5f runtime marker/test expectation missing $needle." >&2
     exit 1

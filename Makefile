@@ -591,10 +591,10 @@ USER_COPROC_ELF := $(BUILD)/coproc.elf
 USER_FORKDEMO_ELF := $(BUILD)/forkdemo.elf
 USER_EXECDEMO_ELF := $(BUILD)/execdemo.elf
 USER_ORPHANDEMO_ELF := $(BUILD)/orphandemo.elf
-USER_QW2IPC_ELF := $(BUILD)/qw2-ipc.elf
+USER_IPC_BLOCKING_ELF := $(BUILD)/ipc-blocking.elf
 USER_IPCCALL_ELF := $(BUILD)/ipc-call-test.elf
 USER_FDOPSDEMO_ELF := $(BUILD)/fdopsdemo.elf
-USER_S4STRESS_ELF := $(BUILD)/s4stress.elf
+USER_RESOURCESTRESS_ELF := $(BUILD)/resourcestress.elf
 USER_SATSTRESS_ELF := $(BUILD)/satstress.elf
 USER_EPCAPPROBE_ELF := $(BUILD)/epcapprobe.elf
 USER_SMPRACE_ELF := $(BUILD)/smprace.elf
@@ -684,9 +684,9 @@ USER_HTTPD_ELF := $(BUILD)/httpd.elf
 USER_SSH_ELF := $(BUILD)/ssh.elf
 USER_SSHD_ELF := $(BUILD)/sshd.elf
 USER_NSLOOKUP_ELF := $(BUILD)/nslookup.elf
-USER_C4B_SOCKXFER_ELF := $(BUILD)/c4b-sockxfer.elf
-USER_QW4_BADGE_ELF := $(BUILD)/qw4-badge.elf
-USER_QW5_RIGHTSXFER_ELF := $(BUILD)/qw5-rightsxfer.elf
+USER_IPC_SOCKXFER_ELF := $(BUILD)/ipc-sockxfer.elf
+USER_IPC_BADGE_ELF := $(BUILD)/ipc-badge.elf
+USER_IPC_RIGHTS_ELF := $(BUILD)/ipc-rights.elf
 USER_DRVINPUTD_ELF := $(BUILD)/drvinputd.elf
 USER_DRVSVCDEMO_ELF := $(BUILD)/drvsvcdemo.elf
 USER_SVC_INPUT_ELF := $(BUILD)/svc-input.elf
@@ -725,10 +725,10 @@ BASE_EXEC_ELFS := \
 	$(USER_SSH_ELF) \
 	$(USER_SSHD_ELF) \
 	$(USER_NSLOOKUP_ELF) \
-	$(USER_C4B_SOCKXFER_ELF) \
+	$(USER_IPC_SOCKXFER_ELF) \
 	$(USER_SHMRINGPROBE_ELF) \
-	$(USER_QW4_BADGE_ELF) \
-	$(USER_QW5_RIGHTSXFER_ELF) \
+	$(USER_IPC_BADGE_ELF) \
+	$(USER_IPC_RIGHTS_ELF) \
 	$(USER_DRVINPUTD_ELF) \
 	$(USER_DRVSVCDEMO_ELF) \
 	$(USER_SVC_INPUT_ELF) \
@@ -812,10 +812,10 @@ BASE_EXEC_ELFS := \
 	$(USER_FORKDEMO_ELF) \
 	$(USER_EXECDEMO_ELF) \
 	$(USER_ORPHANDEMO_ELF) \
-	$(USER_QW2IPC_ELF) \
+	$(USER_IPC_BLOCKING_ELF) \
 	$(USER_IPCCALL_ELF) \
 	$(USER_FDOPSDEMO_ELF) \
-	$(USER_S4STRESS_ELF) \
+	$(USER_RESOURCESTRESS_ELF) \
 	$(USER_SATSTRESS_ELF) \
 	$(USER_EPCAPPROBE_ELF) \
 	$(USER_SMPRACE_ELF) \
@@ -985,14 +985,14 @@ $(BUILD)/user_coproc.o: userland/coproc.c userland/lib/syscall.h Makefile | $(BU
 $(BUILD)/user_forkdemo.o: userland/forkdemo.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/forkdemo.c -o $@
 
-$(BUILD)/user_c4b_sockxfer.o: userland/c4b_sockxfer.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
-	$(CLANG) $(USER_CFLAGS) userland/c4b_sockxfer.c -o $@
+$(BUILD)/user_ipc_sockxfer.o: userland/ipc_sockxfer.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
+	$(CLANG) $(USER_CFLAGS) userland/ipc_sockxfer.c -o $@
 
-$(BUILD)/user_qw5_rightsxfer.o: userland/qw5_rightsxfer.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
-	$(CLANG) $(USER_CFLAGS) userland/qw5_rightsxfer.c -o $@
+$(BUILD)/user_ipc_rights.o: userland/ipc_rights.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
+	$(CLANG) $(USER_CFLAGS) userland/ipc_rights.c -o $@
 
-$(BUILD)/user_qw4_badge.o: userland/qw4_badge.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
-	$(CLANG) $(USER_CFLAGS) userland/qw4_badge.c -o $@
+$(BUILD)/user_ipc_badge.o: userland/ipc_badge.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
+	$(CLANG) $(USER_CFLAGS) userland/ipc_badge.c -o $@
 
 $(BUILD)/user_drvinputd.o: userland/drvinputd.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/drvinputd.c -o $@
@@ -1006,8 +1006,8 @@ $(BUILD)/user_execdemo.o: userland/execdemo.c userland/lib/syscall.h Makefile | 
 $(BUILD)/user_orphandemo.o: userland/orphandemo.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/orphandemo.c -o $@
 
-$(BUILD)/user_qw2_ipc.o: userland/qw2_ipc.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
-	$(CLANG) $(USER_CFLAGS) userland/qw2_ipc.c -o $@
+$(BUILD)/user_ipc_blocking.o: userland/ipc_blocking.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
+	$(CLANG) $(USER_CFLAGS) userland/ipc_blocking.c -o $@
 
 $(BUILD)/user_ipc_call_test.o: userland/ipc_call_test.c userland/lib/syscall.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/ipc_call_test.c -o $@
@@ -1015,8 +1015,8 @@ $(BUILD)/user_ipc_call_test.o: userland/ipc_call_test.c userland/lib/syscall.h M
 $(BUILD)/user_fdopsdemo.o: userland/fdopsdemo.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/fdopsdemo.c -o $@
 
-$(BUILD)/user_s4stress.o: userland/s4stress.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
-	$(CLANG) $(USER_CFLAGS) userland/s4stress.c -o $@
+$(BUILD)/user_resourcestress.o: userland/resourcestress.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
+	$(CLANG) $(USER_CFLAGS) userland/resourcestress.c -o $@
 
 $(BUILD)/user_satstress.o: userland/satstress.c userland/lib/syscall.h userland/lib/fs.h Makefile | $(BUILD)/.dir
 	$(CLANG) $(USER_CFLAGS) userland/satstress.c -o $@
@@ -1167,7 +1167,7 @@ $(BUILD)/user_cell-kv-supervisor.o: userland/cell-kv-supervisor.swift userland/l
 $(BUILD)/user_netmmapprobe.o: userland/netmmapprobe.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/netmmapprobe.swift -o $@
 
-# NS2: userland virtio-net driver probe, over the shared NS userland net core.
+# netdriverprobe: userland virtio-net driver probe, over the shared NS userland net core.
 $(BUILD)/user_netdriverprobe.o: userland/netdriverprobe.swift userland/lib/virtio_net_user.swift userland/lib/swift_user.h Makefile | $(BUILD)/.dir
 	$(SWIFTC) $(USER_SWIFT_FLAGS) -c userland/netdriverprobe.swift userland/lib/virtio_net_user.swift -o $@
 
@@ -1462,14 +1462,14 @@ $(USER_COPROC_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_copr
 $(USER_FORKDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_forkdemo.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_forkdemo.o -o $@
 
-$(USER_C4B_SOCKXFER_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_c4b_sockxfer.o userland/user.ld Makefile
-	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_c4b_sockxfer.o -o $@
+$(USER_IPC_SOCKXFER_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_sockxfer.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_sockxfer.o -o $@
 
-$(USER_QW5_RIGHTSXFER_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw5_rightsxfer.o userland/user.ld Makefile
-	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw5_rightsxfer.o -o $@
+$(USER_IPC_RIGHTS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_rights.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_rights.o -o $@
 
-$(USER_QW4_BADGE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw4_badge.o userland/user.ld Makefile
-	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw4_badge.o -o $@
+$(USER_IPC_BADGE_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_badge.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_badge.o -o $@
 
 $(USER_DRVINPUTD_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_drvinputd.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_drvinputd.o -o $@
@@ -1483,8 +1483,8 @@ $(USER_EXECDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ex
 $(USER_ORPHANDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_orphandemo.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_orphandemo.o -o $@
 
-$(USER_QW2IPC_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw2_ipc.o userland/user.ld Makefile
-	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_qw2_ipc.o -o $@
+$(USER_IPC_BLOCKING_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_blocking.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_blocking.o -o $@
 
 $(USER_IPCCALL_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_call_test.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc_call_test.o -o $@
@@ -1492,8 +1492,8 @@ $(USER_IPCCALL_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_ipc
 $(USER_FDOPSDEMO_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_fdopsdemo.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_fdopsdemo.o -o $@
 
-$(USER_S4STRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_s4stress.o userland/user.ld Makefile
-	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_s4stress.o -o $@
+$(USER_RESOURCESTRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_resourcestress.o userland/user.ld Makefile
+	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_resourcestress.o -o $@
 
 $(USER_SATSTRESS_ELF): $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_satstress.o userland/user.ld Makefile
 	$(LDBIN) $(USER_LDFLAGS) $(BUILD)/user_crt0.o $(BUILD)/user_libc.o $(BUILD)/user_satstress.o -o $@
@@ -3029,7 +3029,7 @@ qw2-blocking-ipc-test: build $(QEMU_DTB_SMP4) base-image
 ipc-call-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ipc_call_test.sh
 
-# QW5: rights = held ∩ requested on IPC handle transfer. A parent moves a
+# ipc-rights: rights = held ∩ requested on IPC handle transfer. A parent moves a
 # /dev/zero handle (READ|WRITE|TRANSFER) over an endpoint requesting only
 # READ|TRANSFER; the child proves read still works, write is denied (WRITE was
 # attenuated away), and the parent's source fd was invalidated (move semantics).
@@ -3523,7 +3523,7 @@ select-test: build $(QEMU_DTB) base-image
 eventfd-test: build $(QEMU_DTB) base-image
 	$(RUNTEST) ./tests/eventfd_test.sh
 
-# QW4: endpoint-badge acceptance. /bin/qw4-badge stamps a distinct badge into two
+# QW4: endpoint-badge acceptance. /bin/ipc-badge stamps a distinct badge into two
 # clients' send handles on otherwise-identical endpoints, sends on each, and
 # proves ipc_recv_badged reports the right badge per client — and 0 for an
 # unbadged send. No network needed.
@@ -3742,7 +3742,7 @@ c5-userland-driver-test: build $(QEMU_DTB_SMP4) base-image
 ns1-net-grant-test: build $(QEMU_DTB_SMP4) base-image
 	SMP_CPUS=4 SMP_DTB=$(QEMU_DTB_SMP4) $(RUNTEST) ./tests/ns1_net_grant_test.sh
 
-# NS2: a userland virtio-net driver does real TX/RX on a SECONDARY NIC (two
+# netdriverprobe: a userland virtio-net driver does real TX/RX on a SECONDARY NIC (two
 # virtio-net devices; the kernel keeps the first) via an ARP round-trip against
 # slirp, without disturbing the primary kernel NIC. Runs under -smp 4.
 ns2-net-driver-test: build $(QEMU_DTB_SMP4) base-image
@@ -4671,10 +4671,10 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_FORKDEMO_ELF) $(BASE_ROOT)/bin/forkdemo
 	cp $(USER_EXECDEMO_ELF) $(BASE_ROOT)/bin/execdemo
 	cp $(USER_ORPHANDEMO_ELF) $(BASE_ROOT)/bin/orphandemo
-	cp $(USER_QW2IPC_ELF) $(BASE_ROOT)/bin/qw2-ipc
+	cp $(USER_IPC_BLOCKING_ELF) $(BASE_ROOT)/bin/ipc-blocking
 	cp $(USER_IPCCALL_ELF) $(BASE_ROOT)/bin/ipc-call-test
 	cp $(USER_FDOPSDEMO_ELF) $(BASE_ROOT)/bin/fdopsdemo
-	cp $(USER_S4STRESS_ELF) $(BASE_ROOT)/bin/s4stress
+	cp $(USER_RESOURCESTRESS_ELF) $(BASE_ROOT)/bin/resourcestress
 	cp $(USER_SATSTRESS_ELF) $(BASE_ROOT)/bin/satstress
 	cp $(USER_EPCAPPROBE_ELF) $(BASE_ROOT)/bin/epcapprobe
 	cp $(USER_SMPRACE_ELF) $(BASE_ROOT)/bin/smprace
@@ -4769,10 +4769,10 @@ $(BASE_IMG): fixtures/swos/crontab-prod fixtures/swos/acme-domain-prod $(BASEPAC
 	cp $(USER_SSH_ELF) $(BASE_ROOT)/bin/ssh
 	cp $(USER_SSHD_ELF) $(BASE_ROOT)/bin/sshd
 	cp $(USER_NSLOOKUP_ELF) $(BASE_ROOT)/bin/nslookup
-	cp $(USER_C4B_SOCKXFER_ELF) $(BASE_ROOT)/bin/c4b-sockxfer
+	cp $(USER_IPC_SOCKXFER_ELF) $(BASE_ROOT)/bin/ipc-sockxfer
 	cp $(USER_SHMRINGPROBE_ELF) $(BASE_ROOT)/bin/shmringprobe
-	cp $(USER_QW4_BADGE_ELF) $(BASE_ROOT)/bin/qw4-badge
-	cp $(USER_QW5_RIGHTSXFER_ELF) $(BASE_ROOT)/bin/qw5-rightsxfer
+	cp $(USER_IPC_BADGE_ELF) $(BASE_ROOT)/bin/ipc-badge
+	cp $(USER_IPC_RIGHTS_ELF) $(BASE_ROOT)/bin/ipc-rights
 	cp $(USER_DRVINPUTD_ELF) $(BASE_ROOT)/bin/drvinputd
 	cp $(USER_DRVSVCDEMO_ELF) $(BASE_ROOT)/bin/drvsvcdemo
 	cp $(USER_SVC_INPUT_ELF) $(BASE_ROOT)/bin/svc-input

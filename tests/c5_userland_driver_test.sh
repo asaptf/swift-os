@@ -33,7 +33,7 @@ guest_expect \
   "svc-supervisor: service exited; restarting next generation" \
   "svc-input: virtio features negotiated gen 2" \
   "svc-input: virtio queue ready gen 2" \
-  "C5i OK: userland virtio-input driver initialized and recovered"
+  "svc-supervisor: OK: userland virtio-input driver initialized and recovered"
 guest_forbid \
   "svc-input: device_mmap failed" \
   "virtio-input: virt_to_phys failed" \

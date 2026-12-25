@@ -98,7 +98,7 @@ func main(_ argc: Int32,
 
     // The two endpoints that make up the service's RPC channel.
     guard let cmd = makeEndpoint(), let rep = makeEndpoint() else {
-        swiftos_puts("C6e FAIL: endpoint_create failed\n")
+        swiftos_puts("cellsvcprobe: FAIL: endpoint_create failed\n")
         return 1
     }
 
@@ -107,36 +107,36 @@ func main(_ argc: Int32,
     var cellRaw: UInt32 = 0
     let cellFd = swiftos_cell_create("/www", 80, 0, &cellRaw)
     if cellFd < 0 || cellRaw < 2 {
-        swiftos_puts("C6e FAIL: cell_create failed\n")
+        swiftos_puts("cellsvcprobe: FAIL: cell_create failed\n")
         return 1
     }
-    swiftos_puts("C6e probe: assembled cell=")
+    swiftos_puts("cellsvcprobe: assembled cell=")
     putUInt(UInt(cellRaw))
     swiftos_puts(" root=/www cap=80\n")
 
     // Launch the service inside the cell with only its granted handles.
     let pid = spawnServiceIntoCell(cellFd: cellFd, cmdRecv: cmd.recv, replySend: rep.send)
     if pid <= 0 {
-        swiftos_puts("C6e FAIL: cell_spawn of the service failed\n")
+        swiftos_puts("cellsvcprobe: FAIL: cell_spawn of the service failed\n")
         return 1
     }
 
     // Drive a live round-trip: the isolated service must answer "ping" with "pong".
     if !sendCmd(cmd.send, "ping") {
-        swiftos_puts("C6e FAIL: could not send the request\n"); ok = false
+        swiftos_puts("cellsvcprobe: FAIL: could not send the request\n"); ok = false
     } else if !recvIs(rep.recv, "pong") {
-        swiftos_puts("C6e FAIL: service did not reply pong\n"); ok = false
+        swiftos_puts("cellsvcprobe: FAIL: service did not reply pong\n"); ok = false
     } else {
-        swiftos_puts("C6e probe: service replied pong from inside the cell\n")
+        swiftos_puts("cellsvcprobe: service replied pong from inside the cell\n")
     }
 
     // Accounting: the service is charged to its cell.
     let charged = processesIn(cellRaw)
-    swiftos_puts("C6e probe: cell_stat processes=")
+    swiftos_puts("cellsvcprobe: cell_stat processes=")
     putUInt(UInt(charged))
     swiftos_putc(0x0A)
     if charged != 1 {
-        swiftos_puts("C6e FAIL: service not charged to its cell\n"); ok = false
+        swiftos_puts("cellsvcprobe: FAIL: service not charged to its cell\n"); ok = false
     }
 
     // Tear down cleanly: stop the service, reap it, free the cell.
@@ -144,16 +144,16 @@ func main(_ argc: Int32,
     var status: Int32 = 0
     _ = swiftos_waitpid(Int32(pid), &status)
     if processesIn(cellRaw) != 0 {
-        swiftos_puts("C6e FAIL: service still charged after stop\n"); ok = false
+        swiftos_puts("cellsvcprobe: FAIL: service still charged after stop\n"); ok = false
     }
     if swiftos_cell_destroy(cellFd) != 0 {
-        swiftos_puts("C6e FAIL: cell_destroy failed\n"); ok = false
+        swiftos_puts("cellsvcprobe: FAIL: cell_destroy failed\n"); ok = false
     } else {
-        swiftos_puts("C6e probe: cell torn down, accounting reclaimed\n")
+        swiftos_puts("cellsvcprobe: cell torn down, accounting reclaimed\n")
     }
 
     if ok {
-        swiftos_puts("C6e OK: a real service ran isolated in a cell (namespace + handles + cap) and tore down cleanly\n")
+        swiftos_puts("cellsvcprobe: OK: a real service ran isolated in a cell (namespace + handles + cap) and tore down cleanly\n")
         return 0
     }
     return 1

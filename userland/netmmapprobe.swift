@@ -94,7 +94,7 @@ func main(_ argc: Int32,
     mac[2] = UInt8((lo >> 16) & 0xff); mac[3] = UInt8((lo >> 24) & 0xff)
     mac[4] = UInt8(hi & 0xff); mac[5] = UInt8((hi >> 8) & 0xff)
 
-    swiftos_puts("NS1 OK: virtio-net MMIO mapped from userland, MAC ")
+    swiftos_puts("netmmapprobe: OK: virtio-net MMIO mapped from userland, MAC ")
     for i in 0..<6 {
         if i != 0 { swiftos_putc(UInt8(ascii: ":")) }
         nsPutHex2(mac[i])

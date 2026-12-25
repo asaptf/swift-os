@@ -592,29 +592,29 @@ Guest:
 Expected serial markers:
 
 ```text
-drvsvc: C5a supervisor starting
+drvsvc: supervisor starting
 drvsvc: generation 1 ready
 drvsvc: generation 1 event
 drvsvc: generation 1 stopped
 drvsvc: generation 2 ready
 drvsvc: generation 2 event
-drvsvc: C5c device manifest matched
-drvsvc: C5d virtio-input metadata discovered
-drvsvc: C5c discovery exhausted
-drvsvc: C5b device grant claimed
-drvsvc: C5c virtio-input grant matched
-drvsvc: C5b device grant moved
-drvinputd: C5b device grant accepted
-drvinputd: C5c virtio-input grant accepted
-drvsvc: C5b device busy while service owns grant
+drvsvc: device manifest matched
+drvsvc: virtio-input metadata discovered
+drvsvc: discovery exhausted
+drvsvc: device grant claimed
+drvsvc: virtio-input grant matched
+drvsvc: device grant moved
+drvinputd: device grant accepted
+drvinputd: virtio-input grant accepted
+drvsvc: device busy while service owns grant
 drvsvc: generation 2 stopped
-drvsvc: C5b device grant reclaimed
-drvsvc: C5c virtio-input grant reclaimed
-C5a OK: restartable driver service recovered over IPC
-C5b OK: opaque device handle transferred and released
-C5c OK: virtio-input device grant discovered and matched
-C5d OK: virtio input discovery metadata surfaced
-C5e OK: device authority withheld until explicit handoff
+drvsvc: device grant reclaimed
+drvsvc: virtio-input grant reclaimed
+drvsvc: OK: restartable driver service recovered over IPC
+drvsvc: OK: opaque device handle transferred and released
+drvsvc: OK: virtio-input device grant discovered and matched
+drvsvc: OK: virtio input discovery metadata surfaced
+drvsvc: OK: device authority withheld until explicit handoff
 ```
 
 This proves the current restartable service shape, virtio-input discovery
@@ -626,7 +626,7 @@ driver is a separate path: `/bin/inputd` receives a mappable MMIO grant for
 do not exist yet. A broad headless boot without a QEMU
 keyboard device exercises the same lifecycle through the `pseudo-input.0`
 fallback and emits
-`C5c OK: device discovery manifest matched pseudo input`.
+`drvsvc: OK: device discovery manifest matched pseudo input`.
 
 Equivalent automated check:
 

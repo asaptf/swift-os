@@ -645,7 +645,7 @@ netinfo: gateway4 10.0.2.2
 netinfo: dns4 10.0.2.3
 netinfo: ipv6 fe80:0000:0000:0000:... prefix 64 source link-local
 netinfo: gateway6 none
-netinfo: HC27 OK
+netinfo: OK
 ```
 
 Successful check output adds:
@@ -1245,7 +1245,7 @@ diagnostic fixtures than stable application interfaces.
 | `busybox` | `busybox [APPLET] [ARGS...]` | Login shell and compatibility applet provider. | `tests/busybox_test.sh`, `tests/vi_test.sh` |
 | `sh` | `sh [ARGS...]` | POSIX shell entrypoint: a staged copy of busybox that runs the `sh` applet when argv0 basename is `sh`. Used as the passwd/sshd interactive shell and by `crond` via `/bin/sh -c`. | `tests/busybox_test.sh`, `tests/crond_test.sh` |
 | `epcapprobe` | `epcapprobe` | Prove the IPC endpoint pool can allocate more than the historic 16 pairs (current `maxEndpoints` is 32): allocate until refuse, close, recover one pair, and require `n > 16`. | `tests/max_endpoints_test.sh` |
-| `c4b-sockxfer` | `c4b-sockxfer` | Exercise IPC transfer of a UDP socket handle. | `tests/ipc_socket_transfer_test.sh` |
+| `ipc-sockxfer` | `ipc-sockxfer` | Exercise IPC transfer of a UDP socket handle. | `tests/ipc_socket_transfer_test.sh` |
 | `shmringprobe` | `shmringprobe` | Create a full-duplex shared-memory ring channel, fork, and round-trip records between parent and child over the mapped pages with no per-record syscall (LA3 data path). | `tests/shmring_test.sh` (`make shmring-test`, `-smp 4`) |
 | `drvsvcdemo` | `drvsvcdemo` | Exercise restartable driver-service supervision plus opaque device-handle handoff, virtio-input discovery metadata, and the withheld-authority envelope over endpoint IPC. | `make c5-device-authority-test` (`-smp 4`) |
 | `deviceauthdemo` | `deviceauthdemo` | Prove a non-console principal cannot discover or claim opaque device grants. | `make device-authority-cap-test` |
@@ -1341,17 +1341,17 @@ swos-kconfirm
 ```
 
 `drvsvcdemo` starts `/bin/drvinputd` twice, exchanges endpoint IPC messages,
-expects `C5a OK: restartable driver service recovered over IPC`, claims either
+expects `drvsvc: OK: restartable driver service recovered over IPC`, claims either
 the discovered `virtio-input.0` device grant or the `pseudo-input.0` fallback,
 transfers it to the restarted service, and expects
-`C5b OK: opaque device handle transferred and released`. When the QEMU keyboard
+`drvsvc: OK: opaque device handle transferred and released`. When the QEMU keyboard
 device is attached, it also expects
-`C5c OK: virtio-input device grant discovered and matched`. It is a
+`drvsvc: OK: virtio-input device grant discovered and matched`. It is a
 driver-service shape smoke with an opaque registry grant, not a userland
 MMIO/IRQ/DMA driver handoff. The C5d metadata gate additionally expects
-`C5d OK: virtio input discovery metadata surfaced`; the C5e authority gate
-expects `C5e OK: device authority withheld until explicit handoff`; the C5f
-rights guard expects `C5f OK: device grant rights stayed metadata-only`.
+`drvsvc: OK: virtio input discovery metadata surfaced`; the C5e authority gate
+expects `drvsvc: OK: device authority withheld until explicit handoff`; the C5f
+rights guard expects `drvsvc: OK: device grant rights stayed metadata-only`.
 
 ## System Update Commands
 
@@ -1809,14 +1809,14 @@ are not the primary operator interface.
 | `identitydemo` | Boot principal/session/capability context and fork inheritance of security context. | Yes, for identity diagnostics. | `tests/boot_test.sh`, `tests/base_image_test.swift` |
 | `logtail-probe` | Capability-gate probe for `SYS_LOG_READ` and `SYS_LOG_STATS`: denied without `capLogExport`, then reads after an explicit admin-context grant. | Yes, for log export acceptance only. | `tests/log_export_test.sh` |
 | `tls-ts-probe` | Login-shell driver for the TLS trust-store gate: runs `/bin/tlsget` against a host s_server with the system store, `--cafile`, and `--insecure` (avoids interactive ash after console-login). | Yes, for TLS trust-store acceptance only. | `tests/tls_truststore_test.sh` |
-| `s4stress` | S4f resource churn across mmap, pipes, tmpfs, fork/wait, and spawn under `-smp 4`. | Yes, but prefer the make target. | `make s4-resource-stress-test` |
+| `resourcestress` | S4f resource churn across mmap, pipes, tmpfs, fork/wait, and spawn under `-smp 4`. | Yes, but prefer the make target. | `make s4-resource-stress-test` |
 | `drvsvcdemo` | C5a-C5f pseudo/virtio-input driver supervisor, discovery metadata, withheld hardware authority, metadata-only grant rights, opaque grant transfer, restart, and reclaim. | Yes, for C5 diagnostics. | `make c5-test` |
 | `drvinputd` | Worker service started by `drvsvcdemo`; validates endpoint and device-grant handoff. | No; it expects endpoint fd arguments from the supervisor. | `make c5-device-authority-test` |
 | `orphandemo` | QW3 orphan-zombie reaper: a parent exits leaving running children, which are reparented and reaped without leaking process slots or endpoints. | Yes, for process-teardown diagnostics. | `tests/boot_test.sh`, `tests/smp_boot_test.sh` |
-| `qw2-ipc` | QW2 blocking IPC: a receiver parks on an empty endpoint and is woken by `ipc_send` or by the last sender closing (EOF). | Yes, for IPC park/wake diagnostics. | `make qw2-blocking-ipc-test` |
+| `ipc-blocking` | QW2 blocking IPC: a receiver parks on an empty endpoint and is woken by `ipc_send` or by the last sender closing (EOF). | Yes, for IPC park/wake diagnostics. | `make qw2-blocking-ipc-test` |
 | `ipc-call-test` | QW1 synchronous request/reply IPC: `ipc_call`/`ipc_reply_recv` over a kernel reply port — correlated replies, a handle round-tripped both ways, and EINVAL/EPIPE error paths. | Yes, for synchronous-IPC diagnostics. | `make ipc-call-test` |
-| `qw4-badge` | QW4 endpoint badges: stamps a distinct server-chosen badge into two clients' send handles with `ipc_badge`, then proves `ipc_recv_badged` reports the right badge per client (and `0` for an unbadged send) on otherwise-identical endpoints. | Yes, for endpoint-badge diagnostics. | `make qw4-badge-test` |
-| `qw5-rightsxfer` | QW5 rights intersection on IPC transfer: moves a `/dev/zero` handle (READ\|WRITE\|TRANSFER) over an endpoint requesting only READ\|TRANSFER, then proves the receiver can read but not write (WRITE attenuated away, `effective = held ∩ requested`) and the sender's source fd was invalidated (move semantics). | Yes, for capability-attenuation diagnostics. | `make qw5-rights-intersection-test` |
+| `ipc-badge` | QW4 endpoint badges: stamps a distinct server-chosen badge into two clients' send handles with `ipc_badge`, then proves `ipc_recv_badged` reports the right badge per client (and `0` for an unbadged send) on otherwise-identical endpoints. | Yes, for endpoint-badge diagnostics. | `make qw4-badge-test` |
+| `ipc-rights` | QW5 rights intersection on IPC transfer: moves a `/dev/zero` handle (READ\|WRITE\|TRANSFER) over an endpoint requesting only READ\|TRANSFER, then proves the receiver can read but not write (WRITE attenuated away, `effective = held ∩ requested`) and the sender's source fd was invalidated (move semantics). | Yes, for capability-attenuation diagnostics. | `make qw5-rights-intersection-test` |
 | `devicemmapprobe` | LA2 device-MMIO-map authority: a mappable device grant carries the `.map` right and `device_mmap` returns a live mapping whose virtio identification registers read back the expected magic/version/device-id, while a no-MMIO grant and a non-console claim are both refused with EACCES. | Yes, for device-MMIO authority diagnostics. | `tests/device_mmio_map_test.sh` |
 | `netmmapprobe` | NS1 network-serviceization: the NIC's MMIO authority reaches userland via the mappable `virtio-net.0` grant — it `device_mmap`s the transport window and reads the identity registers plus the config-space MAC — without disturbing the in-kernel net driver that keeps owning the NIC. Exits 0 on a board with no NIC. | Yes, for NIC MMIO-grant diagnostics. | `tests/ns1_net_grant_test.sh` |
 | `netdriverprobe` | NS2 userland virtio-net driver: an EL0 driver brings up the SECONDARY `virtio-net.1` NIC via the shared userland virtio-net core and completes an ARP round-trip against the slirp gateway, never touching the live kernel-owned NIC. Exits 0 on a single-NIC profile. | Yes, for userland NIC driver diagnostics. | `tests/ns2_net_driver_test.sh` |

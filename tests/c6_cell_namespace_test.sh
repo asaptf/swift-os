@@ -6,7 +6,7 @@
 # /bin/cellnschild into it. The child must resolve a file inside the cell root
 # (index.html via the cell-rooted cwd) but be refused a path outside it (/etc/motd)
 # and the global root ("/"); the default cell (globalCell) stays unconfined. The
-# probe prints "C6c OK" only when the child exits cleanly. Single-core by default;
+# probe prints "cellnsprobe: OK" only when the child exits cleanly. Single-core by default;
 # the Makefile target also runs it under -smp 4.
 
 set -u
@@ -20,11 +20,11 @@ guest_login root
 guest_run /bin/cellnsprobe
 
 guest_expect \
-  "C6c probe: default cell unconfined (/etc/motd readable)" \
-  "C6c probe: created cell=" \
+  "cellnsprobe: default cell unconfined (/etc/motd readable)" \
+  "cellnsprobe: created cell=" \
   "CELLNS: own root readable (index.html)" \
   "CELLNS: escape blocked (/etc/motd denied)" \
   "CELLNS: global root unreachable (/ denied)" \
-  "C6c OK: cell namespace root confined the child; default cell unconfined"
-guest_forbid "C6c FAIL:" "CELLNS FAIL:"
+  "cellnsprobe: OK: cell namespace root confined the child; default cell unconfined"
+guest_forbid "cellnsprobe: FAIL:" "CELLNS FAIL:"
 guest_pass "C6c per-cell namespace root confined the cell child (escape denied), default cell unconfined"

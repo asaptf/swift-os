@@ -13,7 +13,7 @@
 //   4. an UNCAPPED (global) member — the supervisor itself — opens well past `cap`
 //      handles unaffected, so the guard is a no-op for the common case.
 // Then it releases the opener, reaps it, and destroys the cell. The boot test
-// (tests/c7_cell_handlecap_test.sh) asserts on the "C7b OK" marker.
+// (tests/c7_cell_handlecap_test.sh) asserts on the "cellhandleprobe: OK" marker.
 
 private let rightRead: UInt32 = 1 << 0
 private let rightWrite: UInt32 = 1 << 1
@@ -89,10 +89,10 @@ func main(_ argc: Int32,
     var cell: UInt32 = 0
     let cellFd = swiftos_cell_create(nil, 0, handleCap, &cell)
     if cellFd < 0 || cell < 2 {
-        swiftos_puts("C7b FAIL: cell_create with a handle cap failed\n")
+        swiftos_puts("cellhandleprobe: FAIL: cell_create with a handle cap failed\n")
         return 1
     }
-    swiftos_puts("C7b probe: created cell=")
+    swiftos_puts("cellhandleprobe: created cell=")
     putUInt(UInt(cell))
     swiftos_puts(" handleCap=")
     putUInt(handleCap)
@@ -102,19 +102,19 @@ func main(_ argc: Int32,
     // tells the supervisor it is capped-out and alive).
     var bar = [Int32](repeating: -1, count: 2)
     if bar.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C7b FAIL: pipe (barrier) failed\n"); return 1
+        swiftos_puts("cellhandleprobe: FAIL: pipe (barrier) failed\n"); return 1
     }
     let barR = bar[0], barW = bar[1]
     var sigp = [Int32](repeating: -1, count: 2)
     if sigp.withUnsafeMutableBufferPointer({ swiftos_pipe($0.baseAddress) }) != 0 {
-        swiftos_puts("C7b FAIL: pipe (signal) failed\n"); return 1
+        swiftos_puts("cellhandleprobe: FAIL: pipe (signal) failed\n"); return 1
     }
     let sigR = sigp[0], sigW = sigp[1]
 
     // 2. Launch the opener into the capped cell.
     let pid = spawnOpener(cellFd: cellFd, barrierRfd: barR, signalWfd: sigW)
     if pid <= 0 {
-        swiftos_puts("C7b FAIL: cell_spawn of the opener failed\n")
+        swiftos_puts("cellhandleprobe: FAIL: cell_spawn of the opener failed\n")
         return 1
     }
     _ = swiftos_close(barR)
@@ -125,7 +125,7 @@ func main(_ argc: Int32,
     var s1: UInt8 = 0
     let rn = swiftos_read(sigR, &s1, 1)
     if rn != 1 {
-        swiftos_puts("C7b FAIL: opener never signaled capped-out (read returned ")
+        swiftos_puts("cellhandleprobe: FAIL: opener never signaled capped-out (read returned ")
         // putUInt is local in this file — reuse the same helper already defined above.
         putUInt(UInt(bitPattern: Int(rn)))
         swiftos_puts(")\n")
@@ -139,20 +139,20 @@ func main(_ argc: Int32,
 
     // 4. Sample the cell aggregate: handles must NEVER exceed the cap.
     let held = handlesIn(cell)
-    swiftos_puts("C7b probe: capped member handles=")
+    swiftos_puts("cellhandleprobe: capped member handles=")
     putUInt(held)
     swiftos_puts(" cap=")
     putUInt(handleCap)
     swiftos_putc(0x0A)
     if held > handleCap {
-        swiftos_puts("C7b FAIL: cell handles exceeded the cap\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: cell handles exceeded the cap\n"); ok = false
     } else if held < 4 {
-        swiftos_puts("C7b FAIL: the opener never grew its handle table\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: the opener never grew its handle table\n"); ok = false
     } else {
-        swiftos_puts("C7b probe: cell handles within cap (intra-member cap enforced)\n")
+        swiftos_puts("cellhandleprobe: cell handles within cap (intra-member cap enforced)\n")
     }
     if processesIn(cell) != 1 {
-        swiftos_puts("C7b FAIL: unexpected live member count in the capped cell\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: unexpected live member count in the capped cell\n"); ok = false
     }
 
     // 5. Release the opener (close the barrier write end -> EOF) and reap it.
@@ -161,7 +161,7 @@ func main(_ argc: Int32,
     _ = swiftos_waitpid(Int32(pid), &status)
     _ = swiftos_close(sigR)
     if processesIn(cell) != 0 {
-        swiftos_puts("C7b FAIL: the opener remained charged after reap\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: the opener remained charged after reap\n"); ok = false
     }
 
     // 6. An uncapped (global) member is unaffected: the supervisor itself opens well
@@ -172,22 +172,22 @@ func main(_ argc: Int32,
         if swiftos_open("/etc/motd", oRdOnly) < 0 { break }
         globalOpened += 1
     }
-    swiftos_puts("C7b probe: uncapped global opens=")
+    swiftos_puts("cellhandleprobe: uncapped global opens=")
     putUInt(UInt(globalOpened))
     swiftos_putc(0x0A)
     if globalOpened >= target {
-        swiftos_puts("C7b probe: uncapped global member unaffected by the cell cap\n")
+        swiftos_puts("cellhandleprobe: uncapped global member unaffected by the cell cap\n")
     } else {
-        swiftos_puts("C7b FAIL: uncapped global open was refused\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: uncapped global open was refused\n"); ok = false
     }
 
     // 7. Tear the now-empty cell down.
     if swiftos_cell_destroy(cellFd) != 0 {
-        swiftos_puts("C7b FAIL: cell_destroy of the empty cell failed\n"); ok = false
+        swiftos_puts("cellhandleprobe: FAIL: cell_destroy of the empty cell failed\n"); ok = false
     }
 
     if ok {
-        swiftos_puts("C7b OK: per-cell handle cap enforced, uncapped growth unaffected\n")
+        swiftos_puts("cellhandleprobe: OK: per-cell handle cap enforced, uncapped growth unaffected\n")
         return 0
     }
     return 1

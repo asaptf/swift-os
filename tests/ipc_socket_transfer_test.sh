@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ipc_socket_transfer_test.sh — C4b endpoint transfer of a socket handle.
 #
-# Boots with virtio-net + slirp hostfwd, runs /bin/c4b-sockxfer, and sends one
+# Boots with virtio-net + slirp hostfwd, runs /bin/ipc-sockxfer, and sends one
 # host UDP datagram to the socket the parent bound and then moved to the child
 # over endpoint IPC. The child receives and echoes the datagram through the
 # transferred fd; the parent proves its source fd was invalidated.
@@ -95,12 +95,12 @@ QP=$!
 exec 3<>"$INFIFO"
 
 console_login root "$LOG" "$QP" || { echo "FAIL: $LOGIN_ERROR" >&2; exit 1; }
-send_text $'/bin/c4b-sockxfer\n'
+send_text $'/bin/ipc-sockxfer\n'
 
-if await "c4b-sockxfer: listening on 5566" 60; then
+if await "ipc-sockxfer: listening on 5566" 60; then
   printf '%s' "$MSG" | nc -u -w5 127.0.0.1 "$HOST_PORT" >"$NCOUT" 2>/dev/null || true
 fi
-send_after "C4b OK: endpoint IPC moved socket handle safely" 60 $'exit\n'
+send_after "ipc-sockxfer: OK: endpoint IPC moved socket handle safely" 60 $'exit\n'
 
 exec 3>&-
 stop_qemu
@@ -108,17 +108,17 @@ QP=""
 
 clean="$(sed 's/\r//' "$LOG")"
 ok=1
-grep -qF "c4b-sockxfer: listening on 5566" <<<"$clean" \
+grep -qF "ipc-sockxfer: listening on 5566" <<<"$clean" \
   || { echo "FAIL: guest socket transfer demo never listened" >&2; ok=0; }
-grep -qF "C4B-SOCKET-XFER-RECV" <<<"$clean" \
+grep -qF "SOCKET-XFER-RECV" <<<"$clean" \
   || { echo "FAIL: child did not receive transferred socket handle" >&2; ok=0; }
-grep -qF "C4B-SOCKET-MOVE-ONLY-OK err=-9" <<<"$clean" \
+grep -qF "SOCKET-MOVE-ONLY-OK err=-9" <<<"$clean" \
   || { echo "FAIL: parent socket fd was not invalidated after transfer" >&2; ok=0; }
-grep -qF "C4B-SOCKET-RECV-OK" <<<"$clean" \
+grep -qF "SOCKET-RECV-OK" <<<"$clean" \
   || { echo "FAIL: child did not receive host datagram on transferred socket" >&2; ok=0; }
-grep -qF "C4B-SOCKET-ECHO-OK" <<<"$clean" \
+grep -qF "SOCKET-ECHO-OK" <<<"$clean" \
   || { echo "FAIL: child did not echo through transferred socket" >&2; ok=0; }
-grep -qF "C4b OK: endpoint IPC moved socket handle safely" <<<"$clean" \
+grep -qF "ipc-sockxfer: OK: endpoint IPC moved socket handle safely" <<<"$clean" \
   || { echo "FAIL: final C4b marker missing" >&2; ok=0; }
 grep -qF "$MSG" "$NCOUT" \
   || { echo "FAIL: host did not receive socket-transfer echo" >&2; ok=0; }
@@ -127,7 +127,7 @@ if [[ "$ok" -eq 1 ]]; then
   echo "PASS: endpoint IPC moved a UDP socket handle and the child echoed a host datagram (C4b acceptance)"
   exit 0
 fi
-echo "--- serial (c4b-sockxfer region) ---" >&2
-sed -n '/c4b-sockxfer\|C4B\|C4b/,$p' <<<"$clean" | head -80 >&2
+echo "--- serial (ipc-sockxfer region) ---" >&2
+sed -n '/ipc-sockxfer\|C4B\|C4b/,$p' <<<"$clean" | head -80 >&2
 echo "--- nc output ---" >&2; cat "$NCOUT" >&2
 exit 1

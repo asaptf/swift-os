@@ -1,4 +1,4 @@
-// s4stress.c - S4f restricted-SMP resource churn workload.
+// resourcestress.c - S4f restricted-SMP resource churn workload.
 //
 // Runs under the current S2h secondary-EL0 gate: QEMU -smp 4 keeps secondary
 // timers active while this CPU0 user process repeatedly drives kernel resource
@@ -111,14 +111,14 @@ static void put_dec(long n) {
 }
 
 static int fail(const char *msg) {
-    puts_raw("S4F-FAIL ");
+    puts_raw("resourcestress: FAIL ");
     puts_raw(msg);
     puts_raw("\n");
     return 1;
 }
 
 static int fail_errno(const char *msg, long err) {
-    puts_raw("S4F-FAIL ");
+    puts_raw("resourcestress: FAIL ");
     puts_raw(msg);
     puts_raw(" errno=");
     put_dec(err);
@@ -127,7 +127,7 @@ static int fail_errno(const char *msg, long err) {
 }
 
 static int tmpfs_fail(const char *msg) {
-    puts_raw("S4F-TMPFS-FAIL ");
+    puts_raw("resourcestress: TMPFS-FAIL ");
     puts_raw(msg);
     puts_raw("\n");
     return 0;
@@ -313,7 +313,7 @@ static int spawn_round(void) {
 }
 
 int main(void) {
-    puts_raw("S4F-START restricted resource stress\n");
+    puts_raw("resourcestress: start\n");
     for (int round = 0; round < 16; round += 1) {
         long aerr = 0;
         if (!alloc_round(round, &aerr)) {
@@ -332,11 +332,11 @@ int main(void) {
             return fail("spawn");
         }
     }
-    puts_raw("S4F-ALLOC-OK\n");
-    puts_raw("S4F-PIPE-OK\n");
-    puts_raw("S4F-TMPFS-OK\n");
-    puts_raw("S4F-FORK-OK\n");
-    puts_raw("S4F-SPAWN-OK\n");
-    puts_raw("S4F-OK resource stress completed\n");
+    puts_raw("resourcestress: ALLOC-OK\n");
+    puts_raw("resourcestress: PIPE-OK\n");
+    puts_raw("resourcestress: TMPFS-OK\n");
+    puts_raw("resourcestress: FORK-OK\n");
+    puts_raw("resourcestress: SPAWN-OK\n");
+    puts_raw("resourcestress: OK: resource stress completed\n");
     return 0;
 }

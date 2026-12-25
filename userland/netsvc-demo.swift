@@ -188,6 +188,6 @@ func main(_ argc: Int32,
     }
 
     _ = swiftos_shmring_close(Int32(id))
-    swiftos_puts("NS3 OK: restartable userland net service relayed frames over shmring\n")
+    swiftos_puts("netsvc-demo: OK: restartable userland net service relayed frames over shmring\n")
     return 0
 }

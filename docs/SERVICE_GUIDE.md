@@ -61,7 +61,7 @@ that proves the service behaved as expected.
 | Test one inbound UDP datagram | Network launch profile with UDP 5555 | `/bin/udpecho` | `printf 'hello udp' | nc -u -w2 127.0.0.1 5555` | Sender marker and `./tests/udp_echo_test.sh` |
 | Prove SSHD restart supervision | Custom base image with `sshd-once` in `/etc/swos/services` | Boot under `/bin/swos-init` | Two host OpenSSH commands | `swos-init: service sshd-once ... restarting` and `make sshd-supervision-test` |
 | Prove the restart rate policy | Custom base image with `false-supervised` | Boot under `/bin/swos-init` | None | Give-up marker and `make init-restart-rate-test` |
-| Prove driver-service restart shape | Direct QEMU test profile | `/bin/drvsvcdemo` | None for manual run | C5 OK markers and `make c5-device-authority-test` |
+| Prove driver-service restart shape | Direct QEMU test profile | `/bin/drvsvcdemo` | None for manual run | `drvsvc: OK` markers and `make c5-device-authority-test` |
 | Debug a startup failure | Same profile as the service | Rerun the command under `root` | Capture host client output if a port is involved | First failure marker, QEMU command, and serial log |
 | Add a new service | Source under `userland/` or a package payload | Stable readiness marker and documented command | Focused host test drives the service | Command Reference entry, guide section, and focused test |
 
@@ -90,7 +90,7 @@ curl -v http://127.0.0.1:8080/ >curl-httpd.txt 2>&1
 | `/bin/tcpget` | Guest-to-host TCP client | Client-chosen | Request output | `./tests/tcp_connect_test.sh` |
 | `/bin/nslookup` | DNS client | UDP client | Query output | `./tests/dns_test.sh` |
 | `/bin/tlsget` | TLS runtime smoke client | TCP client | Handshake/output markers | `./tests/tls_test.sh` |
-| `/bin/drvsvcdemo` | C5 driver-service/device-authority smoke | n/a | `C5a OK: restartable driver service recovered over IPC`; C5e gate also expects `C5e OK: device authority withheld until explicit handoff` | `make c5-device-authority-test` |
+| `/bin/drvsvcdemo` | C5 driver-service/device-authority smoke | n/a | `drvsvc: OK: restartable driver service recovered over IPC`; C5e gate also expects `drvsvc: OK: device authority withheld until explicit handoff` | `make c5-device-authority-test` |
 | `/bin/inputd` | Userland virtio-input driver (boot service) | n/a | Keystrokes reach the tty; exits with `inputd: no virtio-input device; exiting` when none is attached | `make c5-userland-driver-test`, `make c5-tty-inject-test` |
 | `/bin/crond` | Cron daemon (boot service) | n/a | `crond: starting` | `./tests/crond_test.sh` |
 
@@ -130,22 +130,22 @@ Manual guest command:
 Expected serial output includes:
 
 ```text
-drvsvc: C5a supervisor starting
-drvsvc: C5c device manifest matched
-drvsvc: C5c discovery exhausted
-drvsvc: C5d virtio-input metadata discovered
-drvsvc: C5b device grant moved
-drvinputd: C5b device grant accepted
-C5a OK: restartable driver service recovered over IPC
-C5b OK: opaque device handle transferred and released
-C5c OK: virtio-input device grant discovered and matched
-C5d OK: virtio input discovery metadata surfaced
-C5e OK: device authority withheld until explicit handoff
+drvsvc: supervisor starting
+drvsvc: device manifest matched
+drvsvc: discovery exhausted
+drvsvc: virtio-input metadata discovered
+drvsvc: device grant moved
+drvinputd: device grant accepted
+drvsvc: OK: restartable driver service recovered over IPC
+drvsvc: OK: opaque device handle transferred and released
+drvsvc: OK: virtio-input device grant discovered and matched
+drvsvc: OK: virtio input discovery metadata surfaced
+drvsvc: OK: device authority withheld until explicit handoff
 ```
 
 The ordinary headless boot path has no QEMU keyboard device, so it exercises
 the same lifecycle with the `pseudo-input.0` fallback and emits
-`C5c OK: device discovery manifest matched pseudo input`.
+`drvsvc: OK: device discovery manifest matched pseudo input`.
 
 This smoke keeps the metadata-only grant on an inert sibling device. Real MMIO
 authority is handed over in C5h: the supervised userland driver `/bin/inputd`

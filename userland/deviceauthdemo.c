@@ -38,7 +38,7 @@ int main(void) {
                 device_claim("pseudo-input.0", &info));
 
     if (failures == 0) {
-        puts_raw("C5g OK: non-console principal cannot discover or claim device grants\n");
+        puts_raw("deviceauthdemo: OK: non-console principal cannot discover or claim device grants\n");
     }
     return failures == 0 ? 0 : 1;
 }

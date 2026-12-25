@@ -425,7 +425,7 @@ Before merging a port:
 | `userland/mapfixedprobe.c` | newlib compat MAP_FIXED, MAP_FIXED_NOREPLACE, guard-page recommit, and fixed JIT path |
 | `userland/llmd.swift` | File-backed mmap, model bundles, TCP serving |
 | `userland/spawndemo.c` | Spawn and explicit handle inheritance |
-| `userland/c4b_sockxfer.c` | IPC endpoint handle transfer |
+| `userland/ipc_sockxfer.c` | IPC endpoint handle transfer |
 
 Use these as working examples before inventing a new pattern.
 

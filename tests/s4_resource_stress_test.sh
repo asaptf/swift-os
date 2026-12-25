@@ -2,7 +2,7 @@
 # s4_resource_stress_test.sh - S4f restricted-SMP resource churn smoke.
 #
 # Boots with -smp 4, keeps the usual SMP/timer scaffolding live, then runs the
-# /bin/s4stress userland workload through the normal console-login path.
+# /bin/resourcestress userland workload through the normal console-login path.
 
 set -u
 
@@ -31,13 +31,13 @@ if (( SMP_CPU_COUNT > 8 )); then
 fi
 
 [[ -f "$KERNEL" ]] || { echo "FAIL: $KERNEL missing (make build)" >&2; exit 2; }
-# Dedicated image with /bin/s4stress as root's login shell — avoids interactive
+# Dedicated image with /bin/resourcestress as root's login shell — avoids interactive
 # busybox ash after console-login, which faults on aarch64 Linux CI before any
 # typed command runs (see tests/log_export_test.sh / tls_truststore_test.sh).
-DISK="$ROOT/build/base-s4stress.img"
-if [[ ! -f "$DISK" || "$ROOT/userland/s4stress.c" -nt "$DISK" || "$ROOT/Makefile" -nt "$DISK" ]]; then
-  ( cd "$ROOT" && make BASE_IMG="$DISK" ROOT_LOGIN_SHELL=/bin/s4stress base-image ) >/dev/null 2>&1 || {
-    echo "FAIL: cannot build base-s4stress.img" >&2
+DISK="$ROOT/build/base-resourcestress.img"
+if [[ ! -f "$DISK" || "$ROOT/userland/resourcestress.c" -nt "$DISK" || "$ROOT/Makefile" -nt "$DISK" ]]; then
+  ( cd "$ROOT" && make BASE_IMG="$DISK" ROOT_LOGIN_SHELL=/bin/resourcestress base-image ) >/dev/null 2>&1 || {
+    echo "FAIL: cannot build base-resourcestress.img" >&2
     exit 2
   }
 fi
@@ -98,23 +98,23 @@ fi
 QP=$!
 exec 3<>"$INFIFO"
 
-# Login only — s4stress is the login shell and runs immediately after auth.
+# Login only — resourcestress is the login shell and runs immediately after auth.
 console_enter_password root "$LOG" "$QP" || drive_fail "$LOGIN_ERROR"
-await "exec: loaded from disk /bin/s4stress" 90 || drive_fail "s4stress did not execute"
-# Fail fast on S4F-FAIL instead of waiting the full completion timeout.
+await "exec: loaded from disk /bin/resourcestress" 90 || drive_fail "resourcestress did not execute"
+# Fail fast on resourcestress: FAIL instead of waiting the full completion timeout.
 ok_deadline=$(( $(date +%s) + 180 ))
 while true; do
-  if grep -qF "S4F-OK resource stress completed" "$LOG" 2>/dev/null; then
+  if grep -qF "resourcestress: OK: resource stress completed" "$LOG" 2>/dev/null; then
     break
   fi
-  if grep -qF "S4F-FAIL" "$LOG" 2>/dev/null; then
-    drive_fail "s4stress reported S4F-FAIL"
+  if grep -qF "resourcestress: FAIL" "$LOG" 2>/dev/null; then
+    drive_fail "resourcestress reported resourcestress: FAIL"
   fi
   if grep -qF "panic:" "$LOG" 2>/dev/null; then
-    drive_fail "kernel panic during s4stress"
+    drive_fail "kernel panic during resourcestress"
   fi
   if (( $(date +%s) >= ok_deadline )); then
-    drive_fail "s4stress did not finish"
+    drive_fail "resourcestress did not finish"
   fi
   sleep 0.1
 done
@@ -127,15 +127,15 @@ clean="$(sed 's/\r//' "$LOG")"
 ok=1
 for marker in \
   "[I] smp: timer ticks on CPU detail=$((SMP_CPU_COUNT - 1))" \
-  "S4F-ALLOC-OK" \
-  "S4F-PIPE-OK" \
-  "S4F-TMPFS-OK" \
-  "S4F-FORK-OK" \
-  "S4F-SPAWN-OK" \
-  "S4F-OK resource stress completed"; do
+  "resourcestress: ALLOC-OK" \
+  "resourcestress: PIPE-OK" \
+  "resourcestress: TMPFS-OK" \
+  "resourcestress: FORK-OK" \
+  "resourcestress: SPAWN-OK" \
+  "resourcestress: OK: resource stress completed"; do
   grep -qF "$marker" <<<"$clean" || { echo "FAIL: missing marker: $marker" >&2; ok=0; }
 done
-grep -qF "S4F-FAIL" <<<"$clean" && { echo "FAIL: s4stress reported a failure" >&2; ok=0; }
+grep -qF "resourcestress: FAIL" <<<"$clean" && { echo "FAIL: resourcestress reported a failure" >&2; ok=0; }
 grep -qF "panic:" <<<"$clean" && { echo "FAIL: kernel panic seen during S4f stress" >&2; ok=0; }
 
 if [[ "$ok" -eq 1 ]]; then
@@ -143,5 +143,5 @@ if [[ "$ok" -eq 1 ]]; then
   exit 0
 fi
 echo "--- serial (S4f resource stress region) ---" >&2
-sed -n '/\/bin\/s4stress/,$p' <<<"$clean" | head -80 >&2
+sed -n '/\/bin\/resourcestress/,$p' <<<"$clean" | head -80 >&2
 exit 1

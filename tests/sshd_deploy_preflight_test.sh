@@ -304,7 +304,7 @@ grep -qF "netinfo: ipv6 2001:0db8:0000:3df1:0000:0000:0000:0001 prefix 64 source
   || { echo "FAIL: guest netinfo did not report deploy static IPv6" >&2; ok=0; }
 grep -qF "netinfo: gateway6 fe80:0000:0000:0000:0000:0000:0000:0001" <<<"$clean" \
   || { echo "FAIL: guest netinfo did not report deploy IPv6 gateway" >&2; ok=0; }
-grep -qF "netinfo: HC27 OK" <<<"$clean" \
+grep -qF "netinfo: OK" <<<"$clean" \
   || { echo "FAIL: guest netinfo completion marker missing" >&2; ok=0; }
 grep -qF "netinfo: check ok" <<<"$clean" \
   || { echo "FAIL: guest netinfo deploy check did not succeed" >&2; ok=0; }
