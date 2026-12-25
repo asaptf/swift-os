@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// cell-kv-supervisor.swift — C7d: a REAL in-tree service lifted into a supervised cell.
+// cell-kv-supervisor.swift — a REAL in-tree service lifted into a supervised cell.
 //
-// The C7 payoff: take an existing, real Swift service — /bin/kv, the in-memory
+// Takes an existing, real Swift service — /bin/kv, the in-memory
 // key-value store (Dictionary<String,String> behind a class; a genuine program, not a
-// toy written for this test) — and run it INSIDE a cell, unchanged, supervised by the
-// C7c restart/FDIR pattern. The supervisor:
+// toy written for this test) — and runs it INSIDE a cell, unchanged, supervised with
+// the restart pattern of cell-supervisor.swift. The supervisor:
 //   * assembles a cell { a /tmp namespace root + a restricted handle set + a page cap +
 //     a handle cap } and cell_spawns /bin/kv into it with EXACTLY two handles — a stdin
 //     pipe (commands) and a stdout pipe (responses) — and nothing else;
@@ -18,15 +18,15 @@
 //   * tears the cell down cleanly and reclaims the domain.
 //
 // This exercises the whole cell stack end to end on a real service: namespace + handle
-// restriction (C6c/C7b), page + handle caps (C7a/C7b), and supervised restart (C7c).
+// restriction, page + handle caps, and supervised restart.
 
 private let rightRead: UInt32 = 1 << 0
 private let rightWrite: UInt32 = 1 << 1
 // /bin/kv is a real service: it pulls in the Embedded Swift String/Unicode tables and a
 // Dictionary, so its resident footprint is far larger than the toy cell-svc. The caps
 // are generous enough that normal operation never hits them (a real service must not be
-// strangled by its own host) while still bounding the cell — C7a/C7b prove the caps bite
-// at the boundary; here they are a sane ceiling around a real workload.
+// strangled by its own host) while still bounding the cell — cellgrowprobe and
+// cellhandleprobe prove the caps bite; here they are a sane ceiling around a real workload.
 private let pageCap: UInt = 4096     // 16 MB — comfortably above /bin/kv's footprint
 private let handleCap: UInt = 16
 

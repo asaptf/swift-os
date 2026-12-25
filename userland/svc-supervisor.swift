@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-// svc-supervisor.swift — LA1 persistent PID-1-style supervisor (ProcessServer)
+// svc-supervisor.swift — persistent PID-1-style supervisor (ProcessServer)
 // for native Swift userland services. It is the modern, persistent successor to
-// the one-shot C5 drvsvcdemo: it owns a restart loop and an init-rooted, grant-
+// the one-shot drvsvcdemo: it owns a restart loop and an init-rooted, grant-
 // only authority bootstrap.
 //
-// Capability discipline (the milestone's point):
+// Capability discipline:
 //   * The supervisor is seeded with exactly one authority (it inherits the
 //     capConsole context of whoever starts it). Children get NO ambient device
 //     authority.
 //   * For each service generation it creates endpoint pairs, PUBLISHES the
 //     service's command-recv endpoint in the kernel name registry, and resolves
 //     it back with name_lookup — the explicit grant-by-lookup path.
-//   * It spawns the service with the C2 explicit-handle ABI (spawn_handles_async),
+//   * It spawns the service with the explicit-handle ABI (spawn_handles_async),
 //     passing the endpoint ends as inherited fds (never argv-encoded fd numbers).
 //   * The device grant flows ONLY by IPC handle transfer; the supervisor's own
 //     device fd becomes invalid once moved, and it reclaims the device after the
-//     service stops (C5b semantics, in Swift).
+//     service stops.
 //   * A bounded restart policy (modeled on swos-init.c's MAX_RESTARTS_PER_SERVICE)
 //     keeps a crash-looping service from fork-storming the kernel.
 //
-// To stay a boot-time self-test (like the C5 demo) while still exercising a real
+// To end like a test while still exercising a real
 // waitpid-driven restart loop, it runs a bounded number of generations: gen 1
 // proves liveness, the supervisor restarts it, and gen 2 additionally performs
-// the device grant handoff + reclaim. Then it reports success and exits so boot
-// proceeds. The loop body is structurally the persistent supervise-forever shape.
+// the device grant handoff + reclaim. Then it reports success and exits. The loop body is structurally the persistent supervise-forever shape.
 
 let serviceName: StaticString = "input"
 let targetGenerations = 2
@@ -34,7 +33,7 @@ let rightRead: UInt32 = 1 << 0
 let rightWrite: UInt32 = 1 << 1
 let rightTransfer: UInt32 = 1 << 5
 
-// Device flag bits (mirror syscall.h). C5h: the supervised driver now receives
+// Device flag bits (mirror syscall.h). The supervised driver receives
 // real MMIO authority on virtio-input.0, so the MMIO grant (1<<2) is expected, not
 // withheld; only the still-unimplemented IRQ (1<<3) and DMA (1<<4) grants must stay
 // absent. The pseudo-input fallback carries deviceFlagNoMmioGrant and no IRQ/DMA.
@@ -100,7 +99,7 @@ func sendDeviceHandle(_ fd: Int32, _ devFd: Int32) -> Bool {
     return ok
 }
 
-// C5h: accept the real MMIO grant (or the inert pseudo fallback), but still reject
+// Accept the real MMIO grant (or the inert pseudo fallback), but still reject
 // any IRQ/DMA authority and a bound IRQ number — those remain unimplemented.
 func deviceAuthorityAcceptable(_ info: swiftos_device_info) -> Bool {
     if info.irq != 0 { return false }
@@ -211,7 +210,7 @@ func waitExit(_ pid: Int32) -> Int32 {
 
 // One full service generation: set up channels + name registry, spawn the
 // service, drive its lifecycle (ready → liveness → device handoff → stop), reap it
-// and verify the exit code, then reclaim the device. C5i: the handoff now happens
+// and verify the exit code, then reclaim the device. The handoff happens
 // in EVERY generation so a restart genuinely re-claims, re-maps, and re-initializes
 // the device (recovery), not just first-time init. `usedVirtio` reports whether a
 // real mappable virtio-input grant (vs the pseudo fallback) was driven this gen.
@@ -295,8 +294,7 @@ func main(_ argc: Int32,
         }
         droveVirtio = droveVirtio || genVirtio
         // The service has exited and been reaped. A bounded number of generations
-        // proves persistent restart-recovery; then we report success and exit so
-        // boot proceeds (this runs as a boot self-test, like the C5 demo).
+        // proves persistent restart-recovery; then we report success and exit.
         if gen >= targetGenerations { break }
         restarts += 1
         if restarts > maxRestartsPerService {
@@ -307,7 +305,7 @@ func main(_ argc: Int32,
         gen += 1
     }
 
-    // C5i: each generation re-claimed, re-mapped, and re-initialized the real
+    // Each generation re-claimed, re-mapped, and re-initialized the real
     // virtio-input device from userland, so a kill+restart recovered a live
     // hardware driver — the kernel ran no virtio-input driver at all this boot.
     if droveVirtio {

@@ -1,4 +1,4 @@
-// execdemo.c — M8d process demo: replace current image with execve().
+// execdemo.c — process demo: replace current image with execve().
 
 #include "lib/syscall.h"
 

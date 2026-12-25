@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// ipc_rights.c — QW5 rights = held ∩ requested on IPC handle transfer.
+// ipc_rights.c — rights = held ∩ requested on IPC handle transfer.
 //
 // Attenuation must be MONOTONIC: a grant can only ever narrow the sender's
 // authority, never widen it. Three scenarios prove both directions of that
-// invariant over a C4 endpoint handle move:
+// invariant over an endpoint handle move:
 //   1. downgrade  — hold READ|WRITE|TRANSFER, request only READ|TRANSFER  ->
 //                   the receiver LOSES write (the requested mask narrowed it).
 //   2. escalation — hold only READ|TRANSFER (O_RDONLY), request READ|WRITE|

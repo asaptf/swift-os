@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// orphandemo.c — QW3 orphan-zombie reaper test fixture.
+// orphandemo.c — orphan-zombie reaper test fixture.
 //
 // The parent forks a child and exits IMMEDIATELY without waitpid(), abandoning
 // it. The kernel reaps the parent and reparents the still-live child to itself
@@ -7,7 +7,7 @@
 // collect the child's zombie slot rather than leak it until reboot.
 //
 // The child also creates an IPC endpoint and abandons it (never closes the fds),
-// exercising the QW3 endpoint owner-reclaim sweep on a dying orphan: its endpoint
+// exercising the endpoint owner-reclaim sweep on a dying orphan: its endpoint
 // slot must return to the free pool too.
 //
 // Driven by checkOrphansAreReaped in kernel/selftest/, which asserts that process slots,

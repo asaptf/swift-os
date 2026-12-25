@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ipc_call_test.c — QW1 acceptance fixture for the synchronous request/reply IPC
+// ipc_call_test.c — acceptance fixture for the synchronous request/reply IPC
 // verbs ipc_call / ipc_reply_recv over a kernel reply port.
 //
 // Scenario 1 (correlation + handle round-trip): the parent creates one endpoint

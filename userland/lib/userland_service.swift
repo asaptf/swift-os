@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // userland_service.swift — reusable receive-loop skeleton for native Swift
-// userland services (LA1), in the L4/seL4-family "single UserlandService
+// userland services, in the L4/seL4-family "single UserlandService
 // protocol + default run() loop" shape. A service author conforms to
 // UserlandService and implements ONLY handle(); the default run() owns the
 // ipc_recv → dispatch → ipc_send receive loop.

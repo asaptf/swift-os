@@ -328,14 +328,14 @@ func irqHandler(_ framePointer: UnsafeMutableRawPointer) {
     }
 }
 
-// C5i: set once at boot. False when the userland driver service owns virtio-input
+// Set once at boot. False when the userland driver service owns virtio-input
 // (the kernel never called virtioKbdInit), so the per-tick drain is skipped
 // entirely rather than calling into a dormant getchar each tick.
 private var kernelPolledKbdActive = false
 
 /// Drain any keystrokes from the virtio-input keyboard into the tty line
 /// discipline, exactly as the UART IRQ feeds serial input. No-op when there is
-/// no keyboard device, or (C5i) when the userland driver owns it.
+/// no keyboard device, or when the userland driver owns it.
 private func virtioKbdDrain() {
     if !kernelPolledKbdActive { return }
     while true {

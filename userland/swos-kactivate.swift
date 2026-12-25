@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // swos-kactivate.swift — flip the active kernel slot for the next boot
-// (swift-os, U1g-5d).
+// (swift-os).
 //
 // Calls the capConsole-gated kernel_activate syscall (69): the kernel updates
 // the loader-managed \EFI\swift-os\kernel-state file so the next boot tries the

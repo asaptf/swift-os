@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellcreateprobe.swift — C6b cell-creation + spawn-into-cell supervisor probe.
+// cellcreateprobe.swift — cell-creation + spawn-into-cell supervisor probe.
 //
 // Acts as a minimal cell supervisor running as a capConsole/capProcessInspect boot
-// principal (in globalCell). It proves the C6b authority + accounting model:
+// principal (in globalCell). It proves the authority + accounting model:
 //   1. spawning into a fd that is NOT a cell control handle is refused (authority
 //      is by handle — you cannot name a cell you were not given);
 //   2. cell_create mints a fresh CellId (raw >= 2) + a control handle;
@@ -100,7 +100,7 @@ func main(_ argc: Int32,
 
     // 2. Create a cell.
     var newCell: UInt32 = 0
-    let cellFd = swiftos_cell_create(nil, 0, 0, &newCell) // unconfined, no cap (C6c/C6d test those)
+    let cellFd = swiftos_cell_create(nil, 0, 0, &newCell) // unconfined, no cap (cellnsprobe and cellcapprobe test those)
     if cellFd < 0 || newCell < 2 {
         swiftos_puts("cellcreateprobe: FAIL: cell_create did not return a fresh cell + handle\n")
         return 1

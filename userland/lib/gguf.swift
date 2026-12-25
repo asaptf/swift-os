@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// gguf.swift — minimal GGUF container reader for the swift-os inference engine
-// (LM5). GGUF is llama.cpp's on-disk model format: a header, a table of typed
+// gguf.swift — minimal GGUF container reader for the swift-os inference engine.
+// GGUF is llama.cpp's on-disk model format: a header, a table of typed
 // key/value metadata (hyperparameters, tokenizer), a table of tensor infos
 // (name, shape, ggml quant type, data offset), then an aligned tensor-data blob.
 //

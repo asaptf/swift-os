@@ -14,7 +14,7 @@
 // Pools exercised (limits as of this writing; the test does not hard-code them,
 // it discovers the ceiling where a fixed ceiling still exists): per-process fds
 // (maxFDs=512), pipes (maxPipes=16), IPC endpoints (maxEndpoints=32). The process
-// table is growable from kInitialProcessSlots with no fixed ceiling (PT3a/PT3b):
+// table is growable from kInitialProcessSlots with no fixed ceiling:
 // growth is PMM-backed and reclaimable, and refuses when free physical frames
 // would fall below a kernel reserve. The process case therefore:
 //   - forks a fixed batch past the initial capacity, reaps, and asserts free
@@ -116,7 +116,7 @@ static unsigned long abs_diff(unsigned long a, unsigned long b) {
 // --- Processes: fixed batch past initial capacity, then reclaim. -------------
 //
 // Proves growth past the initial capacity (PROC_BATCH live children), full
-// reclaim, baseline fork recovery, free-memory return (PT3b: segment pages go
+// reclaim, baseline fork recovery, free-memory return (segment pages go
 // back to the PMM), and no panic across the run.
 static int saturate_processes(void) {
     // Warm-up fork so one-time subsystem tables are not charged against the

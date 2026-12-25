@@ -1,4 +1,4 @@
-// newlibtest.c — M8c(2) acceptance: a real C program against newlib's libc.
+// newlibtest.c — acceptance: a real C program against newlib's libc.
 //
 // Exercises printf (varargs/stdio), malloc/free (heap via _sbrk), and
 // fopen/fgets (file I/O via _open/_read/_fstat) on top of our syscall port.

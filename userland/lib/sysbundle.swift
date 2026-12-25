@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // sysbundle.swift — the SWSYS system-update bundle: an I/O-free parser/verifier
-// for reflash-free OS (kernel + base image) updates (OS-2).
+// for reflash-free OS (kernel + base image) updates.
 //
 // A SWSYS bundle is what `/bin/swupdate os <url>` fetches over HTTPS and stages
 // into the inactive A/B slot. It carries a *full* kernel image and a *full*
@@ -20,7 +20,7 @@
 //
 // This file is I/O-free and holds no mutable global state, so it compiles into
 // both the host tool (tools/syspack.swift) and the userland updater
-// (userland/swupdate.swift, OS-4) unchanged — like kernel/fs/swosboot.swift. It
+// (userland/swupdate.swift) unchanged — like kernel/fs/swosboot.swift. It
 // depends only on ed25519Verify + sha256 (Swift crypto available in both).
 //
 // File layout: [64-byte Ed25519 signature over body][body].
@@ -38,11 +38,11 @@
 //     off 48  payloadSha256      (32 bytes; SHA-256 of body[80..])
 //     off 80  payload: padded kernel image, then base image, then kernel manifest
 //
-// OS-1c-3 (format v2): the bundle now carries the kernel as a fixed-size PADDED
+// Format v2: the bundle carries the kernel as a fixed-size PADDED
 // slot image plus the v4 SWOSKERN manifest (boot/efi/loader.c) for it — a per-slot
 // Ed25519 signature over each slot index, signed with the same image-signing key.
 // `swupdate os` streams the kernel into the inactive ESP slot and commits the
-// matching per-slot entry (sliced from this manifest) via the OS-1c-2b install
+// matching per-slot entry (sliced from this manifest) via the install
 // syscalls, so one bundle moves kernel + base together. v1 (kernel not written,
 // 72-byte header) is superseded; bundles are regenerated, none persist on disk.
 

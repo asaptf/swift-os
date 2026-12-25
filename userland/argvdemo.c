@@ -1,4 +1,4 @@
-// argvdemo.c — M8a(2) argv demo: print argc/argv received from the kernel.
+// argvdemo.c — argv demo: print argc/argv received from the kernel.
 //
 // Proves the SysV entry stack (argc/argv) the kernel builds is read correctly
 // by crt0 and passed to main. Exits with argc as the status.
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
         puts_raw(argv[i]);
         puts_raw("\n");
     }
-    // C2 spawn-isolation check: when spawned by spawndemo (arg "isocheck"), the
+    // Spawn isolation: when spawned by spawndemo (arg "isocheck"), the
     // parent holds fd 3 open. legacy spawn() must not inherit it, so probing fd 3
     // must fail (EBADF). A direct launch passes other args and skips this.
     if (argc >= 2 && streq(argv[1], "isocheck")) {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// tcpecho.swift — native Swift `/bin/tcpecho` for swift-os (net-c2 demo).
+// tcpecho.swift — native Swift `/bin/tcpecho` for swift-os demo.
 //
 // A one-shot TCP echo server: open a stream socket, bind 5555, listen, accept
-// one connection, read a chunk, echo it back, and close. Exercises the net-c
+// one connection, read a chunk, echo it back, and close. Exercises the TCP
 // socket surface (socket/bind/listen/accept + stream read/write) through the
 // swiftos_* bridge.
 // Pass "6" (or -6) as argv[1] to use AF_INET6 stream socket (dual-stack TCPv6

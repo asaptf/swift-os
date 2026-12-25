@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// threadsdemo.swift — native Swift `/bin/threadsdemo` for swift-os (rt-a demo).
+// threadsdemo.swift — native Swift `/bin/threadsdemo` for swift-os demo.
 //
 // Spawns two EL0 threads that share this process's address space. Each thread
 // increments a SHARED counter N times under a futex-based mutex; the main thread
 // waits (also via a futex) for both to finish, then prints the final value,
-// which must equal 2N. This exercises the rt-a kernel primitives end to end:
+// which must equal 2N. This exercises the thread kernel primitives end to end:
 //   - thread_create (syscall 46): a sibling EL0 thread sharing TTBR0;
 //   - futex (syscall 47): WAIT/WAKE used both for the lock and for the join.
 //

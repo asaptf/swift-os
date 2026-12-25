@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// ncdemo.c — minimal ncurses proof-of-port for swift-os (milestone NC1).
+// ncdemo.c — minimal ncurses proof-of-port for swift-os.
 //
 // Links directly against the cross-built static libncurses.a. It exists to
 // prove the curses stack works end-to-end on the serial console: terminfo
@@ -10,8 +10,7 @@
 // Why C (not Swift, which the project prefers): the curses API is almost
 // entirely C preprocessor macros (getch, box, COLS, LINES, stdscr) with no
 // linkable symbols, so a Swift caller would need a hand-written shim per macro.
-// For a third-party C library a tiny C driver is the honest bridge. See
-// docs/NOTES.md ("NC1-ncurses").
+// For a third-party C library a tiny C driver is the honest bridge.
 //
 // Markers (asserted by tests/ncurses_test.sh, printed as plain text so the
 // harness never has to parse escape sequences):

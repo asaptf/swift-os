@@ -1,7 +1,7 @@
-// ipc_sockxfer.c — C4b socket-handle transfer smoke.
+// ipc_sockxfer.c — socket-handle transfer smoke.
 //
 // The parent creates and binds a UDP socket after fork, moves that socket handle
-// over a C4 endpoint, and the child receives/echoes a host datagram through the
+// over an endpoint, and the child receives/echoes a host datagram through the
 // received fd. This proves endpoint handle transfer works for socket objects,
 // not just files/pipes, without adding a new kernel ABI.
 

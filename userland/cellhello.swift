@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellhello.swift — a real request/reply service hosted inside a C6 cell.
+// cellhello.swift — a real request/reply service hosted inside a cell.
 //
-// This is the C6e payoff workload: a small IPC service launched by a cell
+// A small IPC service launched by a cell
 // supervisor INTO a cell that confines its namespace, restricts its handles, and
 // caps its resources. On startup it proves its own isolation, then serves "ping"
 // requests with a "pong" reply over the granted endpoints until told to stop.

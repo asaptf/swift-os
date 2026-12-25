@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// udpecho.swift — native Swift `/bin/udpecho` for swift-os (net-b demo).
+// udpecho.swift — native Swift `/bin/udpecho` for swift-os demo.
 //
 // Opens a UDP socket, binds port 5555, receives one datagram, prints its size
-// and sender, and echoes the bytes back. Exercises the net-b socket syscalls
+// and sender, and echoes the bytes back. Exercises the UDP socket syscalls
 // (socket/bind/sendto/recvfrom) through the swiftos_* bridge.
 // Pass "6" (or -6) as argv[1] to use AF_INET6 + extended v6 msg layout
 // (true IPv6 UDP path, dual-stack).

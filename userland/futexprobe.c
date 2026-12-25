@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// futexprobe.c — aggressive direct-futex boundary probe (TH8).
+// futexprobe.c — aggressive direct-futex boundary probe.
 //
 // pthread already exercises futex on the happy path. This drives the raw
 // SYS_FUTEX syscall against its boundaries, which nothing else tests:

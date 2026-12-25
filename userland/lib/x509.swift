@@ -8,8 +8,8 @@
 // validity window, the SubjectPublicKeyInfo, the subjectAltName dNSNames, and
 // the basicConstraints CA flag.
 //
-// Embedded-compatible (heap byte arrays, no Foundation). It does not yet verify
-// anything — that is V1 (signature) and V2 (chain/host/dates). Pinned by
+// Embedded-compatible (heap byte arrays, no Foundation). It does not verify
+// anything — x509_verify.swift does. Pinned by
 // tests/x509_test.swift against openssl-generated fixtures.
 
 // MARK: - DER reader

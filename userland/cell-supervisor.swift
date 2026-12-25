@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// cell-supervisor.swift — C7c persistent restart/FDIR cell supervisor.
+// cell-supervisor.swift — persistent restart/FDIR cell supervisor.
 //
 // A long-running supervisor (the kind swos-init launches) that hosts a service inside
 // a cell for the lifetime of boot, with a bounded restart loop. When the cell-hosted
@@ -18,8 +18,8 @@
 private let rightRead: UInt32 = 1 << 0
 private let rightWrite: UInt32 = 1 << 1
 private let rightTransfer: UInt32 = 1 << 5
-private let pageCap: UInt = 64       // exercises the C7a page cap too (generous)
-private let handleCap: UInt = 16     // exercises the C7b handle cap too (generous)
+private let pageCap: UInt = 64       // exercises the page cap too (generous)
+private let handleCap: UInt = 16     // exercises the handle cap too (generous)
 private let maxRestarts = 3          // bounded — a crash loop cannot fork-storm
 
 private func putUInt(_ value: UInt) {

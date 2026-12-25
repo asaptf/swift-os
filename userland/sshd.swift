@@ -4,8 +4,8 @@
 // Modern transport only: TCP/22, SSH identification, curve25519-sha256,
 // ssh-ed25519 host authentication, chacha20-poly1305, and Ed25519 publickey user
 // auth. A session channel runs one bounded exec command, an interactive /bin/sh
-// on a PTY (pty-req + shell, HC35), or the SFTP v3 subsystem (read HC32, write
-// HC33). Runtime entropy is used when the VM exposes SYS_RANDOM. Restarts are
+// on a PTY (pty-req + shell), or the SFTP v3 subsystem (read and
+// write). Runtime entropy is used when the VM exposes SYS_RANDOM. Restarts are
 // swos-init's job (the sshd-supervised token).
 
 private let defaultPort: UInt16 = 22
@@ -1426,12 +1426,12 @@ private func sendExecResult(_ fd: Int32,
     }
 }
 
-// ---- HC32/HC33: SFTP v3 subsystem -------------------------------------------
+// ---- SFTP v3 subsystem -------------------------------------------
 //
 // A minimal SFTP server spoken over an SSH session channel after the client
-// requests `subsystem sftp`. HC32 covers the browse path: protocol handshake,
-// path canonicalization, stat, directory enumeration, and file download. HC33
-// adds the write path (upload, mkdir, rmdir, remove, rename, setstat); writes
+// requests `subsystem sftp`. The browse path is protocol handshake,
+// path canonicalization, stat, directory enumeration, and file download.
+// There is also the write path (upload, mkdir, rmdir, remove, rename, setstat); writes
 // to the read-only base are refused. Transfers are framed in bounded chunks,
 // matching the exec path's bounded-output philosophy; very large downloads that
 // would outrun the client's channel window are out of scope here.
@@ -1501,7 +1501,7 @@ private let oAppendFlag: Int32 = 0x100
 
 private let sIFDIRMode: UInt32 = 0x4000
 
-// HC33: the SSH transport reads at most maxPacketLen bytes per packet, so the
+// The SSH transport reads at most maxPacketLen bytes per packet, so the
 // session channel advertises a small max packet and the SFTP layer advertises
 // limits@openssh.com to keep the client's writes within one or two channel
 // frames. These keep a single SFTP WRITE message inside the reassembly buffer.
@@ -2217,7 +2217,7 @@ private let interactiveRelayChunk = 1024
 // because argv0 basename "busybox" is not itself an applet.
 private let interactiveShellPath: StaticString = "/bin/sh"
 
-// HC35: run an interactive shell session. Allocates a PTY, forks the shell onto
+// Run an interactive shell session. Allocates a PTY, forks the shell onto
 // the slave, and relays bytes between the SSH channel and the PTY master with a
 // single poll loop (no extra thread, so the chacha send/seq state stays
 // single-owner). Honors the client's channel window for our output and
@@ -2464,7 +2464,7 @@ private func handleSSHSession(_ fd: Int32,
     var clientChannel: UInt32 = 0
     let serverChannel: UInt32 = 0
     var channelOpen = false
-    var clientWindow: UInt32 = 0   // bytes we may still send the client (HC35 relay)
+    var clientWindow: UInt32 = 0   // bytes we may still send the client (interactive relay)
     var ptyRequested = false       // a pty-req preceded the shell request
     var loops = 0
     while loops < 24 {

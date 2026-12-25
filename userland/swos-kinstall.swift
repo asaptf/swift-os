@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swos-kinstall.swift — install a NEW kernel into the inactive ESP slot (OS-1c-2b).
+// swos-kinstall.swift — install a NEW kernel into the inactive ESP slot.
 //
 // Where /bin/swos-kstage only DUPLICATES the running kernel into the inactive
 // slot, this installs a genuinely NEW, host-signed kernel: it streams a padded
@@ -14,7 +14,7 @@
 //   usage: swos-kinstall <kernel-image-file> <entry-file>
 //
 // Needs CAP_CONSOLE. This is the file-driven exerciser for the install syscalls;
-// /bin/swupdate os (OS-1c-3) drives the same syscalls from a fetched SWSYS bundle
+// /bin/swupdate os drives the same syscalls from a fetched SWSYS bundle
 // that carries both the padded image and the per-slot entry.
 
 private let oRdOnly: Int32 = 0

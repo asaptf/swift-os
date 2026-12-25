@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // swupdate.swift — native Swift `/bin/swupdate` for swift-os.
 //
-// Reflash-free static-site updates: the nginx production docroot lives on the
+// Reflash-free updates of the static site and of the OS itself. The nginx production docroot lives on the
 // persistent /data tier at /data/www/current, swapped atomically between
 // generations rather than rebuilt into the read-only base image.
 //
-// This milestone (M-A) implements the `seed` subcommand only — run at every boot
-// by swos-init (before any service starts). It:
+// `seed` is run at every boot by swos-init (before any service starts). It:
 //   1. seeds /data/www/current from the baked default site on a fresh / empty
 //      /data, so a freshly-flashed box still serves a site, and
 //   2. recovers a crash-interrupted atomic swap (see the layout note below),
@@ -16,10 +15,11 @@
 // swapped by rename, never renamed *onto* a populated dir which datafs rejects
 // with ENOTEMPTY; renames always target a fresh, non-existent name and are O(1)):
 //   current/  — the live docroot (nginx `root`)
-//   next/     — staging for an in-progress update (M-B/M-C)
+//   next/     — staging for an in-progress update
 //   prev/     — the previous generation, retained for rollback
 //
-// The signed-bundle apply path (`apply-local` / `site`) lands in later milestones.
+// `apply-local` and `site` install a signed site bundle, `os` and `os-apply-local` a
+// signed kernel + base bundle, and `confirm` marks the booted slot healthy.
 //
 // Implementation note: this is freestanding Embedded Swift with no full stdlib,
 // so we deliberately avoid Swift `String` (its `==`/interpolation pull in Unicode
@@ -47,7 +47,7 @@ private let pNext:  StaticString = "/data/www/next"
 private let pPrev:  StaticString = "/data/www/prev"
 private let pBaked: StaticString = "/usr/share/nginx/html"
 
-// Baked site-signing public key — the trust anchor for SWSITE bundles (SU-B).
+// Baked site-signing public key — the trust anchor for SWSITE bundles.
 private let pSiteRootPub: StaticString = "/etc/swupdate/site-root.pub"
 
 // SWSITE signed-bundle layout constants and pure parsers (sigSize, hdrSize,
@@ -56,7 +56,7 @@ private let pSiteRootPub: StaticString = "/etc/swupdate/site-root.pub"
 // userland/lib/swsite.swift so they can be host-tested without QEMU.
 private let maxBundleBytes = 8 * 1024 * 1024
 
-// OS-4: baked image-signing public key — the trust anchor for SWSYS OS bundles
+// Baked image-signing public key — the trust anchor for SWSYS OS bundles
 // (the same key, IMG_SIGNING_PUB, the kernel uses for base/kernel images). The
 // `os` subcommand verifies a SWSYS bundle against it before staging the base
 // image into the inactive A/B slot. The bundle format lives in
@@ -356,7 +356,7 @@ private func seed() -> Int32 {
     return 0
 }
 
-// ---- signed bundle apply (SU-B) --------------------------------------------
+// ---- signed bundle apply --------------------------------------------
 
 // Read an entire file into memory, refusing anything larger than `maxBytes`.
 private func readFileFully(_ path: [CChar], _ maxBytes: Int) -> [UInt8]? {
@@ -490,7 +490,7 @@ private func applyLocal(_ path: [CChar]) -> Int32 {
     return applyBundleBytes(bundle)
 }
 
-// ---- HTTPS fetch (SU-C) -----------------------------------------------------
+// ---- HTTPS fetch -----------------------------------------------------
 //
 // `swupdate site <url>` pulls a SWSITE bundle over TLS 1.3 and applies it. TLS
 // here provides confidentiality only — the tls13 engine does not yet verify the
@@ -652,16 +652,16 @@ private func site(_ url: UnsafeMutablePointer<CChar>) -> Int32 {
     return applyBundleBytes(body)
 }
 
-// ---- OS self-update (OS-4): SWSYS kernel+base bundle ------------------------
+// ---- OS self-update: SWSYS kernel+base bundle ------------------------
 //
 // `swupdate os <url>` / `swupdate os-apply-local <file>` apply a signed SWSYS
 // system-update bundle (tools/syspack.swift): verify its Ed25519 signature and
 // payload SHA against the baked OS-signing key, then stream BOTH halves into the
 // INACTIVE A/B slot via the capability-gated kernel syscalls — the base image into
-// the SWOSBOOT store slot (OS-3b) and, when an ESP kernel A/B is present, the
+// the SWOSBOOT store slot and, when an ESP kernel A/B is present, the
 // padded kernel into the inactive ESP slot with its per-slot signed manifest entry
-// (OS-1c-2b/3) — then flip the single coordinated selector so kernel + base
-// activate together (OS-1). The kernel enforces the monotonic anti-rollback floor
+// — then flip the single coordinated selector so kernel + base
+// activate together. The kernel enforces the monotonic anti-rollback floor
 // at base stage-begin and re-verifies the per-slot kernel signature at install
 // commit, so an older or unsigned OS is refused. On a store-only box (no ESP) the
 // kernel half is skipped and only the base is updated.
@@ -728,7 +728,7 @@ private func applyOsBundleBytes(_ bundle: [UInt8]) -> Int32 {
         put("swupdate: os stage commit rejected (base is not a signed v3 image)\n"); return 1
     }
 
-    // 4b. (OS-1c-3) Install the kernel half into the inactive ESP slot too, when an
+    // 4b. Install the kernel half into the inactive ESP slot too, when an
     // ESP kernel A/B is present, so the coordinated activate below moves kernel +
     // base together. Stream the padded kernel image, then commit the per-slot signed
     // entry sliced from the bundle's v4 manifest for the slot the kernel reserved
@@ -766,7 +766,7 @@ private func applyOsBundleBytes(_ bundle: [UInt8]) -> Int32 {
         put("swupdate: kernel install begin failed\n"); return 1
     }
 
-    // 5. Coordinated activate (OS-1). When an ESP kernel-state is present it is the
+    // 5. Coordinated activate. When an ESP kernel-state is present it is the
     // single A/B authority: flip it so the loader boots the other kernel slot and
     // the base follows it on the next boot — kernel + base activate together. On a
     // store-only box (no ESP) kernel_activate returns ENODEV; fall back to flipping
@@ -814,7 +814,7 @@ private func osUpdate(_ url: UnsafeMutablePointer<CChar>) -> Int32 {
     return applyOsBundleBytes(body)
 }
 
-// ---- confirm (OS-5): health-confirm the booted slot ------------------------
+// ---- confirm: health-confirm the booted slot ------------------------
 //
 // `swupdate confirm` marks the A/B slot booted this session healthy: it stops
 // accruing boot attempts and is never rolled back, and the kernel raises the

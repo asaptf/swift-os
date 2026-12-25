@@ -1,4 +1,4 @@
-// forkdemo.c — M8d process demo: eager-copy fork + waitpid.
+// forkdemo.c — process demo: eager-copy fork + waitpid.
 
 #include "lib/syscall.h"
 #include "lib/fs.h"
@@ -122,7 +122,7 @@ int main(void) {
         }
         puts_raw("forkdemo: child inherited cwd/fd\n");
         puts_raw("forkdemo: child sees private marker\n");
-        // C4b: receive a byte message AND a handle the parent transfers over the IPC
+        // Receive a byte message AND a handle the parent transfers over the IPC
         // endpoint — the handle is one the child never inherited (the parent opens it
         // after the fork). The bytes prove the payload arrived; reading the handle
         // proves the capability moved across the same message.
@@ -149,7 +149,7 @@ int main(void) {
         return 42;
     }
 
-    // C4b: send the child a byte message plus a handle it did not inherit — the
+    // Send the child a byte message plus a handle it did not inherit — the
     // handle is opened after the fork — over the endpoint in one ipc_send.
     close(ep[1]);
     if (!expect_poll_bit(ep[0], POLLOUT, POLLOUT, 0,

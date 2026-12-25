@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// mountprobe.swift — V3 runtime mount/unmount driver for the v3-mount-test gate.
+// mountprobe.swift — runtime mount/unmount driver for the v3-mount-test gate.
 //
 // Invokes the capability-gated SYS_mount / SYS_unmount via the userland bridge and
 // prints the raw return code so the boot test can assert on it. Usage:
@@ -94,7 +94,7 @@ func main(_ argc: Int32,
         return rc == 0 ? 0 : 1
     }
 
-    // V3c: prove the capability gate. Drop capConsole (login to a non-console
+    // Prove the capability gate. Drop capConsole (login to a non-console
     // principal that still holds the other root caps), then mount + unmount must
     // both be refused with EACCES (-13). Usage: mountprobe denytest <sel> <mp>.
     if streq(verb, "denytest") {

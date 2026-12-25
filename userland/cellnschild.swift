@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellnschild.swift — the workload a C6c cell supervisor launches into a cell that
+// cellnschild.swift — the workload a cell supervisor launches into a cell that
 // is rooted at /www. It probes its own namespace and exits 0 only if the cell root
 // confines it as expected:
 //   * a file inside the root resolves (cwd is the cell root) — open("index.html");

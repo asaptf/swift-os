@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// devicemmapprobe.c - LA2 device-MMIO-map authority probe.
+// devicemmapprobe.c - device-MMIO-map authority probe.
 //
 // Exercises sys_device_mmap end to end. Run as root, a capConsole
 // principal, it proves the positive path: a mappable device grant carries the
@@ -25,8 +25,6 @@ int main(void) {
 
     // 1. Claim the mappable virtio-input window. capConsole-gated: a non-console
     //    principal is denied here (EACCES) and cannot reach the mapping path.
-    //    C5h: the mappable grant is now virtio-input.0 itself (it replaced the
-    //    former virtio-input-mmio.0 alias).
     int fd = device_claim("virtio-input.0", &info);
     if (fd < 0) {
         if (fd == -13) {
@@ -75,7 +73,7 @@ int main(void) {
     }
 
     // 4. Negative: a grant on the deviceFlagNoMmioGrant sibling
-    //    (C5h: virtio-input-meta.0) is metadata-only — it carries no .map right, so
+    //    (virtio-input-meta.0) is metadata-only — it carries no .map right, so
     //    device_mmap is refused with EACCES. Use the raw syscall to assert errno.
     struct swiftos_device_info inert;
     int inert_fd = device_claim("virtio-input-meta.0", &inert);

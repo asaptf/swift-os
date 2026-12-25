@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// tcpget.swift — native Swift `/bin/tcpget` for swift-os (net-d demo).
+// tcpget.swift — native Swift `/bin/tcpget` for swift-os demo.
 //
 // A minimal TCP client: connect to [host] [port] (default 10.0.2.2:5555 — the
 // QEMU slirp host alias), send one request line, read the reply, print it, and

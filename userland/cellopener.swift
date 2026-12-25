@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellopener.swift — the workload a C7b cell supervisor launches into a cell with a
+// cellopener.swift — the workload a cell supervisor launches into a cell with a
 // HANDLE cap.
 //
-// It tries to grow its OWN handle table past the cell's handle cap, proving C7b's
+// It tries to grow its OWN handle table past the cell's handle cap, proving the
 // enforcement at the user-facing handle constructors: open() is refused with EMFILE
 // once the cell's aggregate handle count reaches the cap, not just at spawn time. It:
 //   1. open()s a readable file (/etc/motd) over and over, never closing, until the

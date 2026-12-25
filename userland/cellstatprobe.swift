@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellstatprobe.swift — C6a per-cell resource-accounting probe.
+// cellstatprobe.swift — per-cell resource-accounting probe.
 //
 // Proves SYS_cell_stat aggregates the live resource usage of a CellId domain and
 // that the aggregate tracks process lifecycle. Everything here runs in the single
-// globalCell (raw 1); cell creation arrives in C6b. The probe:
+// globalCell (raw 1); cellcreateprobe covers cell creation. The probe:
 //   1. reads the baseline cell_stat(globalCell);
 //   2. forks N children, each blocked on a pipe read (a deterministic barrier —
 //      no sleep/timing race), so they are guaranteed alive while we measure;

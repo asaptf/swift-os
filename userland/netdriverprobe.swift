@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// netdriverprobe.swift — NS2 userland virtio-net driver probe (/bin/netdriverprobe).
+// netdriverprobe.swift — userland virtio-net driver probe (/bin/netdriverprobe).
 //
 // Proves an EL0 driver can do real TX/RX on a NIC without disturbing the primary
 // kernel-owned NIC. It claims the SECONDARY virtio-net grant (virtio-net.1, present

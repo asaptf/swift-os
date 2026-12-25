@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ptyprobe.swift — native Swift self-test for the HC34 pseudo-terminal object.
+// ptyprobe.swift — native Swift self-test for the pseudo-terminal object.
 //
 // Allocates a PTY pair via openpty() and exercises the line discipline end to
 // end from userland: canonical line assembly (master write -> slave read),

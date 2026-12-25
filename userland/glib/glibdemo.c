@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// glibdemo.c — minimal GLib proof-of-port for swift-os (milestone GL1).
+// glibdemo.c — minimal GLib proof-of-port for swift-os.
 //
 // Links the cross-built static libglib-2.0.a. It exercises the GLib data
 // structures and main-loop clock that Midnight Commander relies on — GString,
@@ -11,7 +11,7 @@
 //
 // Written in C (the project prefers Swift) because GLib is a C library whose API
 // leans on C macros and the GLib type system; a tiny C driver is the honest
-// bridge for a third-party C library. See docs/NOTES.md ("GL1-glib").
+// bridge for a third-party C library.
 
 #include <glib.h>
 #include <stdio.h>

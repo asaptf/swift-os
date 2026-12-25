@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // swos_identity.swift — crash-safe credential overlay for the immutable base
-// image (Phase 1, password-change submilestone P1).
+// image.
 //
 // The base image is read-only and signed, so /etc/swos/passwd cannot be edited
 // in place. Mutable credentials therefore live as an *overlay* on the persistent
@@ -26,7 +26,7 @@
 //      an attacker mutating /data — never a single crash), or a stale lower-
 //      generation overlay is restored (rollback), authentication FAILS CLOSED
 //      rather than falling back to the factory default. Recovery is a separate,
-//      physically-gated path (submilestone P4).
+//      physically-gated path.
 //
 // Pure Swift: no Foundation, no syscalls, no heap-per-op — same discipline as
 // kernel/crypto/sha256.swift, which this module is compiled alongside. The file

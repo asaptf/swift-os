@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// x509_verify.swift — verify that a certificate's signature was produced by a
-// given issuer's public key (one link of a chain). Dispatches on the child's
+// x509_verify.swift — verify a certificate chain: each signature against the issuer's
+// public key, up to a trust anchor, plus host and dates. Signature checking dispatches on the child's
 // signatureAlgorithm: ecdsa-with-SHA256 → p256.swift, sha256WithRSAEncryption →
-// rsa.swift, both over SHA-256(tbsCertificate). This is the V1 building block;
-// V2 walks the chain to a trust anchor and adds host/date checks.
+// rsa.swift, both over SHA-256(tbsCertificate). 
 //
 // Embedded-compatible. Pinned by tests/x509_verify_test.swift against openssl
 // ECDSA and RSA CA→leaf fixtures.
@@ -69,7 +68,7 @@ func ecdsaP256VerifyDER(point65: [UInt8], hash32: [UInt8], derSig: [UInt8]) -> B
 }
 
 /// Verify `child`'s signature against `issuer`'s public key. Does NOT check
-/// names, validity, or basic constraints — that is the chain-walk's job (V2).
+/// names, validity, or basic constraints — that is x509VerifyChain's job.
 func x509VerifyChainLink(child: X509Cert, issuer: X509Cert) -> Bool {
     if child.sigAlgOID == OID_ECDSA_SHA384 {
         var digest = [UInt8](repeating: 0, count: 48)

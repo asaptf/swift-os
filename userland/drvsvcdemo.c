@@ -1,4 +1,4 @@
-// drvsvcdemo.c - C5 restartable driver-service supervisor smoke.
+// drvsvcdemo.c - restartable driver-service supervisor smoke.
 //
 // The supervisor starts a pseudo driver service twice, talks to it only over
 // endpoint handles, transfers an opaque pseudo/virtio-input device handle,
@@ -75,10 +75,9 @@ static int expect_msg(int fd, const char *want, int len, const char *fail) {
     return 1;
 }
 
-// C5h: virtio-input.0 now carries the real MMIO grant and flows to the userland
-// driver service (/bin/svc-input). This metadata-only demo instead exercises the
-// inert sibling virtio-input-meta.0, which preserves the C5e/C5f authority-withheld
-// thesis (a discovered virtio-input grant with no hardware authority).
+// virtio-input.0 carries the real MMIO grant and goes to the userland driver service
+// (/bin/svc-input). This demo uses its inert sibling virtio-input-meta.0: a discovered
+// virtio-input grant with no hardware authority.
 static int is_real_virtio_input(const struct swiftos_device_info *info) {
     return info->kind == SWIFTOS_DEVICE_KIND_VIRTIO_INPUT &&
            info->bus == SWIFTOS_DEVICE_BUS_VIRTIO_MMIO &&
@@ -142,7 +141,7 @@ static int discover_input_device(struct swiftos_device_info *info,
         puts_raw("drvsvc: virtio-input metadata discovered\n");
     }
 
-    // C5h: with a real virtio-input window present there are now two discoverable
+    // With a real virtio-input window present there are now two discoverable
     // grants (the mappable virtio-input.0 and the inert virtio-input-meta.0), so
     // discovery is exhausted at index 2; the pseudo fallback exhausts even sooner.
     struct swiftos_device_info extra;

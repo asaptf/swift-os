@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cell-svc.swift — the demo request/reply service the C7c persistent cell supervisor
+// cell-svc.swift — the demo request/reply service the persistent cell supervisor
 // (/bin/cell-supervisor) hosts inside a cell, one generation at a time.
 //
-// It is deliberately small; C7c is about the supervisor's restart/FDIR machinery, not
+// It is deliberately small; the point is the supervisor's restart/FDIR machinery, not
 // the service. argv[1] selects a mode so the supervisor can drive both a healthy
 // generation and a crash loop deterministically:
 //   "serve" — reply "pong" to "ping" over the granted endpoints; exit 7 on "die"

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// netsvc.swift — NS3 restartable userland net service (/bin/netsvc).
+// netsvc.swift — restartable userland net service (/bin/netsvc).
 //
 // Third step of network serviceization: a supervised, restartable userland service
 // that OWNS a NIC (the secondary virtio-net.1) and relays frames over a shared-memory
 // (shmring) data plane — the restartable-service shape for networking, the network
-// analog of the C5 driver service. It maps a full-duplex shmring channel (id passed
+// analog of drvinputd. It maps a full-duplex shmring channel (id passed
 // in argv by its supervisor), brings the NIC up via the shared userland virtio-net
 // core, then loops:
 //   * consume frames from ring0 (client -> service) and TRANSMIT them on the NIC;

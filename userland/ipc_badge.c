@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ipc_badge.c — QW4 endpoint-badge smoke.
+// ipc_badge.c — endpoint-badge smoke.
 //
 // A single process proves a server-chosen badge rides on the send-capability
 // HandleEntry, not the endpoint: it creates two endpoint pairs (two clients on
@@ -10,7 +10,7 @@
 // confused-deputy defense in docs/CAPABILITIES.md §4.2.
 //
 // Two further checks exercise the badge's per-message and slot lifecycle on a
-// SINGLE endpoint (the original test used three separate pairs):
+// SINGLE endpoint:
 //   - mixed: re-stamp one send handle A1 -> 0 -> B2 and confirm each recv reports
 //     the CURRENT badge, catching a "sticky" endpoint badge that fails to update
 //     or clear between messages;

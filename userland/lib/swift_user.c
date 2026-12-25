@@ -233,7 +233,7 @@ long swiftos_spawn_handles_raw(const char *path, void *argv, const void *handles
                       (long)handle_count);
 }
 
-// ---- LA1: IPC / endpoint / fork / device / name-registry bridge -----------
+// ---- IPC / endpoint / fork / device / name-registry bridge -----------
 
 int swiftos_endpoint_create(int ends[2]) {
     return endpoint_create(ends);
@@ -241,7 +241,7 @@ int swiftos_endpoint_create(int ends[2]) {
 
 long swiftos_ipc_send(int fd, const void *buf, unsigned long len, int handle_fd) {
     // Grant every right held on the moved handle (the move-everything sentinel),
-    // matching the pre-QW5 behavior the C demo relies on.
+    // the behavior the C demo relies on.
     return ipc_send(fd, buf, len, handle_fd, SWIFTOS_RIGHTS_ALL_INHERIT);
 }
 
@@ -310,7 +310,7 @@ int swiftos_cell_destroy(int cell_fd) {
     return cell_destroy(cell_fd);
 }
 
-// Volatile MMIO/ring accessors (C5i). volatile guarantees the access is not
+// Volatile MMIO/ring accessors. volatile guarantees the access is not
 // elided or reordered by the compiler; on the Device-nGnRE register window the
 // memory type also prevents hardware reordering. For the virtqueue (normal RAM)
 // swiftos_dmb provides the device-visibility ordering.
@@ -998,7 +998,7 @@ unsigned long swiftos_heap_break(void) {
 }
 
 // Grow (or shrink) the process heap by `incr` bytes. Returns the previous break,
-// or (unsigned long)-1 on failure (e.g. a C7a cell resident-page cap refusing the
+// or (unsigned long)-1 on failure (e.g. a cell resident-page cap refusing the
 // grow). Lets a Swift workload drive deterministic, page-granular heap growth.
 unsigned long swiftos_sbrk(long incr) {
     return (unsigned long)sbrk(incr);
@@ -1044,7 +1044,7 @@ int swift_stdlib_isStackAllocationSafe(unsigned long byte_count, unsigned long a
     return 1;
 }
 
-// ---- UDP sockets (net-b) --------------------------------------------------
+// ---- UDP sockets --------------------------------------------------
 // sendto/recvfrom pass their extra arguments in this struct (the kernel reads
 // the first 18 bytes for v4); the 3-arg syscall ABI carries only (fd, &msg).
 // v4 form is 18 bytes effective.
@@ -1133,7 +1133,7 @@ long swiftos_recvfrom_ipv6(int fd, void *buf, unsigned long cap,
     return n;
 }
 
-// ---- TCP sockets (net-c2) -------------------------------------------------
+// ---- TCP sockets -------------------------------------------------
 int swiftos_socket_stream(void) {
     return (int)__syscall3(SYS_SOCKET, 2, 1, 0);   // AF_INET, SOCK_STREAM
 }
@@ -1162,7 +1162,7 @@ unsigned int swiftos_resolve(const char *name, unsigned int server_ip, unsigned 
     return (unsigned int)__syscall3(SYS_RESOLVE, (long)name, (long)server_ip, (long)server_port);
 }
 
-// ---- Threads + futex (rt-a) ------------------------------------------------
+// ---- Threads + futex ------------------------------------------------
 int swiftos_thread_create(unsigned long entry, unsigned long arg, unsigned long stack_top) {
     return (int)__syscall3(SYS_THREAD_CREATE, (long)entry, (long)arg, (long)stack_top);
 }
@@ -1185,7 +1185,7 @@ void swiftos_thread_exit(void) {
     }
 }
 
-// ---- Anonymous mmap / munmap / mprotect (Track B) -------------------------
+// ---- Anonymous mmap / munmap / mprotect -------------------------
 // Thin wrappers over the mmap/munmap/mprotect inlines in syscall.h. swiftos_mmap
 // returns the base address, or 0 on failure. PROT_NONE reserves VA without
 // resident frames; mprotect commits/decommits pages later. Swift has no errno,
@@ -1195,7 +1195,7 @@ unsigned long swiftos_mmap(unsigned long len, int prot) {
     return (p == MAP_FAILED) ? 0 : (unsigned long)p;
 }
 
-// File-backed read-only mmap (I2a): SYS_MMAP_FILE(fd, len, prot) returns a base
+// File-backed read-only mmap: SYS_MMAP_FILE(fd, len, prot) returns a base
 // VA or a small negative errno; 0 sentinel on failure (Swift has no errno).
 unsigned long swiftos_mmap_file(int fd, unsigned long len, int prot) {
     long r = __syscall3(SYS_MMAP_FILE, (long)fd, (long)len, (long)prot);
@@ -1236,7 +1236,7 @@ unsigned int swiftos_atomic_add(unsigned int *p, unsigned int delta) {
     return __atomic_fetch_add(p, delta, __ATOMIC_SEQ_CST);
 }
 
-// LA3 shared-memory ring bridges (thin forwards to the C-only syscall wrappers).
+// Shared-memory ring bridges (thin forwards to the C-only syscall wrappers).
 long swiftos_shmring_create(unsigned long pages) { return shmring_create(pages); }
 long swiftos_shmring_map(int id) { return shmring_map(id); }
 int  swiftos_shmring_close(int id) { return shmring_close(id); }

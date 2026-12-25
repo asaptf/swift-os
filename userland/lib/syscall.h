@@ -132,14 +132,14 @@
 // mount(selector, mountpoint, flags) flag bits (must match the kernel
 // mountFlag* in kernel/vfs/vfs.swift).
 #define SWIFTOS_MOUNT_RO              0x1  // mount read-only (default: read-write)
-#define SWIFTOS_MOUNT_PERSIST        0x2  // write the entry through to /data/.system/mounts (V3b)
+#define SWIFTOS_MOUNT_PERSIST        0x2  // write the entry through to /data/.system/mounts
 #define SWIFTOS_MOUNT_FORMAT_IF_BLANK 0x4 // format a genuinely blank disk (no magic, sector 0 all zero)
 
 // reboot(cmd) command selectors (must match kernel/power/power.swift).
 #define SWIFTOS_POWER_RESET 0  // PSCI SYSTEM_RESET — warm reboot
 #define SWIFTOS_POWER_OFF   1  // PSCI SYSTEM_OFF   — power off / QEMU exit
 
-// mmap protection bits (Track B). PROT_WRITE|PROT_EXEC is rejected (W^X).
+// mmap protection bits. PROT_WRITE|PROT_EXEC is rejected (W^X).
 #define PROT_NONE  0x0
 #define PROT_READ  0x1
 #define PROT_WRITE 0x2
@@ -154,7 +154,7 @@
 #define MAP_FIXED_NOREPLACE 0x100000
 #define MAP_FAILED    ((void *)-1)
 
-// Handle rights and C2 spawn-with-handles ABI. Rights match
+// Handle rights and spawn-with-handles ABI. Rights match
 // kernel/vfs/handle.swift; the mask attenuates the inherited handle and can never
 // add rights the source fd does not hold.
 #define SWIFTOS_RIGHT_READ      (1u << 0)
@@ -170,9 +170,9 @@
                                  SWIFTOS_RIGHT_DUPLICATE | SWIFTOS_RIGHT_TRANSFER | \
                                  SWIFTOS_RIGHT_GETATTR | SWIFTOS_RIGHT_SETATTR)
 #define SWIFTOS_SPAWN_HANDLE_CLOEXEC (1u << 0)
-// QW5: ipc_send `requested_rights` sentinel — "grant everything I hold". The
+// ipc_send `requested_rights` sentinel — "grant everything I hold". The
 // kernel intersects requested ∩ held, and intersecting with all-ones is the
-// identity, so this preserves the pre-QW5 move-everything behavior.
+// identity, so this moves the handle with all its rights.
 #define SWIFTOS_RIGHTS_ALL_INHERIT 0xFFFFFFFFu
 
 #define SWIFTOS_DEVICE_KIND_PSEUDO_INPUT 1u
@@ -257,28 +257,27 @@ static inline int close(int fd) {
     return (int)__syscall3(SYS_CLOSE, fd, 0, 0);
 }
 
-// C3: confine this process's filesystem access to a subtree. Subsequent opens of
+// Confine this process's filesystem access to a subtree. Subsequent opens of
 // paths outside it are denied. Confine-only (cannot widen). Negative on error.
 static inline int confine(const char *path) {
     return (int)__syscall3(SYS_CONFINE, (long)path, 0, 0);
 }
 
-// C4a: message-passing IPC. endpoint_create fills ends[2] = {send, recv}.
+// Message-passing IPC. endpoint_create fills ends[2] = {send, recv}.
 // ipc_send copies `len` bytes from `buf` and, if handle_fd >= 0, transfers that
 // handle to the peer; ipc_recv blocks until a message arrives, copies up to `cap`
 // bytes into `buf`, stores any received handle's new fd in *out_handle_fd (else -1),
 // and returns the byte count. Extra args ride a small msg struct (the 3-arg syscall
 // ABI carries only (fd, &msg)), like sendto/recvfrom. Negative on error.
 //
-// QW5: ipc_send takes `requested_rights` — the rights the sender is willing to
+// ipc_send takes `requested_rights` — the rights the sender is willing to
 // grant on the moved handle. The receiver gets held ∩ requested, a subset of what
 // the sender held: monotonic attenuation that can never widen authority (e.g. a
 // sender holding READ|WRITE|TRANSFER can hand over READ|TRANSFER only). Pass
-// SWIFTOS_RIGHTS_ALL_INHERIT to grant everything held (the identity intersection,
-// preserving the pre-QW5 behavior). Ignored when handle_fd < 0. See
+// SWIFTOS_RIGHTS_ALL_INHERIT to grant everything held (the identity intersection). Ignored when handle_fd < 0. See
 // docs/CAPABILITIES.md §4.2.
 //
-// QW4: the recv msg struct grew to 32 bytes with a trailing out_badge VA — the
+// The recv msg struct is 32 bytes and ends with an out_badge VA — the
 // sender send-capability's server-chosen badge (0 = unbadged). ipc_recv passes a
 // zero out_badge VA (don't report); ipc_recv_badged supplies one. A server stamps
 // a distinct badge into each client's send handle with ipc_badge, so one shared
@@ -288,8 +287,7 @@ static inline int endpoint_create(int ends[2]) {
 }
 static inline long ipc_send(int fd, const void *buf, unsigned long len, int handle_fd,
                             unsigned int requested_rights) {
-    // QW5: requested_rights appended at offset 20; buf/len/handle_fd keep their
-    // pre-QW5 offsets 0/8/16 so the kernel's LE parse is unchanged for them.
+    // The kernel reads buf/len/handle_fd/requested_rights at offsets 0/8/16/20.
     struct { unsigned long buf; unsigned long len; int handle_fd;
              unsigned int requested_rights; } m;
     m.buf = (unsigned long)buf;
@@ -298,7 +296,7 @@ static inline long ipc_send(int fd, const void *buf, unsigned long len, int hand
     m.requested_rights = requested_rights;
     return __syscall3(SYS_IPC_SEND, fd, (long)&m, 0);
 }
-// QW4: like ipc_recv, but also reports the sender send-capability's badge (0 =
+// Like ipc_recv, but also reports the sender send-capability's badge (0 =
 // unbadged) into *out_badge. Pass out_badge = 0 to skip reporting.
 static inline long ipc_recv_badged(int fd, void *buf, unsigned long cap,
                                    int *out_handle_fd, unsigned int *out_badge) {
@@ -315,14 +313,14 @@ static inline long ipc_recv(int fd, void *buf, unsigned long cap, int *out_handl
     // kernel and ABI in lockstep (the kernel always reads 32 bytes).
     return ipc_recv_badged(fd, buf, cap, out_handle_fd, 0);
 }
-// QW4: stamp a server-chosen client tag onto a send-end endpoint handle. The badge
+// Stamp a server-chosen client tag onto a send-end endpoint handle. The badge
 // travels with the send-capability and is reported to the receiver by
 // ipc_recv_badged. 0 clears it. Rejected on a non-endpoint or recv-end fd.
 static inline int ipc_badge(int fd, unsigned int badge) {
     return (int)__syscall3(SYS_IPC_BADGE, fd, (long)badge, 0);
 }
 
-// QW1: synchronous request/reply IPC over a transient kernel reply port — the
+// Synchronous request/reply IPC over a transient kernel reply port — the
 // L4/seL4-family call / reply_recv verbs in our 256-byte byte-message model.
 // ipc_call sends `len` bytes from `buf` (and, if handle_fd >= 0, moves that
 // handle) on an endpoint SEND end, then BLOCKS until the server replies; the
@@ -369,7 +367,7 @@ static inline long ipc_reply_recv(int fd, unsigned long reply_port,
     return __syscall3(SYS_IPC_REPLY_RECV, fd, (long)&m, 0);
 }
 
-// LA3 shared-memory ring (data-plane IPC). shmring_create reserves a full-duplex
+// Shared-memory ring (data-plane IPC). shmring_create reserves a full-duplex
 // channel of `pages` contiguous pages (even, 2..8) and returns its id (needs the
 // net capability); shmring_map maps a channel's pages read/write into the caller
 // and returns the base VA (or a negative errno); shmring_close drops the
@@ -415,7 +413,7 @@ static inline long spawn_handles(const char *path, char *const argv[],
                       (long)handles, (long)handle_count);
 }
 
-// LA1: non-blocking variant of spawn_handles. Same explicit-handle ABI, but the
+// Non-blocking variant of spawn_handles. Same explicit-handle ABI, but the
 // child runs concurrently and this returns the child pid immediately (negative on
 // error) instead of blocking until it exits. The caller reaps it with waitpid.
 static inline long spawn_handles_async(const char *path, char *const argv[],
@@ -425,7 +423,7 @@ static inline long spawn_handles_async(const char *path, char *const argv[],
                       (long)handles, (long)handle_count);
 }
 
-// LA1 name registry. name_register publishes the RECV end of an endpoint under a
+// Name registry. name_register publishes the RECV end of an endpoint under a
 // short name (privileged, needs CAP_CONSOLE); name_lookup resolves a name and
 // installs a fresh SEND-end handle into the caller, returning the new fd (or
 // -ENOENT). See docs/CAPABILITIES.md / kernel/vfs/vfs.swift.
@@ -554,7 +552,7 @@ static inline int pkg_stream_abort(void) {
 }
 
 // Guarded so the identical declaration in swift_user.h (the Swift-imported
-// bridge header) does not clash when both headers are included together (LA1).
+// bridge header) does not clash when both headers are included together.
 #ifndef SWIFTOS_DEVICE_INFO_T
 #define SWIFTOS_DEVICE_INFO_T
 struct swiftos_device_info {
@@ -582,7 +580,7 @@ static inline int device_discover(int index, struct swiftos_device_info *info) {
     return (int)__syscall3(SYS_DEVICE_DISCOVER, index, (long)info, 0);
 }
 
-// V3: runtime mount of an enumerated, unmounted datafs volume named by `selector`
+// Runtime mount of an enumerated, unmounted datafs volume named by `selector`
 // (a 32-hex-char UUID, else a volume label) at `mountpoint` (must be /mnt/<name>).
 // `flags` is a bitwise OR of SWIFTOS_MOUNT_*. Returns 0, or a negative errno
 // (EACCES without capConsole, ENOENT no matching disk, EBUSY/EINVAL bad mount).
@@ -590,13 +588,13 @@ static inline int mount_volume(const char *selector, const char *mountpoint, uns
     return (int)__syscall3(SYS_MOUNT, (long)selector, (long)mountpoint, (long)flags);
 }
 
-// V3: tear down a runtime graft at `mountpoint` and release its datafs slot.
+// Tear down a runtime graft at `mountpoint` and release its datafs slot.
 // Returns 0, or a negative errno (EACCES, EBUSY if an fd/cwd is in the subtree).
 static inline int unmount_volume(const char *mountpoint) {
     return (int)__syscall3(SYS_UNMOUNT, (long)mountpoint, 0, 0);
 }
 
-// LA2: map the MMIO window of the device claimed on `fd` into this process,
+// Map the MMIO window of the device claimed on `fd` into this process,
 // gated on the grant's `.map` right. `len` is clamped to the window length
 // (0 means the whole window). Returns a pointer to the window base (Device-nGnRE,
 // EL0 read/write), or MAP_FAILED on error (e.g. the grant lacks `.map`, or the
@@ -610,7 +608,7 @@ static inline void *device_mmap(int fd, unsigned long len) {
     return (void *)r;
 }
 
-// C5i: translate a virtual address in this process to its physical address, for a
+// Translate a virtual address in this process to its physical address, for a
 // userland device driver setting up DMA/virtqueue memory. Gated on `handle_fd`
 // being a device grant this process owns with the `.map` right (so only an actual
 // device owner can resolve physical addresses). Returns the physical address, or a
@@ -620,7 +618,7 @@ static inline long virt_to_phys(unsigned long va, int handle_fd) {
     return __syscall3(SYS_VIRT_TO_PHYS, (long)va, handle_fd, 0);
 }
 
-// C5j: inject one byte into the kernel tty input, as if typed on the console — the
+// Inject one byte into the kernel tty input, as if typed on the console — the
 // path a userland input driver uses to feed decoded keystrokes to the line
 // discipline (and thus to console-login / the foreground program). Needs
 // CAP_CONSOLE. Returns 0, or -1 (EPERM) without the capability.
@@ -628,7 +626,7 @@ static inline int tty_inject(unsigned char byte) {
     return (int)__syscall3(SYS_TTY_INJECT, (long)byte, 0, 0);
 }
 
-// C6a: read a CellId's aggregate resource-accounting domain into `buf` (a
+// Read a CellId's aggregate resource-accounting domain into `buf` (a
 // 32-byte record: cell:u32, processes:u32, residentPages:u64, cpuTicks:u64,
 // handles:u32, reserved:u32). Needs CAP_PROCESS_INSPECT. Returns the live
 // process count in the cell (>= 0), or a small negative errno.
@@ -636,7 +634,7 @@ static inline int cell_stat(unsigned int cell, void *buf, unsigned long cap) {
     return (int)__syscall3(SYS_CELL_STAT, (long)cell, (long)buf, (long)cap);
 }
 
-// C6b/C6c/C6d/C7b: allocate a fresh cell and return a control-handle fd for it
+// Allocate a fresh cell and return a control-handle fd for it
 // (negative errno on failure). `root` is the cell's VFS namespace root (NULL or
 // "/" = unconfined); `page_cap` is an optional hard resident-page ceiling (0 =
 // unlimited); `handle_cap` is an optional hard handle ceiling (0 = unlimited).
@@ -647,19 +645,19 @@ static inline int cell_create(const char *root, unsigned long page_cap,
                            (long)handle_cap, (long)out_cell_id);
 }
 
-// C6d: enumerate the cell's live members into `buf` (up to `cap` u32 pids); returns
+// Enumerate the cell's live members into `buf` (up to `cap` u32 pids); returns
 // the live member count (may exceed what was written). Needs the control handle.
 static inline int cell_pids(int cell_fd, void *buf, unsigned long cap) {
     return (int)__syscall3(SYS_CELL_PIDS, (long)cell_fd, (long)buf, (long)cap);
 }
 
-// C6d: free the cell's CellId. Returns 0, or EBUSY (negative) if the cell still has
+// Free the cell's CellId. Returns 0, or EBUSY (negative) if the cell still has
 // live members — reap them first. Needs the control handle.
 static inline int cell_destroy(int cell_fd) {
     return (int)__syscall3(SYS_CELL_DESTROY, (long)cell_fd, 0, 0);
 }
 
-// C6b: launch a process into the cell named by `cell_fd` (a control handle the
+// Launch a process into the cell named by `cell_fd` (a control handle the
 // caller holds), with the same explicit-handle inheritance ABI as
 // spawn_handles_async. Returns the child pid (negative errno on failure: EBADF if
 // cell_fd is not a cell handle the caller holds).
@@ -670,7 +668,7 @@ static inline long cell_spawn(int cell_fd, const char *path, char *const argv[],
                       (long)handles, (long)handle_count, 0);
 }
 
-// U1c: mark the A/B slot booted this session healthy (CONFIRMED), so it stops
+// Mark the A/B slot booted this session healthy (CONFIRMED), so it stops
 // accruing boot attempts and is never rolled back. Privileged: needs CAP_CONSOLE.
 // 0 on success; negative on error (-1 EPERM, -19 ENODEV when not store-booted).
 static inline int update_confirm(void) {
@@ -684,14 +682,14 @@ static inline int sys_reboot(unsigned long cmd) {
     return (int)__syscall3(SYS_REBOOT, (long)cmd, 0, 0);
 }
 
-// U1e: promote the inactive A/B slot to active for the next boot (the current
+// Promote the inactive A/B slot to active for the next boot (the current
 // slot becomes the fallback); the new active boots "on trial". Needs CAP_CONSOLE.
 // 0 on success; negative on error (-1 EPERM, -19 ENODEV, -2 no inactive slot).
 static inline int update_activate(void) {
     return (int)__syscall3(SYS_UPDATE_ACTIVATE, 0, 0, 0);
 }
 
-// U1f-2b: copy the attached read-only payload disk (a signed SWOSBASE image)
+// Copy the attached read-only payload disk (a signed SWOSBASE image)
 // into the inactive A/B slot, ready for update_activate + reboot. Needs
 // CAP_CONSOLE. 0 on success; negative on error (-1 EPERM, -19 ENODEV when not
 // store-booted or no payload disk, -22 EINVAL bad/non-v3 payload, -27 EFBIG
@@ -700,7 +698,7 @@ static inline int update_stage(void) {
     return (int)__syscall3(SYS_UPDATE_STAGE, 0, 0, 0);
 }
 
-// U1g-4c: copy the active kernel slot's image into the inactive ESP slot, in
+// Copy the active kernel slot's image into the inactive ESP slot, in
 // place, and verify it. Needs CAP_CONSOLE. 0 on success; negative on error
 // (-1 EPERM, -19 ENODEV no ESP disk, -2 ENOENT missing file, -22 EINVAL size
 // mismatch/bad manifest, -5 EIO copy/verify failure).
@@ -708,14 +706,14 @@ static inline int kernel_stage(void) {
     return (int)__syscall3(SYS_KERNEL_STAGE, 0, 0, 0);
 }
 
-// U1g-5d: flip the active kernel slot for the next boot by updating the
+// Flip the active kernel slot for the next boot by updating the
 // loader-managed kernel-state on the ESP. Needs CAP_CONSOLE. 0 on success;
 // negative on error (-1 EPERM, -19 ENODEV, -2 ENOENT, -22 EINVAL, -5 EIO).
 static inline int kernel_activate(void) {
     return (int)__syscall3(SYS_KERNEL_ACTIVATE, 0, 0, 0);
 }
 
-// U1g-5c: mark the ESP kernel slot booted by the loader healthy (CONFIRMED), so
+// Mark the ESP kernel slot booted by the loader healthy (CONFIRMED), so
 // it stops accruing attempts and is never rolled back. Needs CAP_CONSOLE.
 // 0 on success; negative on error (-1 EPERM, -19 ENODEV, -2 ENOENT, -22 EINVAL,
 // -5 EIO).
@@ -723,7 +721,7 @@ static inline int kernel_confirm(void) {
     return (int)__syscall3(SYS_KERNEL_CONFIRM, 0, 0, 0);
 }
 
-// OS-3b: stream a signed base image into the inactive A/B slot. begin reserves
+// Stream a signed base image into the inactive A/B slot. begin reserves
 // the slot ('version' is the monotonic OS version, which must exceed the store's
 // anti-rollback floor; 'total' is the image length, which must fit the slot);
 // write appends bytes; commit validates the SWOSBASE header + flushes + marks the
@@ -744,7 +742,7 @@ static inline int update_stage_abort(void) {
     return (int)__syscall3(SYS_UPDATE_STAGE_ABORT, 0, 0, 0);
 }
 
-// OS-1c-2b: install a NEW host-signed kernel into the inactive ESP slot. begin
+// Install a NEW host-signed kernel into the inactive ESP slot. begin
 // reserves the inactive slot (the active slot stays bootable); write appends
 // image bytes (count a multiple of 512); commit takes the slot's 104-byte signed
 // manifest entry {u64 size, u8[32] sha256, u8[64] sig} and the kernel verifies it
@@ -784,7 +782,7 @@ static inline void *sbrk(long incr) {
     return (void *)__syscall3(SYS_SBRK, incr, 0, 0);
 }
 
-// Anonymous mmap (Track B). Only MAP_ANONYMOUS|MAP_PRIVATE|MAP_NORESERVE plus
+// Anonymous mmap. Only MAP_ANONYMOUS|MAP_PRIVATE|MAP_NORESERVE plus
 // MAP_FIXED/MAP_FIXED_NOREPLACE inside existing anonymous reservations is
 // meaningful; fd and offset are ignored. PROT_NONE reserves VA without resident
 // frames; mprotect or MAP_FIXED commits/decommits pages later. The raw syscall

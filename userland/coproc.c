@@ -1,4 +1,4 @@
-// coproc.c — M8d concurrency demo: a CPU-bound EL0 process.
+// coproc.c — concurrency demo: a CPU-bound EL0 process.
 //
 // Prints its tag (argv[1]) a few times with a busy delay between iterations, so
 // the timer preempts it. Run two of these and their output interleaves —

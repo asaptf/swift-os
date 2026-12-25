@@ -1,4 +1,4 @@
-// spawndemo.c — M8a(2) spawn demo: an EL0 process launches another.
+// spawndemo.c — spawn demo: an EL0 process launches another.
 //
 // Demonstrates the core shell capability: spawn a child program with arguments
 // and receive its exit status. Here we run argvdemo, which prints its argv and
@@ -20,7 +20,7 @@ int main(void) {
     puts_raw("spawndemo: spawning /bin/argvdemo\n");
 
     char *const argv[] = { "argvdemo", "isocheck", 0 };
-    // C2: hold a non-stdio fd open (fd 3) before spawning, to prove the child
+    // Hold a non-stdio fd open (fd 3) before spawning, to prove the child
     // does NOT inherit it. Open a DIFFERENT file than the one being spawned.
     int motd = open("/etc/motd", 0); // O_RDONLY
     if (motd != 3) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// virtio_net_user.swift — userland virtio-net driver core, shared by the NS2 probe
-// (/bin/netdriverprobe) and the NS3 restartable net service (/bin/netsvc). It brings
+// virtio_net_user.swift — userland virtio-net driver core, shared by the probe
+// (/bin/netdriverprobe) and the restartable net service (/bin/netsvc). It brings
 // up the RX (queue 0) and TX (queue 1) virtqueues entirely from EL0 over a mapped
 // MMIO window, resolving every ring/buffer physical address via SYS_virt_to_phys (so
 // no allocation need be physically contiguous — each 2048-byte buffer fits in a
@@ -183,7 +183,7 @@ func vnetRxNext(_ d: inout VnetDriver, _ out: UInt, _ cap: Int) -> Int {
     return n
 }
 
-// ---- ARP helpers (shared by the NS2 probe and the NS3 demo client) ---------
+// ---- ARP helpers (shared by netdriverprobe and netsvc-demo) ---------
 // Big-endian frame helpers into normal RAM.
 func vnW16(_ p: UInt, _ off: Int, _ v: UInt16) {
     let q = UnsafeMutableRawPointer(bitPattern: p + UInt(off))!

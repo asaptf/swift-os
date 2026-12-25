@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// modelbundle.swift — verified model bundles (I5): the manifest schema and
+// modelbundle.swift — verified model bundles: the manifest schema and
 // integrity checks for /models/<name>/<generation>/ directories, as recorded
 // in ARCHITECTURE.md ("Model storage should use signed immutable bundles").
 //
@@ -48,7 +48,7 @@ struct ModelManifest {
     var format: String = ""
     var model = ModelBundleFile()
     var tokenizer = ModelBundleFile()
-    // I7: detached Ed25519 signature (128 hex chars) over the manifest bytes
+    // Detached Ed25519 signature (128 hex chars) over the manifest bytes
     // BEFORE the [signature] table (see modelManifestSignedRange). Empty when
     // the manifest is unsigned; whether that is acceptable is the caller's
     // policy (llmd requires a signature when a trust root is provisioned).

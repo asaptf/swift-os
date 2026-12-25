@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// inputd.swift — C5j persistent userland virtio-input driver (/bin/inputd).
+// inputd.swift — persistent userland virtio-input driver (/bin/inputd).
 //
 // Launched by swos-init as a long-running service. It owns the virtio-input device
-// entirely from EL0 (the kernel skipped its in-kernel polled driver at C5i), and
-// closes the C5i architecture gap: a forever poll loop drains the event virtqueue,
+// entirely from EL0 (the kernel then skips its own polled driver): a forever poll loop drains the event virtqueue,
 // decodes evdev key presses to ASCII, and injects each byte into the kernel tty
-// (SYS_tty_inject, capConsole-gated) — so a keyboard on the graphical window once
-// again reaches console-login and the foreground shell, now via userland.
+// (SYS_tty_inject, capConsole-gated) — so a keyboard on the graphical window
+// reaches console-login and the foreground shell.
 //
 // On a board with no virtio-input window the device claim fails and inputd exits 0
 // cleanly (a no-op service), so it is harmless to list unconditionally in
@@ -71,7 +70,7 @@ func main(_ argc: Int32,
 
     // 3. Forever poll loop: drain the used ring, decode key presses, inject each
     //    byte into the kernel tty. Yield (1 ms) between polls so we never starve
-    //    other processes — no IRQ delivery to userland yet (C5i poll strategy).
+    //    other processes — there is no IRQ delivery to userland.
     var decoder = VirtioInputDecoder()
     var announced = false
     while true {

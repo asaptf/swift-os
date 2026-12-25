@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// swos-activate.swift — promote the inactive A/B slot (swift-os, U1e).
+// swos-activate.swift — promote the inactive A/B slot (swift-os).
 //
 // Calls the capConsole-gated update_activate syscall (66): the inactive slot
 // becomes active for the next boot (the current slot becomes the fallback), and
 // the newly-activated slot boots "on trial" — UNTRIED with its attempt counter
-// reset, so U1d's attempt-based rollback returns to the fallback if it never
+// reset, so the attempt-based rollback returns to the fallback if it never
 // gets confirmed. An operator runs this after staging a new image into the
 // inactive slot, then reboots. Needs CAP_CONSOLE (so a guest is refused).
 

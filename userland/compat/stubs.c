@@ -3380,7 +3380,7 @@ W char *realpath(const char *p, char *resolved) {
 // swift-os runs UTF-8 on the serial console; GLib/MC convert mostly UTF-8<->UTF-8
 // (identity) or UTF-8<->Latin1/ASCII. We classify the charset names and handle
 // those cases; anything unrecognized is a byte-for-byte passthrough. This is
-// enough to build and run GLib (GL1); broader charset matrices can come later.
+// enough to build and run GLib; broader charset matrices can come later.
 enum { CC_PASS = 0, CC_UTF8, CC_LATIN1, CC_ASCII };
 
 static int compat_iconv_class(const char *name) {

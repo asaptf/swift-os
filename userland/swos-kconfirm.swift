@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// swos-kconfirm.swift — mark the booted ESP kernel slot healthy (swift-os,
-// U1g-5c).
+// swos-kconfirm.swift — mark the booted ESP kernel slot healthy (swift-os).
 //
 // Calls the capConsole-gated kernel_confirm syscall (70): the kernel updates the
 // loader-managed \EFI\swift-os\kernel-state file, marking the slot actually

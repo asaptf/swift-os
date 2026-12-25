@@ -5,7 +5,7 @@
 // llama2.c forward pass + SentencePiece-style BPE tokenizer, kept free of
 // Foundation, libm, and all I/O so the identical source compiles on the host
 // (for TDD against the reference) and as an EL0 Embedded Swift program on
-// swift-os (the /bin/llm app, milestone I1+).
+// swift-os (the /bin/llm app).
 //
 // Design notes that matter for correctness:
 //   - All arithmetic is Float (32-bit), accumulated in Float, to match run.c
@@ -13,10 +13,10 @@
 //   - We have no libm in EL0, so expf/sinf/cosf are implemented below. powf is
 //     only needed for the constant base 10000 in RoPE, so we fold it into exp
 //     via exp(x * ln(10000)).
-//   - Greedy (argmax) decoding only: deterministic, robust to the ~1e-6
-//     polynomial error in our transcendentals. Sampling is future work.
+//   - Greedy (argmax) decoding is the default: deterministic, robust to the ~1e-6
+//     polynomial error in our transcendentals. Sampling is opt-in.
 //
-// This is the I0 core: callers provide the model + tokenizer bytes (read by
+// Callers provide the model + tokenizer bytes (read by
 // whatever I/O the platform has) and consume generated pieces via a closure.
 
 // MARK: - Freestanding scalar math (no libm)
@@ -103,7 +103,7 @@ enum Mathf {
     static func rsqrtf(_ x: Float) -> Float { return 1.0 / sqrtf(x) }
 }
 
-// MARK: - NEON-vectorized hot-path dot products (LM1)
+// MARK: - NEON-vectorized hot-path dot products
 //
 // The matmul inner products dominate the forward pass. These helpers express
 // them with Swift `SIMD` types, which the aarch64 backend lowers to NEON
@@ -119,9 +119,9 @@ enum Mathf {
 // loop. The fp32 dot uses a 4-lane accumulator + horizontal sum, reassociating
 // the float additions — a sub-ULP change the host engine tests pin to llama2.c.
 //
-// LM1b note: the int8 path here is safe under +neon, but the activation
+// The int8 path here is safe under +neon, but the activation
 // quantizer (QLlama2.quantizeBuf) is NOT — its +neon codegen diverges in QEMU,
-// so it carries an `@_optimize(none)`. See that function and docs/NOTES.md (LM1).
+// so it carries an `@_optimize(none)`. See that function and docs/NOTES.md.
 
 /// int8·int8 -> int32 over `gs` elements (one quant group). `gs` is a multiple
 /// of the group size (32/64) in real checkpoints; a scalar tail covers any
@@ -157,11 +157,11 @@ func llamaFDot(_ a: UnsafePointer<Float>, _ b: UnsafePointer<Float>, _ n: Int) -
     return s
 }
 
-// MARK: - Matmul row kernels + dispatch hooks (LM2)
+// MARK: - Matmul row kernels + dispatch hooks
 //
 // The hot path is "for each output row, dot a weight row with the activation".
-// Serial loops call these pure row-range kernels. LM2 installs a multi-thread
-// dispatch (userland/lib/llama_matmul_pool.swift) that splits the row range
+// Serial loops call these pure row-range kernels. The inference programs install a
+// multi-thread dispatch (userland/lib/llama_matmul_pool.swift) that splits the row range
 // across EL0 threads; host unit tests leave the hook unset and stay serial.
 // Hooks are optional C function pointers so Embedded Swift never needs closures
 // across threads and host builds of llama2.swift alone stay Foundation-free.
@@ -374,7 +374,7 @@ final class Llama2 {
         for i in 0..<size { a[i] /= sum }
     }
 
-    // xout(d) = W(d,n) @ x(n). LM1 NEON dots; LM2 may fan rows across threads.
+    // xout(d) = W(d,n) @ x(n). NEON dots; the matmul pool may fan rows across threads.
     private func matmul(_ xout: UnsafeMutablePointer<Float>, _ xin: UnsafePointer<Float>,
                         _ wt: UnsafePointer<Float>, _ n: Int, _ d: Int) {
         llamaMatmulF32(xout, xin, wt, n, d)
@@ -478,7 +478,7 @@ protocol LlamaModel: AnyObject {
 
 extension Llama2: LlamaModel {}
 
-// MARK: - Q8_0 quantized transformer (llama2.c "version 2" checkpoints, I4)
+// MARK: - Q8_0 quantized transformer (llama2.c "version 2" checkpoints)
 //
 // A faithful reimplementation of runq.c: groupwise int8 weights with float32
 // scales (group size GS from the header), activations quantized per matmul,
@@ -629,7 +629,7 @@ final class QLlama2: LlamaModel {
     /// scale = max|v| / 127.0f, q = round(v/scale) — half away from zero, all
     /// float32. An all-zero group gets q=0, s=0 (its contribution is zero either
     /// way, since the group's scale multiplies the whole partial sum).
-    // LM1b: this function's +neon-optimized codegen produces wrong activation
+    // This function's +neon-optimized codegen produces wrong activation
     // quantization in QEMU (bisected from the /bin/llmd Q8 serving divergence:
     // exempting exactly this function — abs-max reduction + round/saturate per
     // group — makes the served story match the runq.c reference again, while the
@@ -661,7 +661,7 @@ final class QLlama2: LlamaModel {
 
     /// xout(d) = W(d,n) @ x(n) over quantized operands: int32 accumulation per
     /// group of GS, scaled by the weight-group and activation-group scales.
-    /// LM1 NEON group dots; LM2 may fan rows across threads.
+    /// NEON group dots; the matmul pool may fan rows across threads.
     private func qmatmul(_ xout: UnsafeMutablePointer<Float>,
                          _ xq: UnsafePointer<Int8>, _ xs: UnsafePointer<Float>,
                          _ w: QT, _ n: Int, _ d: Int) {
@@ -896,7 +896,7 @@ func llamaGenerate<M: LlamaModel>(_ model: M, _ tok: LlamaTokenizer, prompt: Str
     return pos
 }
 
-// MARK: - Sampling (LM6)
+// MARK: - Sampling
 //
 // Greedy is deterministic but repetitive; a real chat needs a temperature +
 // nucleus/top-k sampler over the logits. A small seedable PRNG keeps it

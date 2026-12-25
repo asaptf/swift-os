@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // swos-kstage.swift — stage the active kernel image into the inactive ESP slot
-// (swift-os, U1g-4c).
+// (swift-os).
 //
 // Calls the capConsole-gated kernel_stage syscall (68): the kernel copies the
 // ACTIVE kernel slot's image (kernelA.bin / kernelB.bin) into the INACTIVE slot

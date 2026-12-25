@@ -6,7 +6,7 @@
 // curve25519-sha256, ssh-ed25519 host-key signature verification,
 // known_hosts pinning, chacha20-poly1305 keys, and an encrypted ssh-userauth
 // service request. User authentication, exec/session channels, PTY, scp/sftp,
-// and file copy are separate milestones.
+// and file copy are not implemented.
 
 private let defaultIP: UInt32 = 0x0A00_0202     // 10.0.2.2 (QEMU slirp host)
 private let defaultPort: UInt16 = 22

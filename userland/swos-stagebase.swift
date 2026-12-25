@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // swos-stagebase.swift — stream a base image from a file into the inactive A/B
-// slot (swift-os, OS-3b).
+// slot (swift-os).
 //
 // The kernel-mediated, capability-gated slot-write path: this opens a signed
 // SWOSBASE image already on disk (e.g. extracted to /data by /bin/swupdate),
@@ -10,8 +10,8 @@
 //
 //   usage: swos-stagebase <image-file> <version>
 //
-// Needs CAP_CONSOLE. This is the file-driven exerciser for the streaming syscalls
-// (OS-3b); /bin/swupdate os (OS-4) drives the same syscalls from a fetched bundle.
+// Needs CAP_CONSOLE. This is the file-driven exerciser for the streaming
+// syscalls; /bin/swupdate os drives the same syscalls from a fetched bundle.
 
 private let oRdOnly: Int32 = 0
 private let chunk = 64 * 1024

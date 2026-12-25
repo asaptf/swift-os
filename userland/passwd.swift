@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// passwd.swift — change the calling principal's password (Phase 1, K2).
+// passwd.swift — change the calling principal's password.
 //
 // The identity store /etc/swos/passwd is in the read-only, signed base image, so
 // the new password is written as a crash-safe overlay on the persistent /data
 // tier and merged over the base at login (see userland/lib/swos_identity.swift for
 // the full design + crash analysis). This program is the writer; console-login is
-// the reader (wired in K3).
+// the reader.
 //
 // Self-service only: it changes the password of whoever is running it, identified
 // by the security context (principal) adopted at login. Administrative reset of
-// another user's password is a privileged path that belongs with K4 recovery.
+// another user's password is a privileged path that belongs to recovery mode.
 //
 // Commit protocol (the order is the crash-safety contract):
 //   1. Verify the current password against the merged identity.

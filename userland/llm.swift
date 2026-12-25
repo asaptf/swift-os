@@ -3,15 +3,11 @@
 // llm.swift — /bin/llm, a native Embedded Swift CPU inference demo on swift-os.
 //
 // Loads a llama2.c-format checkpoint + tokenizer from the read-only base image
-// (/models/...), reads them into anonymous mmap'd RAM, and greedily generates
+// (/models/...), maps them file-backed into its address space, and greedily generates
 // text to the console, reporting tokens/sec. The transformer + tokenizer live
 // in userland/lib/llama2.swift, the same source the host TDD test pins to the
-// upstream llama2.c reference. This is I1 of the AI-hosting proof arc: it proves
-// the engine runs end to end as an isolated EL0 process on the OS.
-//
-// Weights are read into anonymous memory here; I2 replaces that with a
-// file-backed mmap of the immutable model bundle (the documented "mmap-backed
-// weights" primitive), and I3 serves generated tokens over the network.
+// upstream llama2.c reference.
+// /bin/llmd serves the same engine over the network.
 
 private let protRead: Int32 = 0x1
 private let oRdOnly: Int32 = 0
@@ -54,7 +50,7 @@ private func parseInt(_ p: UnsafeMutablePointer<CChar>) -> Int? {
     return any ? v : nil
 }
 
-/// mmap a base-image file read-only, file-backed (I2): the kernel maps the
+/// mmap a base-image file read-only, file-backed: the kernel maps the
 /// file's on-disk extent into this process — no read-into-anonymous copy.
 /// Returns the base pointer (kept mapped for the process lifetime) and length.
 private func loadFile(_ path: StaticString) -> (UnsafeRawPointer, Int)? {
@@ -98,7 +94,7 @@ func main(_ argc: Int32,
     }
     swiftos_puts("llm: weights mmap'd file-backed from /models\n")
 
-    // LM2: multi-thread matmul. Request workers matching present CPUs; the pool
+    // Multi-thread matmul. Request workers matching present CPUs; the pool
     // falls back to serial when only one worker can be started.
     _ = swiftos_sysinfo_refresh()
     var cpus = Int(swiftos_sys_cpu_count())

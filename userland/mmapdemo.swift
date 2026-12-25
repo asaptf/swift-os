@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// mmapdemo.swift — native Swift `/bin/mmapdemo` for swift-os (Track B demo).
+// mmapdemo.swift — native Swift `/bin/mmapdemo` for swift-os.
 //
 // Exercises the mmap/munmap/mprotect syscalls and the W^X invariant end to end:
 //
-//   B1 — anonymous mmap: map a writable buffer, fill it with a byte pattern,
+//   ANON — anonymous mmap: map a writable buffer, fill it with a byte pattern,
 //        read it back (and confirm a fresh anonymous page reads as 0 first),
 //        then munmap it.
 //
-//   B2 — mprotect + W^X, the JIT pattern: mmap a page RW, write a tiny AArch64
+//   JIT — mprotect + W^X, the JIT pattern: mmap a page RW, write a tiny AArch64
 //        function into it (`mov w0,#42; ret`), mprotect the page RW -> RX, then
 //        call it through a function pointer and check it returns 42. Finally
 //        assert the two things W^X must forbid: mmap RWX fails, and mprotect to
@@ -34,7 +34,7 @@ private func printUInt(_ v: UInt) {
     swiftos_putc(UInt8(0x30 + (v % 10)))
 }
 
-// ---- B1: anonymous mmap read/write/zero -----------------------------------
+// ---- ANON: anonymous mmap read/write/zero -----------------------------------
 
 private func b1AnonMmap() -> Bool {
     let len: UInt = 8192 // two pages, to cross a page boundary
@@ -72,7 +72,7 @@ private func b1AnonMmap() -> Bool {
     return true
 }
 
-// ---- B2: the JIT pattern + W^X --------------------------------------------
+// ---- JIT: the JIT pattern + W^X --------------------------------------------
 
 // `mov w0, #42 ; ret`, little-endian AArch64 (4 bytes each).
 private let jitCode: [UInt8] = [0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]
@@ -133,7 +133,7 @@ private func b2JitAndWx() -> Bool {
     return ok
 }
 
-// ---- I6: munmap of a file-backed mapping drops its demand-page VMA ---------
+// ---- FILE: munmap of a file-backed mapping drops its demand-page VMA ---------
 // The mmap cursor hands a munmap'd bottom region back to the next mmap, so a
 // stale file VMA would demand-fill the NEW mapping from the OLD file's disk
 // extent. Regression: map /etc/motd, munmap, map /etc/hostname into the reused

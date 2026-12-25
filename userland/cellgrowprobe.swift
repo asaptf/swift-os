@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellgrowprobe.swift — C7a: intra-member resident-page cap enforcement.
+// cellgrowprobe.swift — intra-member resident-page cap enforcement.
 //
-// Runs as a capConsole principal. C6d enforces a cell's page cap only at
-// spawn-into-cell time (refuse a NEW member past the ceiling); C7a tightens it so a
-// single member cannot grow its OWN heap past the cap either. This supervisor proves:
+// Runs as a capConsole principal. A cell's page cap refuses a NEW member past the
+// ceiling, and also stops a single member from growing its OWN heap past it. This
+// supervisor proves the second part:
 //   1. it creates a cell with a hard resident-page cap and launches one /bin/cellgrower
 //      into it (granted only barrier-read + stdout + a signal pipe);
 //   2. the grower sbrk()s until the kernel refuses the grow (the cap bites mid-member),

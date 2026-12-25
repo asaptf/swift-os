@@ -43,7 +43,7 @@ enum service_kind {
     SERVICE_SSHD6_ONCE = 4,
     SERVICE_NGINX = 5,
     SERVICE_CROND = 6,
-    SERVICE_INPUTD = 7,   // C5j: persistent userland virtio-input driver
+    SERVICE_INPUTD = 7,   // Persistent userland virtio-input driver
     SERVICE_LLMD = 8,
     SERVICE_FALSE = 9,    // child exits immediately — rate-policy regression probe
 };
@@ -458,7 +458,7 @@ int main(void) {
     // rather than execve-ing it in place. If swos-init *became* the shell (the
     // old handoff), the shell would be the parent of sshd/crond, and busybox
     // ash's blocking wait(-1) would hang forever on a never-exiting daemon child
-    // after a foreground command exits (see docs/NOTES.md, CR2). As a child the
+    // after a foreground command exits (see docs/NOTES.md). As a child the
     // shell only ever parents its own foreground jobs. swos-init reaps any daemon
     // that exits during the session and applies the same rate-based restart
     // policy to any supervised children that may be in the table; when the login

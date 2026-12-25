@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ipc_blocking.c — QW2 blocking IPC acceptance fixture.
+// ipc_blocking.c — blocking IPC acceptance fixture.
 //
 // Scenario 1 (recv parks, sender wakes): parent creates an endpoint, forks a
 // child. The child prints RECV-PARKED and calls ipc_recv on the empty

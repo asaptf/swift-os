@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// httpd.swift — native Swift `/bin/httpd` for swift-os (net-e/net-g/net-h2).
+// httpd.swift — native Swift `/bin/httpd` for swift-os.
 //
 // A concurrent static-file HTTP/1.0 server: bind 8080, listen, then a single
 // poll()-driven event loop multiplexes the listener plus all live connections.
 // Per connection it parses the request path, maps it into the /www docroot on
 // the VFS, and serves it: a regular file streams with a stat-derived
 // Content-Length and an extension-derived Content-Type; a directory with no
-// index.html gets a generated HTML listing (net-h2). 404 if missing.
+// index.html gets a generated HTML listing. 404 if missing.
 //
 // Simple HTTP/1.0 keep-alive: when the request carries `Connection: keep-alive`
 // (case-insensitive), the response uses the same header and the accepted

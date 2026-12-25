@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// svc-input.swift — LA1 native Swift driver service, written over the reusable
+// svc-input.swift — native Swift driver service, written over the reusable
 // UserlandService template (userland_service.swift). The author implements only
 // handle(); the ipc_recv → dispatch → ipc_send receive loop comes from the
 // template's default run().
 //
-// It reproduces the drvinputd.c protocol so the existing C5 semantics carry over
-// to Swift: announce DRVREADY<gen> on the reply channel, then serve
+// It reproduces the drvinputd.c protocol in Swift: announce DRVREADY<gen> on the reply channel, then serve
 //   PING  -> DRVEVENT<gen>
-//   DEVH  -> validate the transferred device grant (metadata-only) + DEVACK<gen>
+//   DEVH  -> validate the transferred device grant, map its MMIO window + DEVACK<gen>
 //   STOP  -> exit 40+gen
-// The device authority arrives ONLY via IPC handle transfer and is validated
-// metadata-only (no MMIO/IRQ/DMA), exactly as drvinputd.c does — never ambient.
+// The device authority arrives ONLY via IPC handle transfer — never ambient. IRQ and
+// DMA grants do not exist, so a grant that claims them is refused.
 
 // Device kind/bus/flag values (mirror swift_user.h / syscall.h). Defined as Swift
 // constants rather than relying on imported C macros so the validation is robust
@@ -67,9 +66,8 @@ func deviceNameEquals(_ info: swiftos_device_info, _ expected: StaticString) -> 
     return ok
 }
 
-// C5h: the virtio-input.0 grant now carries real MMIO authority (deviceFlagMmioGrant),
-// which this driver uses to map and probe the device. So the MMIO grant is no longer
-// withheld — only the IRQ and DMA grants (1<<3, 1<<4), which remain unimplemented,
+// The virtio-input.0 grant carries real MMIO authority (deviceFlagMmioGrant), which
+// this driver uses to map and probe the device. Only the IRQ and DMA grants (1<<3, 1<<4), which remain unimplemented,
 // must still be absent (along with a bound IRQ number). The pseudo-input fallback,
 // which carries deviceFlagNoMmioGrant, also satisfies this.
 func irqDmaAuthorityWithheld(_ info: swiftos_device_info) -> Bool {
@@ -80,7 +78,7 @@ func irqDmaAuthorityWithheld(_ info: swiftos_device_info) -> Bool {
 func validDeviceInfo(_ info: swiftos_device_info) -> Bool {
     if info.claimed != 1 { return false }
     if !irqDmaAuthorityWithheld(info) { return false }
-    // C5h: a real virtio-input grant must now advertise the mappable MMIO grant.
+    // A real virtio-input grant must advertise the mappable MMIO grant.
     let realVirtio = info.kind == devKindVirtioInput &&
                      info.bus == devBusVirtioMmio &&
                      info.mmio_base != 0 && info.mmio_len != 0 &&
@@ -98,7 +96,7 @@ func validDeviceInfo(_ info: swiftos_device_info) -> Bool {
 
 // The virtio-input driver core (register/ring constants, VirtioQueue, the init
 // handshake, used-ring + event accessors) lives in the shared
-// userland/lib/virtio_input_user.swift, also used by the C5j persistent /bin/inputd.
+// userland/lib/virtio_input_user.swift, also used by the persistent /bin/inputd.
 
 // Print a UInt as "0x"-prefixed hex (no leading-zero padding), stack-only.
 func putHex(_ v: UInt) {
@@ -117,9 +115,9 @@ func putHex(_ v: UInt) {
     }
 }
 
-// C5h: map the granted MMIO window and verify the virtio identification registers
+// Map the granted MMIO window and verify the virtio identification registers
 // through it, proving real hardware authority reached userland over the IPC grant.
-// Returns the mapped base VA on success (emitting the C5h OK marker), or 0 on any
+// Returns the mapped base VA on success, or 0 on any
 // failure.
 func probeMmioGrant(_ fd: Int32, _ info: swiftos_device_info) -> UInt {
     let r = swiftos_device_mmap(fd, UInt(info.mmio_len))
@@ -145,10 +143,10 @@ func probeMmioGrant(_ fd: Int32, _ info: swiftos_device_info) -> UInt {
     return base
 }
 
-// C5i: one bounded drain pass over the used ring, using the shared used-ring/event
+// One bounded drain pass over the used ring, using the shared used-ring/event
 // accessors. Counts EV_KEY press events and refills their descriptors. Returns the
 // number decoded (0 in the headless self-test, where no key events are generated).
-// The persistent tight poll loop + tty delivery is C5j (/bin/inputd); here it just
+// The persistent tight poll loop + tty delivery is in /bin/inputd; here it just
 // proves the used-ring read path is live.
 func virtioInputPollOnce(_ mmio: UInt, _ q: inout VirtioQueue) -> Int {
     let uidx = virtioUsedIndex(q)
@@ -171,7 +169,7 @@ struct InputService: UserlandService {
     let gen: Int
     var deviceFd: Int32 = -1
     var mmio: UInt = 0           // mapped MMIO window base VA (0 = not mapped)
-    var queue = VirtioQueue()    // userland-owned event virtqueue (C5i)
+    var queue = VirtioQueue()    // userland-owned event virtqueue
 
     mutating func handle(command: UnsafePointer<UInt8>, count: Int,
                          reply: UnsafeMutablePointer<UInt8>, replyCap: Int,
@@ -205,7 +203,7 @@ struct InputService: UserlandService {
             swiftos_puts("svc-input: device grant accepted gen ")
             swiftos_putc(UInt8(ascii: "0") + UInt8(gen))
             swiftos_putc(UInt8(ascii: "\n"))
-            // C5h: if this is the real mappable virtio-input grant, exercise the
+            // If this is the real mappable virtio-input grant, exercise the
             // hardware authority — map the MMIO window and verify the device's
             // identification registers through the userland mapping.
             if (info.flags & devFlagMmioGrant) != 0 {
@@ -215,7 +213,7 @@ struct InputService: UserlandService {
                     deviceFd = -1
                     return -(1 + 1)
                 }
-                // C5i: bring the event virtqueue up entirely from userland — the
+                // Bring the event virtqueue up entirely from userland — the
                 // driver the kernel no longer runs (it skipped virtioKbdInit).
                 queue = virtioInputInit(mmio, deviceFd)
                 if queue.ringVA == 0 {
@@ -236,7 +234,7 @@ struct InputService: UserlandService {
         if count == 4 && cmd4Equals(command, "STOP") {
             if receivedHandle >= 0 { _ = swiftos_close(receivedHandle) }
             if deviceFd >= 0 { _ = swiftos_close(deviceFd) }
-            return -(40 + gen + 1) // stop, exit 40+gen (the C5a per-generation code)
+            return -(40 + gen + 1) // stop, exit 40+gen (the per-generation code)
         }
         if receivedHandle >= 0 { _ = swiftos_close(receivedHandle) }
         swiftos_puts("svc-input: unknown command\n")

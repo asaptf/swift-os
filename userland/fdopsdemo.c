@@ -1,4 +1,4 @@
-// fdopsdemo.c — M8e demo: real dup/dup2, pipe, poll, and tmpfs mutations.
+// fdopsdemo.c — demo: real dup/dup2, pipe, poll, and tmpfs mutations.
 
 #include "lib/syscall.h"
 #include "lib/fs.h"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// ptysigprobe.c — HC36 PTY job-control SIGINT self-test (C/newlib).
+// ptysigprobe.c — PTY job-control SIGINT self-test (C/newlib).
 //
 // Written in C rather than Embedded Swift because it needs newlib's working
 // sigaction + sigreturn trampoline (proven by signalprobe.c); the Swift userland

@@ -71,7 +71,7 @@ int  swiftos_pipe(int fds[2]);
 long swiftos_spawn_handles_raw(const char *path, void *argv, const void *handles,
                                unsigned long handle_count);
 
-// LA1: IPC + endpoint + fork + device + name-registry bridge for native Swift
+// IPC + endpoint + fork + device + name-registry bridge for native Swift
 // services (the documented low-level bridge exception to Swift-by-default — these
 // just forward to the C-only inline syscalls in syscall.h). See
 // userland/lib/userland_service.swift and userland/svc-*.swift.
@@ -92,7 +92,7 @@ struct swiftos_device_info {
 };
 #endif
 
-// C6a: aggregate resource-accounting domain for one Cell (matches the kernel's
+// Aggregate resource-accounting domain for one Cell (matches the kernel's
 // 32-byte cell_stat record). `cell` echoes the queried CellId; the rest sum the
 // live processes tagged with that cell.
 #ifndef SWIFTOS_CELL_STAT_T
@@ -140,52 +140,52 @@ int  swiftos_device_claim(const char *name, struct swiftos_device_info *info);
 // into Swift, which shares one namespace for types and functions.
 int  swiftos_device_query(int fd, struct swiftos_device_info *info);
 int  swiftos_device_discover(int index, struct swiftos_device_info *info);
-// C5h: map the MMIO window of the device claimed on `fd` into this process,
+// Map the MMIO window of the device claimed on `fd` into this process,
 // gated on the grant's `.map` right (deviceFlagMmioGrant). Returns the mapped
 // base VA (>= 0) on success, or a small negative errno (e.g. -13 EACCES when the
 // grant is metadata-only). Returning a raw long keeps the Swift caller simple:
 // test `< 0` for failure, otherwise reinterpret the value as the base pointer.
 long swiftos_device_mmap(int fd, unsigned long len);
-// C5i: resolve a VA in this process to its physical address, for a userland device
+// Resolve a VA in this process to its physical address, for a userland device
 // driver programming DMA/virtqueue registers. Gated on `handle_fd` being a mappable
 // device grant the caller owns. Returns the PA (>= RAM base) or a negative errno.
 long swiftos_virt_to_phys(unsigned long va, int handle_fd);
 
-// C5i: volatile MMIO/DMA-ring accessors — the low-level bridge Embedded Swift
+// Volatile MMIO/DMA-ring accessors — the low-level bridge Embedded Swift
 // cannot express directly (a plain UnsafePointer load/store is not guaranteed
 // volatile). Used by the userland virtio-input driver to touch device registers
 // and the shared virtqueue. swiftos_dmb is a full data memory barrier (dsb sy),
 // ordering ring writes before a device notification (and notifications before
 // used-ring reads).
-// C5j: inject one byte into the kernel tty input (as if typed on the console).
+// Inject one byte into the kernel tty input (as if typed on the console).
 // Needs CAP_CONSOLE; returns 0, or -1 (EPERM) without it. Used by the userland
 // virtio-input driver to feed decoded keystrokes to the line discipline.
 int swiftos_tty_inject(unsigned char byte);
 
-// C6a: read a CellId's aggregate resource-accounting domain into *out. Named
+// Read a CellId's aggregate resource-accounting domain into *out. Named
 // _query (not _stat) so it does not clash with the swiftos_cell_stat struct tag
 // when imported into Swift (one namespace for types and functions). Needs
 // CAP_PROCESS_INSPECT. Returns the live process count in the cell (>= 0), or a
 // negative errno.
 int swiftos_cell_query(unsigned int cell, struct swiftos_cell_stat *out);
 
-// C6b/C6c/C6d/C7b: allocate a fresh cell and return a control-handle fd (negative
+// Allocate a fresh cell and return a control-handle fd (negative
 // errno on failure); writes the new CellId to *out_cell_id when non-NULL. `root` is
 // the cell's VFS namespace root (NULL or "/" = unconfined); `page_cap` is an optional
 // hard resident-page ceiling and `handle_cap` an optional hard handle ceiling (0 =
 // unlimited for either). Needs CAP_CONSOLE.
 int  swiftos_cell_create(const char *root, unsigned long page_cap,
                          unsigned long handle_cap, unsigned int *out_cell_id);
-// C6b: launch a process into the cell named by `cell_fd` (a control handle the
+// Launch a process into the cell named by `cell_fd` (a control handle the
 // caller holds), with the same explicit-handle inheritance ABI as
 // swiftos_spawn_handles_async. Returns the child pid, or a negative errno (EBADF if
 // cell_fd is not a cell handle the caller holds). Reap the child with swiftos_waitpid.
 long swiftos_cell_spawn(int cell_fd, const char *path, void *argv,
                         const void *handles, unsigned long handle_count);
-// C6d: enumerate the cell's live members into `buf` (up to `cap` u32 pids); returns
+// Enumerate the cell's live members into `buf` (up to `cap` u32 pids); returns
 // the live member count. Needs the control handle.
 int  swiftos_cell_pids(int cell_fd, void *buf, unsigned long cap);
-// C6d: free the cell's CellId; returns 0, or EBUSY (negative) while members live.
+// Free the cell's CellId; returns 0, or EBUSY (negative) while members live.
 int  swiftos_cell_destroy(int cell_fd);
 
 unsigned int swiftos_mmio_read32(unsigned long addr);
@@ -194,12 +194,12 @@ unsigned short swiftos_mmio_read16(unsigned long addr);
 void         swiftos_mmio_write16(unsigned long addr, unsigned short value);
 void         swiftos_mmio_write64(unsigned long addr, unsigned long value);
 void         swiftos_dmb(void);
-// LA1 name registry: publish the recv end of an endpoint under a short name
+// Name registry: publish the recv end of an endpoint under a short name
 // (needs CAP_CONSOLE), or resolve a name to a fresh send-end fd (negative /
 // -ENOENT on failure).
 int  swiftos_name_register(const char *name, int endpoint_fd);
 int  swiftos_name_lookup(const char *name);
-// Non-blocking explicit-handle spawn (LA1): the child runs concurrently and this
+// Non-blocking explicit-handle spawn: the child runs concurrently and this
 // returns its pid immediately (negative on error); reap it with swiftos_waitpid.
 long swiftos_spawn_handles_async(const char *path, void *argv, const void *handles,
                                  unsigned long handle_count);
@@ -219,25 +219,25 @@ int  swiftos_login(unsigned int principal, unsigned int session, unsigned long c
 // success the machine reboots/powers off and never returns.
 int  swiftos_reboot(void);
 int  swiftos_poweroff(void);
-// U1c: confirm the booted A/B update slot healthy (CONFIRMED). Needs CAP_CONSOLE.
+// Confirm the booted A/B update slot healthy (CONFIRMED). Needs CAP_CONSOLE.
 // 0 on success; negative on error (-1 EPERM, -19 ENODEV when not store-booted).
 int  swiftos_update_confirm(void);
-// U1e: promote the inactive A/B slot to active for the next boot (on trial).
+// Promote the inactive A/B slot to active for the next boot (on trial).
 // Needs CAP_CONSOLE. 0 on success; negative on error.
 int  swiftos_update_activate(void);
-// U1f-2b: copy the attached payload disk into the inactive A/B slot. Needs
+// Copy the attached payload disk into the inactive A/B slot. Needs
 // CAP_CONSOLE. 0 on success; negative on error.
 int  swiftos_update_stage(void);
-// U1g-4c: copy the active kernel slot's image into the inactive ESP slot. Needs
+// Copy the active kernel slot's image into the inactive ESP slot. Needs
 // CAP_CONSOLE. 0 on success; negative on error.
 int  swiftos_kernel_stage(void);
-// U1g-5d: flip the active kernel slot via the loader-managed kernel-state.
+// Flip the active kernel slot via the loader-managed kernel-state.
 // Needs CAP_CONSOLE. 0 on success; negative on error.
 int  swiftos_kernel_activate(void);
-// U1g-5c: mark the booted ESP kernel slot healthy (CONFIRMED). Needs
+// Mark the booted ESP kernel slot healthy (CONFIRMED). Needs
 // CAP_CONSOLE. 0 on success; negative on error.
 int  swiftos_kernel_confirm(void);
-// OS-3b: stream a signed base image into the inactive A/B slot from a userland
+// Stream a signed base image into the inactive A/B slot from a userland
 // buffer (begin/write*/commit/abort). 'version' is the monotonic OS version
 // (must exceed the store's anti-rollback floor), 'total' the image length.
 // All need CAP_CONSOLE. 0 on success; negative errno on error.
@@ -245,7 +245,7 @@ int  swiftos_update_stage_begin(unsigned long version, unsigned long total);
 int  swiftos_update_stage_write(const void *buf, unsigned long count);
 int  swiftos_update_stage_commit(void);
 int  swiftos_update_stage_abort(void);
-// OS-1c-2b: stream a NEW host-signed kernel into the inactive ESP slot, then
+// Stream a NEW host-signed kernel into the inactive ESP slot, then
 // commit its 104-byte signed manifest entry (the kernel verifies hash + per-slot
 // Ed25519 signature). All need CAP_CONSOLE.
 int  swiftos_kernel_install_begin(void);
@@ -255,12 +255,12 @@ int  swiftos_kernel_install_abort(void);
 // Fetch the current security context; returns 0 on success.
 int  swiftos_context(unsigned int *principal, unsigned int *session, unsigned long *caps);
 
-// K4: non-zero if the kernel command line (FDT /chosen/bootargs) requested
+// Non-zero if the kernel command line (FDT /chosen/bootargs) requested
 // recovery mode — the physically-gated escape that makes console-login/passwd
 // authenticate against the read-only base store only, bypassing the /data
 // credential overlay and its fail-closed state.
 int  swiftos_recovery_mode(void);
-// V3: runtime, capability-gated datafs mount/unmount. `selector` names the volume
+// Runtime, capability-gated datafs mount/unmount. `selector` names the volume
 // by 32-hex UUID or by label; `mountpoint` must be /mnt/<name>; `flags` is a
 // bitwise OR of SWIFTOS_MOUNT_* (see syscall.h). Both need capConsole. Return 0
 // or a negative errno (EACCES, ENOENT, EBUSY, EINVAL).
@@ -314,7 +314,7 @@ int  swiftos_pkg_stream_commit(void);
 int  swiftos_pkg_stream_abort(void);
 // Replace this image with `path`, passing argv = { "sh", NULL }. Returns on error.
 int  swiftos_exec_shell(const char *path);
-// HC35: fork and exec an interactive shell with slave_fd wired to the child's
+// Fork and exec an interactive shell with slave_fd wired to the child's
 // stdin/stdout/stderr (and all other fds closed). Returns the child pid in the
 // parent, or <0 on fork error; never returns in the child.
 int  swiftos_pty_spawn_shell(const char *path, int slave_fd);
@@ -371,7 +371,7 @@ unsigned long swiftos_top_start_tick(int i);
 unsigned long swiftos_top_res_bytes(int i);
 const char   *swiftos_top_name(int i);
 
-// UDP sockets (net-b). IPv4 addresses are host order (e.g. 0x0A000202 = 10.0.2.2).
+// UDP sockets. IPv4 addresses are host order (e.g. 0x0A000202 = 10.0.2.2).
 // swiftos_socket() opens a SOCK_DGRAM / AF_INET socket (needs the net capability)
 // and returns an fd, or a negative errno. Use the _ipv6 variants for AF_INET6=10.
 // For AF_INET6 sockets, sendto/recvfrom must use the v6 extended msg layout
@@ -393,7 +393,7 @@ long swiftos_sendto_ipv6(int fd, const void *buf, unsigned long len,
 long swiftos_recvfrom_ipv6(int fd, void *buf, unsigned long cap,
                            unsigned char ip6[16], unsigned short *port);
 
-// TCP (net-c2). swiftos_socket_stream() opens a SOCK_STREAM / AF_INET socket; data is read
+// TCP. swiftos_socket_stream() opens a SOCK_STREAM / AF_INET socket; data is read
 // and written with swiftos_read/swiftos_write on the (accepted) connection fd.
 // Use swiftos_socket_stream_ipv6() for AF_INET6 listeners (dual-stack passive TCPv6
 // works via kernel; active v6 connect is not yet exposed for userland).
@@ -413,7 +413,7 @@ long swiftos_poll(void *fds, unsigned long nfds, long timeout_ms);
 // the slirp DNS (10.0.2.3); server_port 0 uses 53. Returns 0 on failure.
 unsigned int swiftos_resolve(const char *name, unsigned int server_ip, unsigned short server_port);
 
-// Threads + futex (rt-a). swiftos_thread_create spawns a new EL0 thread that
+// Threads + futex. swiftos_thread_create spawns a new EL0 thread that
 // shares this process's address space and runs entry(arg) on the given stack
 // top; returns a thread id (>0) or a negative errno. The futex helpers operate
 // on a 32-bit word at *uaddr: WAIT blocks while *uaddr == val; WAKE wakes up to
@@ -428,7 +428,7 @@ long swiftos_getpid(void);
 // rather than return — it was entered via eret with no valid return address.
 void swiftos_thread_exit(void) __attribute__((noreturn));
 
-// Anonymous mmap / munmap / mprotect (Track B). swiftos_mmap reserves `len`
+// Anonymous mmap / munmap / mprotect. swiftos_mmap reserves `len`
 // bytes of fresh zero-filled RAM with the given PROT bits and returns its base
 // address (0 on failure — convenient for Swift, which has no errno). munmap and
 // mprotect return 0 on success or a negative errno. PROT_NONE reserves VA without
@@ -439,7 +439,7 @@ void swiftos_thread_exit(void) __attribute__((noreturn));
 #define SWIFTOS_PROT_WRITE 0x2
 #define SWIFTOS_PROT_EXEC  0x4
 unsigned long swiftos_mmap(unsigned long len, int prot);
-// File-backed read-only mmap (I2a): map [0, len) of the file open on `fd`,
+// File-backed read-only mmap: map [0, len) of the file open on `fd`,
 // eagerly loaded from the read-only base image. Returns base VA, 0 on failure.
 unsigned long swiftos_mmap_file(int fd, unsigned long len, int prot);
 int swiftos_munmap(unsigned long addr, unsigned long len);
@@ -457,7 +457,7 @@ unsigned int swiftos_atomic_load(unsigned int *p);
 void         swiftos_atomic_store(unsigned int *p, unsigned int v);
 unsigned int swiftos_atomic_add(unsigned int *p, unsigned int delta);
 
-// LA3 shared-memory ring. create returns a channel id (needs CAP_NET); map
+// Shared-memory ring. create returns a channel id (needs CAP_NET); map
 // returns the base VA of the channel's pages mapped into this process (0 / a
 // small negative on failure); close drops the creator's base reference.
 long swiftos_shmring_create(unsigned long pages);

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // swos-update.swift — stage the attached update payload into the inactive A/B
-// slot (swift-os, U1f-2b).
+// slot (swift-os).
 //
 // Calls the capConsole-gated update_stage syscall (67): the kernel copies the
 // read-only payload disk (a signed SWOSBASE image, attached alongside the update
 // store) into the INACTIVE slot, marking it UNTRIED so it boots "on trial". The
 // operator workflow is: swos-update -> swos-activate -> reboot; if the staged
-// image is healthy it confirms (swos-confirm), otherwise U1d rolls back to the
+// image is healthy it confirms (swos-confirm), otherwise the kernel rolls back to the
 // known-good slot. The copy moves bytes only — the staged image's own Ed25519
 // signature is verified at the next boot's mount. Needs CAP_CONSOLE (a guest is
 // refused).

@@ -1,4 +1,4 @@
-// identitydemo.c - M12a principal/session/capability smoke test.
+// identitydemo.c - principal/session/capability smoke test.
 
 #include "lib/syscall.h"
 

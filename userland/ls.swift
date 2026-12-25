@@ -4,7 +4,7 @@
 // Lists a directory (or a single file) using the kernel getdents/stat ABI, and
 // for `-l` formats mode/owner/group/size like coreutils, resolving owner and
 // group names from /etc/passwd and /etc/group (falling back to the numeric id).
-// This dogfoods the M13c per-file ownership work in a pure-Swift userland tool,
+// This exercises per-file ownership in a pure-Swift userland tool,
 // instead of relying on busybox.
 
 private let oRdOnly: Int32 = 0

@@ -19,7 +19,7 @@
 // only satisfies rsync's link. AT_FDCWD calls — the common case, and all that
 // rsync's non-walk paths use — degrade to plain open(); a real directory fd
 // (the symlink-safe path walk) returns ENOSYS until the VFS grows dirfd support.
-// R1 ships `rsync --version`, which never reaches this code.
+// `rsync --version` never reaches this code.
 
 #include <fcntl.h>
 #include <errno.h>
@@ -54,7 +54,7 @@ int openat(int dirfd, const char *path, int flags, ...)
 // rsync's do_cmd()/shell exec (main.c) launches the remote-shell transport via
 // execlp(), which newlib does not provide. It is a thin varargs wrapper over
 // execvp() (which the shared compat layer does provide). Not reached by
-// `rsync --version`; needed at link time and for the R2 transport work.
+// `rsync --version`; needed at link time and for a transfer.
 
 __attribute__((weak))
 int execlp(const char *file, const char *arg, ...)

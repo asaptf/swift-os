@@ -23,7 +23,7 @@
 //   - hash:           SHA-256
 //   - no session resumption / PSK / early-data / HelloRetryRequest / 0-RTT.
 // The key schedule is RFC 8446 §7.1 (HKDF-Expand-Label / Derive-Secret) built on
-// the A1 HKDF. The record layer is §5 (per-record nonce = iv XOR seq, AAD = the
+// the HKDF in kernel/crypto. The record layer is §5 (per-record nonce = iv XOR seq, AAD = the
 // 5-byte record header, inner plaintext carries a trailing content-type byte).
 
 // MARK: - Small byte helpers (self-contained, no Foundation)
@@ -61,7 +61,7 @@ private let hsFinished: UInt8 = 20
 // MARK: - Key schedule (RFC 8446 §7.1)
 
 /// HKDF-Expand-Label (RFC 8446 §7.1): builds the structured `HkdfLabel` and runs
-/// HKDF-Expand from the A1 module. `label` is the suffix after the "tls13 "
+/// HKDF-Expand from kernel/crypto. `label` is the suffix after the "tls13 "
 /// prefix; `context` is a transcript hash (or empty). Writes `outLen` bytes.
 func hkdfExpandLabel(secret: UnsafeRawPointer,
                      label: UnsafeRawPointer, labelLen: Int,

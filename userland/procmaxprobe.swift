@@ -2,7 +2,7 @@
 // procmaxprobe.swift — process-table growth probe.
 //
 // Proves the EL0 process-slot table crosses both historical fixed caps: the
-// original 16-slot bring-up table and the later 64-slot PT1 table. The probe runs
+// original 16-slot bring-up table and the later 64-slot table. The probe runs
 // in the single globalCell (raw 1), so cell_stat(globalCell).processes is the
 // total live process count. It:
 //   1. reads the baseline live process count;
@@ -16,8 +16,8 @@
 
 private let globalCellRaw: UInt32 = 1   // matches kernel globalCell = CellId(raw: 1)
 private let oldBringupCap = 16
-private let oldPT1Cap = 64
-private let targetKids = oldPT1Cap + 8
+private let oldTableSize = 64
+private let targetKids = oldTableSize + 8
 
 private func putUInt(_ value: UInt) {
     if value == 0 { swiftos_putc(0x30); return }
@@ -98,7 +98,7 @@ func main(_ argc: Int32,
     if forked <= oldBringupCap {
         swiftos_puts("PROCMAX FAIL: forked children did not exceed the old 16-slot cap\n"); ok = false
     }
-    if forked <= oldPT1Cap {
+    if forked <= oldTableSize {
         swiftos_puts("PROCMAX FAIL: forked children did not exceed the old 64-slot cap\n"); ok = false
     }
     if lastErr != 0 {

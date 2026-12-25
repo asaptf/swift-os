@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellchild.swift — the workload a C6b cell supervisor launches into a cell.
+// cellchild.swift — the workload a cell supervisor launches into a cell.
 //
 // Deliberately tiny: announce liveness on stdout, then block on a read of fd 0
 // (the pipe read-end the supervisor handed it) until the supervisor releases the

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellhandleprobe.swift — C7b: per-cell handle cap enforcement.
+// cellhandleprobe.swift — per-cell handle cap enforcement.
 //
-// Runs as a capConsole principal. C7a hardened the resident-page cap; C7b adds a
-// per-cell HANDLE cap, folded into cell_create (symmetric with the page cap). This
-// supervisor proves:
+// Runs as a capConsole principal. Besides the page cap, cell_create takes a
+// per-cell HANDLE cap. This supervisor proves:
 //   1. it creates a cell with a hard handle cap and launches one /bin/cellopener into
 //      it (granted only barrier-read + stdout + a signal pipe = 3 handles);
 //   2. the opener open()s files until the kernel refuses with EMFILE (the cap bites
@@ -84,7 +83,7 @@ func main(_ argc: Int32,
     _ = argc; _ = argv; _ = envp
     var ok = true
 
-    // 1. Create a cell with a hard handle cap (unconfined, no page cap — C7a covers
+    // 1. Create a cell with a hard handle cap (unconfined, no page cap — cellgrowprobe covers
     //    that; here the member opens /etc/motd, so it must reach the global namespace).
     var cell: UInt32 = 0
     let cellFd = swiftos_cell_create(nil, 0, handleCap, &cell)

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// llmd.swift — /bin/llmd, the swift-os model-serving daemon (I3 of the
-// AI-hosting proof arc): CPU inference served over TCP.
+// llmd.swift — /bin/llmd, the swift-os model-serving daemon: CPU inference
+// served over TCP.
 //
 // Loads the llama2.c-format checkpoint + tokenizer from the read-only base
-// image via file-backed mmap (I2), binds a TCP listener, and serves with a
+// image via file-backed mmap, binds a TCP listener, and serves with a
 // poll()-driven loop (the /bin/httpd pattern):
 //
 //   POST /completion   body = prompt → 200 text/plain, generated tokens
@@ -58,7 +58,7 @@ private func writeUInt(_ fd: Int32, _ v: UInt) {
 
 private func putUInt(_ v: UInt) { writeUInt(1, v) }
 
-// ---- model load (file-backed mmap, I2) --------------------------------------
+// ---- model load (file-backed mmap) --------------------------------------
 
 private func loadFile(_ cpath: UnsafePointer<CChar>) -> (UnsafeRawPointer, Int)? {
     var mode: UInt32 = 0, uid: UInt32 = 0, gid: UInt32 = 0, nlink: UInt32 = 0
@@ -78,7 +78,7 @@ private func staticPath(_ s: StaticString) -> UnsafePointer<CChar> {
     return UnsafeRawPointer(s.utf8Start).assumingMemoryBound(to: CChar.self)
 }
 
-// ---- verified model bundles (I5) ---------------------------------------------
+// ---- verified model bundles ---------------------------------------------
 // /models/<name>/<generation>/{manifest.toml, model.bin, tokenizer.bin}.
 // Policy: serve the highest generation whose manifest parses and whose payloads
 // pass the size + SHA-256 checks (userland/lib/modelbundle.swift); a bad
@@ -87,11 +87,11 @@ private func staticPath(_ s: StaticString) -> UnsafePointer<CChar> {
 // payload also faults it fully in, so "verified" implies "resident".
 
 private let bundleRoot: StaticString = "/models/stories15M"
-// LM3c/LM4: a dedicated model disk (LM3a/LM3b) mounts read-only at /srv/models. A
+// A dedicated model disk mounts read-only at /srv/models. A
 // real model is too big for the RAM-loaded base, so prefer the disk-delivered
 // bundle when present and fall back to the base bundle otherwise. The disk roots
-// are tried in order — the real TinyLlama (LM4) first, then the stories15M proof
-// (LM3) — so whichever model disk is attached is served without reconfiguration.
+// are tried in order — the real TinyLlama first, then the stories15M proof
+// — so whichever model disk is attached is served without reconfiguration.
 private let diskBundleRoots: [StaticString] = ["/srv/models/tinyllama-gguf", "/srv/models/tinyllama", "/srv/models/stories15M"]
 private let dentsCap = 2048
 private let manifestCap = 4096
@@ -149,7 +149,7 @@ private func scanGenerations(_ root: StaticString) -> [Int] {
     return gens
 }
 
-// I7: trust root for manifest signatures. When the base image provisions
+// Trust root for manifest signatures. When the base image provisions
 // /etc/swos/model-signing.pub (32 raw bytes), every manifest MUST carry a
 // valid Ed25519 signature over its pre-[signature] bytes; without a trust
 // root the daemon runs in integrity-only mode (sha256 checks only).
@@ -441,7 +441,7 @@ private func serveConnection<M: LlamaModel>(_ cfd: Int32, _ model: M, _ tok: Lla
         let promptTokens = isChat ? llamaChatTokens(tok, userMessage: body)
                                   : tok.encode(body, bos: true, eos: false)
 
-        // Sampler from query params. LM6: ?temp, ?top_k, ?top_p, ?seed. Defaults:
+        // Sampler from query params: ?temp, ?top_k, ?top_p, ?seed. Defaults:
         // /completion is greedy (temp 0, backward-compatible); /chat samples.
         let temp = parseQueryFloat(b, total, "temp", isChat ? 0.7 : 0.0)
         let topK = parseQueryInt(b, total, "top_k", isChat ? 40 : 0)
@@ -541,7 +541,7 @@ func main(_ argc: Int32,
           _ envp: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32 {
     _ = envp
 
-    // Default: resolve the verified stories15M bundle (I5) — newest generation
+    // Default: resolve the verified stories15M bundle — newest generation
     // that passes manifest + sha256 checks. argv overrides with raw paths
     // (no verification): llmd [model.bin] [tokenizer.bin].
     let modelPtr: UnsafeRawPointer
@@ -565,7 +565,7 @@ func main(_ argc: Int32,
         swiftos_puts(trustRootPresent
             ? "llmd: trust root loaded (/etc/swos/model-signing.pub)\n"
             : "llmd: no trust root; integrity-only mode\n")
-        // LM3c: prefer the model disk (/srv/models) when one is mounted; fall
+        // Prefer the model disk (/srv/models) when one is mounted; fall
         // back to the base bundle (/models) otherwise.
         var fromDisk = false
         var picked: (model: UnsafeRawPointer, modelLen: Int, tok: UnsafeRawPointer, gen: Int, name: String)? = nil
@@ -590,7 +590,7 @@ func main(_ argc: Int32,
     }
     swiftos_puts("llmd: weights mmap'd file-backed from /models\n")
 
-    // LM2: multi-thread matmul across present CPUs (S5g places workers on them).
+    // Multi-thread matmul across present CPUs.
     _ = swiftos_sysinfo_refresh()
     let cpus = Int(swiftos_sys_cpu_count())
     _ = llamaMatmulPoolStart(requested: cpus > 0 ? cpus : 1)
@@ -598,7 +598,7 @@ func main(_ argc: Int32,
     let lfd = swiftos_socket_stream()
     if lfd < 0 { swiftos_puts("llmd: socket failed (capNet?)\n"); return 1 }
 
-    // LM5: a GGUF (Q4_K_M) model — weights stay compressed, dequantized per block.
+    // A GGUF (Q4_K_M) model — weights stay compressed, dequantized per block.
     if GGUFLlama.isGGUF(modelPtr) {
         guard let model = GGUFLlama(ggufBytes: modelPtr, count: modelLen) else {
             swiftos_puts("llmd: GGUF parse failed\n"); return 1

@@ -7,7 +7,8 @@ code itself. `make kernel-style-test` checks the parts a program can check.
 ## Names say what a thing does
 
 Milestone codes (`S4a`, `C5b`, `U1d`) belong in [NOTES.md](NOTES.md) and in commit
-messages. A reader of the code does not know them and should not have to.
+messages. A reader of the code does not know them and should not have to. This holds
+for the programs in `userland/` too, and the check covers them.
 
 | Instead of | Write |
 | --- | --- |
@@ -16,7 +17,8 @@ messages. A reader of the code does not know them and should not have to.
 | `uartPuts("D1 OK: datafs mounted at /data\n")` | `uartPuts("datafs: mounted at /data\n")` |
 
 A log line starts with the subsystem and then says what happened. `klog` prints the
-subsystem itself, so the message does not repeat it.
+subsystem itself, so the message does not repeat it. A program starts its lines with
+its own name: `brkdemo: shrink and regrow OK`.
 
 ## Comments say why
 

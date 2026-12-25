@@ -1,4 +1,4 @@
-// fsdemo.c — M8b VFS demo: exercise the directory/stat/getdents/cwd/tmpfs API.
+// fsdemo.c — VFS demo: exercise the directory/stat/getdents/cwd/tmpfs API.
 //
 // Stands in for ls/cat/echo until busybox is built: lists a directory, cats a
 // file, stats a file, changes directory, and writes+reads a tmpfs file.
@@ -61,7 +61,7 @@ int main(void) {
     }
     close(fd);
 
-    // C3: confine FS access to /etc and prove path operations cannot escape it.
+    // Confine FS access to /etc and prove path operations cannot escape it.
     if (confine("/etc") != 0) {
         puts_raw("CONFINE-SETUP-FAIL\n");
         return 1;

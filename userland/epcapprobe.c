@@ -3,7 +3,6 @@
 //
 // Creates endpoint pairs until the kernel refuses, prints the count, closes
 // them, creates one more to prove recovery, and exits 0 only when n > 16.
-// Focused PT1 follow-up gate (maxEndpoints raised 16 → 32).
 
 #include "lib/syscall.h"
 

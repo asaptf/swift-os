@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // swsite.swift — pure, freestanding parsing/validation for the signed SWSITE
-// site-bundle format (SU-B/SU-C), shared by /bin/swupdate.
+// site-bundle format, shared by /bin/swupdate.
 //
 // These routines carry NO syscall or crypto dependencies — they only inspect
 // in-memory byte buffers — so they compile both into the freestanding Embedded
 // Swift `swupdate` binary and, unchanged, into the host test (tests/swsite_test.swift)
 // where they can be exercised exhaustively against malformed input without QEMU.
 //
-// The trust boundary lives here: a SWSITE bundle arrives over the network (SU-C)
-// or a local file (SU-B) and, after its Ed25519 signature + payload SHA-256 are
+// The trust boundary lives here: a SWSITE bundle arrives over the network
+// or a local file and, after its Ed25519 signature + payload SHA-256 are
 // checked by the caller, the layout and every entry name must be validated before
 // a single byte is unpacked onto /data. `swsiteParseEntries` is that gate, and
 // `safeName` is the path-traversal defense.
@@ -132,7 +132,7 @@ func swsiteParseEntries(_ bundle: [UInt8]) -> (entries: [SWSiteEntry], error: SW
     return (out, .ok)
 }
 
-// ---- URL / HTTP parsing (SU-C) ---------------------------------------------
+// ---- URL / HTTP parsing ---------------------------------------------
 
 // Parse a dotted-decimal IPv4 from raw bytes, or nil.
 func parseIPv4Bytes(_ b: [UInt8]) -> UInt32? {

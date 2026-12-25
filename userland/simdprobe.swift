@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// simdprobe.swift — LM1b diagnostic: isolate the int8 NEON codegen discrepancy.
+// simdprobe.swift — diagnostic: isolate the int8 NEON codegen discrepancy.
 //
 // The Q8 inference path (QLlama2.qmatmul) produced output that diverges from the
 // scalar/host reference when compiled with +neon and run under QEMU, while the

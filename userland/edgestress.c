@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// edgestress.c - coarse memory-edge-case stress (milestone 3 of the stress arc).
+// edgestress.c - coarse memory-edge-case stress.
 //
 // Targets the two memory edge cases that production load eventually finds but
 // that ordinary churn misses, and asserts GRACEFUL behaviour + LEAK BALANCE

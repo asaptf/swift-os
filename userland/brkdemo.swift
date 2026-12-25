@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// brkdemo.swift — M8c(1) heap demo: exercise the sbrk syscall.
+// brkdemo.swift — heap demo: exercise the sbrk syscall.
 //
 // Validates that the kernel grows the process heap on demand (mapping pages from
 // the PMM), including across a page boundary, and that memory given back and taken

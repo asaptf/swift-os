@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// netmmapprobe.swift — NS1 network-serviceization probe (/bin/netmmapprobe).
+// netmmapprobe.swift — network-serviceization probe (/bin/netmmapprobe).
 //
 // First step of moving the network stack toward a restartable userland service:
 // prove the NIC's MMIO authority can reach userland the same way the virtio-input
-// grant did (C5h), WITHOUT disturbing the in-kernel net driver that keeps owning
+// grant did, WITHOUT disturbing the in-kernel net driver that keeps owning
 // the NIC (sshd/nginx/DHCP depend on it). Run as a capConsole principal, it
 // claims the mappable `virtio-net.0` grant, sys_device_mmap's the transport window,
 // and reads the read-only identity registers (MagicValue/DeviceID) plus the
@@ -29,7 +29,7 @@ let nsMagic: UInt32 = 0x74726976   // "virt"
 let nsDevIdNet: UInt32 = 1
 
 func nsValidNetGrant(_ info: swiftos_device_info) -> Bool {
-    // NS1: the NIC grant is mappable but claimed by name (not discoverable), so we
+    // The NIC grant is mappable but claimed by name (not discoverable), so we
     // require the MMIO grant and absence of IRQ/DMA authority, not the discovered bit.
     return info.claimed == 1 &&
            info.irq == 0 &&

@@ -1,4 +1,4 @@
-// hello.c — the M6 acceptance program: a static C binary that prints via our
+// hello.c — acceptance program: a static C binary that prints via our
 // libc/syscalls and exits. Cross-built against the swift-os sysroot, loaded by
 // the kernel's ELF64 loader, and run at EL0 in its own address space.
 

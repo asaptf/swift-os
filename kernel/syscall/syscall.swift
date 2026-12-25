@@ -105,8 +105,8 @@ private let sysDeviceMmap: UInt = 101      // device_mmap(fd, len) -> base VA �
 private let sysShmRingCreate: UInt = 102   // shmring_create(pages) → channel id — shared-memory SPSC ring; needs capNet
 private let sysShmRingMap: UInt = 103      // shmring_map(id) → base user VA (or negative errno) — map a channel's pages
 private let sysShmRingClose: UInt = 104    // shmring_close(id) — drop the creator's base reference to a channel
-private let sysVirtToPhys: UInt = 105      // virt_to_phys(va, handle_fd) -> PA — resolve a VA to its physical address for a userland device driver's DMA/virtqueue setup, gated on owning a mappable device grant (C5i)
-private let sysTtyInject: UInt = 106       // tty_inject(byte) — feed one byte to the kernel tty input as if typed on the console; the userland input driver's path to the line discipline (C5j); needs capConsole
+private let sysVirtToPhys: UInt = 105      // virt_to_phys(va, handle_fd) -> PA — resolve a VA to its physical address for a userland device driver's DMA/virtqueue setup, gated on owning a mappable device grant
+private let sysTtyInject: UInt = 106       // tty_inject(byte) — feed one byte to the kernel tty input as if typed on the console; the userland input driver's path to the line discipline; needs capConsole
 private let sysCellStat: UInt = 107        // cell_stat(cellId, buffer, cap) -> live process count; aggregate per-cell resource-accounting domain {processes, residentPages, cpuTicks, handles}; needs capProcessInspect
 private let sysCellCreate: UInt = 108       // cell_create(root_path, page_cap, handle_cap, out_cell_id) -> .cell control handle fd; allocate a fresh CellId with an optional namespace root + page/handle caps; needs capConsole
 private let sysCellSpawn: UInt = 109        // cell_spawn(cell_fd, path, argv, specs, count) -> child pid; launch a process into the cell named by the control handle
@@ -435,13 +435,13 @@ func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
     } else if number == sysShmRingClose {
         result = shmRingChannelClose(id: Int(bitPattern: frame[0]))
     } else if number == sysVirtToPhys {
-        // C5i: returns a physical address on success or a negative errno encoded
+        // Returns a physical address on success or a negative errno encoded
         // in the UInt (in [-4095, -1]); a real PA is >= RAM base, far outside the
         // errno range, so the userland bridge distinguishes them by sign.
         frame[0] = processVirtToPhys(frame[0], Int(bitPattern: frame[1]))
         return // result is a physical address, not an errno
     } else if number == sysTtyInject {
-        // C5j: capConsole-gated. Feed the byte to the same line-discipline entry
+        // capConsole-gated. Feed the byte to the same line-discipline entry
         // the UART IRQ uses, so injected keystrokes reach console-login / the
         // foreground reader exactly like typed serial input.
         if (processCurrentCaps() & capConsole) == 0 {

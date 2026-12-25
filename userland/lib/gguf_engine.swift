@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// gguf_engine.swift — the GGUF Q4_K/Q6_K inference engine (LM5), split from
+// gguf_engine.swift — the GGUF Q4_K/Q6_K inference engine, split from
 // llama2.swift so that GGUF-free consumers (/bin/llm, the Q8/fp32 host tests)
 // still compile llama2.swift alone. Compiled together (WMO) with llama2.swift
 // (LlamaModel/LlamaConfig/llamaFDot/Mathf) and gguf.swift (reader + dequant).
 
-// MARK: - GGUF Q4_K/Q6_K engine (LM5)
+// MARK: - GGUF Q4_K/Q6_K engine
 //
 // Reads a llama-architecture GGUF (e.g. TinyLlama Q4_K_M) and runs the same
 // forward pass as QLlama2, but the weights stay compressed in RAM (~0.6 GB for
@@ -15,7 +15,7 @@
 // are k-quant rows dequantized per lookup. Activations are never quantized (no
 // quantizeBuf). The dequant helpers (gguf.swift) are elementwise with no
 // reduction — unlike quantizeBuf they are left optimized (≈14× faster than the
-// @_optimize(none) fallback); LM5c/LM5d verify their output stays correct on the
+// @_optimize(none) fallback); the tests verify that their output is correct on the
 // host and under +neon in QEMU.
 
 final class GGUFLlama: LlamaModel {
@@ -41,7 +41,7 @@ final class GGUFLlama: LlamaModel {
 
     /// Build from a GGUF buffer (`base`/`count` must stay valid for the lifetime).
     /// Returns nil if it is not a parseable llama GGUF. `maxSeqLen` caps the KV
-    /// cache context (LM5 ships 512, like LM4, to keep RAM modest).
+    /// cache context (llmd passes 512 to keep RAM modest).
     init?(ggufBytes base: UnsafeRawPointer, count: Int, maxSeqLen: Int = 512) {
         let g = GGUFFile(base: base, count: count)
         guard g.ok else { return nil }

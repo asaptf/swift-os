@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// shmringprobe.swift — LA3 in-QEMU acceptance probe for the shared-memory ring.
+// shmringprobe.swift — in-QEMU acceptance probe for the shared-memory ring.
 //
 // Creates a full-duplex shared-memory channel (SYS_SHMRING_CREATE), forks, and
 // both sides map it (SYS_SHMRING_MAP) into their own address space. The parent

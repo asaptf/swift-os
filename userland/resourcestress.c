@@ -1,8 +1,7 @@
-// resourcestress.c - S4f restricted-SMP resource churn workload.
+// resourcestress.c - resource churn workload.
 //
-// Runs under the current S2h secondary-EL0 gate: QEMU -smp 4 keeps secondary
-// timers active while this CPU0 user process repeatedly drives kernel resource
-// paths that S4 has just protected.
+// Repeatedly drives the kernel's locked resource paths: memory, pipes, tmpfs, fork and
+// spawn. Meant for -smp 4, where the other CPUs contend for the same locks.
 
 #include "lib/syscall.h"
 #include "lib/fs.h"

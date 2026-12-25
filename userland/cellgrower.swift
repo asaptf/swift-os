@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// cellgrower.swift — the workload a C7a cell supervisor launches into a CAPPED cell.
+// cellgrower.swift — the workload a cell supervisor launches into a CAPPED cell.
 //
-// Unlike the C6d cellchild (which just blocks), this one actively tries to grow its
-// OWN resident footprint past the cell's resident-page cap, proving C7a's intra-member
+// Unlike cellchild (which just blocks), this one actively tries to grow its
+// OWN resident footprint past the cell's resident-page cap, proving intra-member
 // enforcement: the cap is checked at the per-process growth sites (sbrk/mmap), not only
 // at spawn-into-cell time. It:
 //   1. sbrk()s one page at a time until the kernel refuses the grow (the cap bites);

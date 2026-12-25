@@ -2,17 +2,14 @@
 // smprace.c - concurrent cross-CPU resource-churn workload.
 //
 // Designed to run as N simultaneous copies placed on different CPUs by the
-// kernel's S5f run-any placement primitive (see runSmpRaceStressDemo in
-// kernel/main.swift). While the copies execute in parallel they hammer the
-// shared kernel resource pools that the S4 series put behind locks - the
+// self-test kernel (kernel/selftest/scheduling.swift). While the copies execute in parallel they hammer the
+// shared kernel resource pools behind locks - the
 // physical-frame allocator (mmap/munmap), the VFS node/open-description tables
 // and tmpfs (create/write/read/unlink), and the pipe pool (pipe/dup/close).
 //
 // The point is to put MORE THAN ONE CPU inside those locked paths at the same
 // instant, which a CPU0-only userland stress (resourcestress/satstress) cannot do.
-// Correctness is asserted by the kernel after every copy is reaped: the S4a-S4e
-// lock-boundary guards must still be balanced and pmm_free_count must return to
-// its pre-churn baseline (runSmpRaceStressDemo checks both). Each copy also
+// Correctness is asserted by the kernel after every copy is reaped. Each copy also
 // self-checks its own round-trips and prints a per-pid OK/FAIL line so the test
 // harness can confirm every placed copy actually ran to completion.
 

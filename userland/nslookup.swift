@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// nslookup.swift — native Swift `/bin/nslookup` for swift-os (net-f demo).
+// nslookup.swift — native Swift `/bin/nslookup` for swift-os demo.
 //
 // Resolve a hostname to an IPv4 via the kernel DNS resolver (which queries a DNS
 // server over UDP). Usage: nslookup <name> [server-ip] [port]. With no server it

@@ -1,7 +1,7 @@
-// drvinputd.c - C5 pseudo/virtio-input driver service smoke.
+// drvinputd.c - pseudo/virtio-input driver service smoke.
 //
-// This is deliberately not a real virtio-input driver yet. It is the smallest
-// restartable service shape C5 needs: a process receives only endpoint/device
+// This is deliberately not a driver: /bin/inputd is the real one. It is the smallest
+// restartable service: a process that receives only endpoint/device
 // handles, announces readiness, serves requests, and exits on supervisor command.
 
 #include "lib/syscall.h"
@@ -43,8 +43,8 @@ static void gen_msg(char out[10], const char *prefix, int gen) {
     out[i] = (char)('0' + gen);
 }
 
-// C5h: this metadata-only smoke now validates the inert virtio-input-meta.0 grant
-// (the mappable virtio-input.0 went to the userland driver service /bin/svc-input).
+// Accepts the inert virtio-input-meta.0 grant (the mappable
+// virtio-input.0 is for the userland driver service /bin/svc-input).
 static int is_real_virtio_input(const struct swiftos_device_info *info) {
     return info->kind == SWIFTOS_DEVICE_KIND_VIRTIO_INPUT &&
            info->bus == SWIFTOS_DEVICE_BUS_VIRTIO_MMIO &&

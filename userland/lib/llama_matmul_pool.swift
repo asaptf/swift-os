@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// llama_matmul_pool.swift — LM2 multi-threaded matmul across SMP cores.
+// llama_matmul_pool.swift — multi-threaded matmul across SMP cores.
 //
 // Linked only into EL0 inference binaries (/bin/llm, /bin/llmd), not host unit
 // tests. Installs parallel dispatch hooks on top of the pure row kernels in
-// llama2.swift. Design constraints (docs/NOTES.md LM2):
+// llama2.swift. Design constraints:
 //   - no closures across threads (C entry + fixed job fields);
 //   - no per-matmul allocation (mmap stacks once + fixed job fields);
 //   - serial path on host / single-core remains the llama2.swift default;
-//   - row kernels keep LM1's explicit SIMD (llamaFDot / llamaQDotGroup).
+//   - row kernels keep their explicit SIMD (llamaFDot / llamaQDotGroup).
 //
 // Worker model: long-lived EL0 threads sleep on a futex. Each matmul publishes
 // a contiguous job, splits output rows into equal chunks (one per worker,

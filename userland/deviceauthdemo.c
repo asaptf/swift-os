@@ -1,7 +1,7 @@
-// deviceauthdemo.c - C5g negative device-authority probe.
+// deviceauthdemo.c - negative device-authority probe.
 //
 // A restricted principal must not be able to enumerate or mint opaque device
-// grants. C5e/C5f cover rights after a boot-authority grant exists; this probe
+// grants. drvsvcdemo covers rights after a grant exists; this probe
 // covers the earlier authority boundary.
 
 #include "lib/syscall.h"

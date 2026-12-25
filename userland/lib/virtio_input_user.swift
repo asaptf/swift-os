@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // virtio_input_user.swift — userland virtio-input (keyboard) driver core, shared by
-// the C5i self-test service (/bin/svc-input) and the C5j persistent driver
+// the self-test service (/bin/svc-input) and the persistent driver
 // (/bin/inputd). It owns the device entirely from EL0: map the MMIO window
 // (sys_device_mmap), resolve the virtqueue's physical address (SYS_virt_to_phys),
 // run the legacy split-virtqueue handshake, and decode evdev key events to ASCII.

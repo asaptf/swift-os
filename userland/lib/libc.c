@@ -2,7 +2,7 @@
 //
 // Hand-written rather than a full newlib port (see docs/NOTES.md): just enough
 // string/stdio on top of the syscall wrappers in syscall.h to build and run a
-// static C program. Grows toward busybox's needs over later milestones.
+// static C program.
 
 #include "syscall.h"
 

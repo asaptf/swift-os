@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// netsvc-demo.swift — NS3 supervisor + client for the restartable userland net
+// netsvc-demo.swift — supervisor + client for the restartable userland net
 // service (/bin/netsvc-demo). It is the test that drives /bin/netsvc the
 // way svc-supervisor drives svc-input, but over an shmring data plane:
 //   * it owns a full-duplex shmring channel (SYS_shmring_create, capNet);

@@ -3436,7 +3436,7 @@ func processDeviceMmap(_ fd: Int, _ lenHint: UInt) -> UInt {
     return base + pageOffset
 }
 
-/// C5i: resolve a userland virtual address to its physical address, for a userland
+/// Resolve a userland virtual address to its physical address, for a userland
 /// device driver programming DMA/virtqueue registers (which take physical addresses).
 /// Gated on `handleFd` naming a mappable device grant this process owns: we reuse
 /// vfsDeviceMmioWindow, which validates `.device` kind + `.map` right under vfsLock,

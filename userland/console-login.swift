@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // console-login.swift — authenticate a principal from the identity store, then
-// hand off to the user's shell (M12b; overlay-aware as of K3).
+// hand off to the user's shell.
 //
 // The base-image store /etc/swos/passwd is read-only and signed, so password
 // changes are written as a crash-safe overlay on the persistent /data tier
-// (/bin/passwd, K2). This program now resolves credentials through the shared
+// (/bin/passwd). This program resolves credentials through the shared
 // identity resolver (userland/lib/swos_identity.swift), which merges the overlay
 // banks over the base, applies the dual-bank ping-pong + provisioned-anchor
 // policy, and verifies the password (PBKDF2 or legacy salt$sha256hex). On a match
