@@ -179,7 +179,7 @@ private func readPackage(_ url: URL) throws -> (Header, Data, Data, [String: Any
     let data = try Data(contentsOf: url)
     let h = try decodeHeader(data)
     guard h.signatureOffset == 0, h.signatureSize == 0 else {
-        throw ToolError.message("package signatures are not supported yet")
+        throw ToolError.message("package signatures are reserved")
     }
     guard h.manifestOffset == UInt64(pkgHeaderSize), h.payloadOffset == h.manifestOffset + h.manifestSize else {
         throw ToolError.message("bad package section order")
