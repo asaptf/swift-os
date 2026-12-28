@@ -122,11 +122,16 @@ func futexOp(uaddrVA: UInt, op: Int, val: UInt) -> Int {
     return Errno.invalid.code // EINVAL
 }
 
-/// The caller holds the futex lock.
-private func futexClearEntry(_ i: Int) {
-    futexSlot[i] = -1
-    futexSpace[i] = 0
-    futexAddr[i] = 0
+/// Every change of a waiter entry goes through here.
+private func futexSetEntryLocked(_ i: Int, slot: Int, space: UInt, address: UInt) {
+    withUnsafeMutablePointer(to: &futexSpinLock) { spinLockAssertHeld($0) }
+    futexSlot[i] = slot
+    futexSpace[i] = space
+    futexAddr[i] = address
+}
+
+private func futexClearEntryLocked(_ i: Int) {
+    futexSetEntryLocked(i, slot: -1, space: 0, address: 0)
 }
 
 private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
@@ -155,11 +160,9 @@ private func futexWaitOn(_ uaddrVA: UInt, expected: UInt32) -> Int {
         futexUnlock(daif)
         return Errno.again.code // EAGAIN: queue full
     }
-    futexSlot[idx] = slot
-    futexSpace[idx] = processCurrentAddressSpace()
-    futexAddr[idx] = uaddrVA
+    futexSetEntryLocked(idx, slot: slot, space: processCurrentAddressSpace(), address: uaddrVA)
     if !processPrepareBlockOnFutex() {
-        futexClearEntry(idx)
+        futexClearEntryLocked(idx)
         futexUnlock(daif)
         return Errno.invalid.code
     }
@@ -182,7 +185,7 @@ private func futexWakeOn(_ uaddrVA: UInt, count: Int) -> Int {
     while i < maxFutexWaiters && woken < count {
         if futexSlot[i] >= 0 && futexSpace[i] == space && futexAddr[i] == uaddrVA {
             let slot = futexSlot[i]
-            futexClearEntry(i)
+            futexClearEntryLocked(i)
             processWakeFromFutex(slot)
             woken += 1
         }
@@ -197,7 +200,7 @@ private func futexWakeOn(_ uaddrVA: UInt, count: Int) -> Int {
 func futexForgetSlot(_ slot: Int) {
     let daif = futexLock()
     for i in 0..<maxFutexWaiters where futexSlot[i] == slot {
-        futexClearEntry(i)
+        futexClearEntryLocked(i)
     }
     futexUnlock(daif)
 }

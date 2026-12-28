@@ -481,6 +481,7 @@ Contract:
   returns `-2`.
 - Only one package-store mutation may run at a time; a concurrent install
   receives `-11`.
+  A streamed install ends with the process that began it.
 - `fd` must refer to a readable `.swpkg` file.
 - `name` is 1 to 31 bytes; `version_revision` is 1 to 15 bytes.
 - The package must be unsigned `SWPKG001` v1, with valid manifest and payload
@@ -1457,7 +1458,8 @@ struct swiftos_ps_entry {
 `sysinfo(buffer, capacity)` writes a system stats blob for `/bin/top` and other
 observability tools. A capacity of 0 requests the legacy 64-byte layout.
 A capacity of at least 200 bytes requests the full layout with per-CPU timer
-and idle counters.
+and idle counters. Between 64 and 199 bytes it writes the first 64, below
+that it returns `-22`.
 
 The first 64 bytes are stable:
 
@@ -1723,6 +1725,7 @@ unsigned int swiftos_ps_state(int index);
 const char *swiftos_ps_name(int index);
 
 int swiftos_sysinfo_refresh(void);
+int swiftos_sysinfo_raw(void *buf, unsigned long capacity);
 unsigned long swiftos_sys_uptime_ticks(void);
 unsigned long swiftos_sys_idle_ticks(void);
 unsigned long swiftos_sys_mem_total(void);

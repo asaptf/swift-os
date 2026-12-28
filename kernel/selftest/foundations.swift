@@ -4,6 +4,7 @@
 
 func checkFoundations() {
     selfTestCheck(atomicsWork(), "atomic operations work")
+    selfTestCheck(spinLocksMaskInterrupts(), "a spinlock keeps interrupts out")
     selfTestCheck(classInstancesAreFreed(), "a class instance is freed with its last reference")
     selfTestCheck(addressSpacesAreSeparate(), "address spaces are separate and give their pages back")
     selfTestCheck(badUserCopiesAreReported(), "a copy from unmapped user memory is an error")
@@ -24,6 +25,21 @@ private func atomicsWork() -> Bool {
         return !smpAtomicCompareExchange(word, expected: &expected, desired: 11)
             && expected == 9 && smpAtomicLoad(word) == 9
     }
+}
+
+/// An interrupt handler that needs a lock its own CPU holds would spin forever.
+private func spinLocksMaskInterrupts() -> Bool {
+    let irqMasked: UInt64 = 1 << 7
+    var lock = SpinLock("selftest")
+    let outside = irq_save()
+    defer { irq_restore(outside) }
+    enable_irq()
+    let daif = withUnsafeMutablePointer(to: &lock) { spinLockAcquire($0) }
+    let held = irq_save()
+    irq_restore(held)
+    withUnsafeMutablePointer(to: &lock) { spinLockRelease($0, daif) }
+    let released = irq_save()
+    return held & irqMasked != 0 && released & irqMasked == 0
 }
 
 private final class Counted {

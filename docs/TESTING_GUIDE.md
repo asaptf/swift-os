@@ -29,7 +29,7 @@ SwiftOS uses three test shapes:
 | Test shape | What it proves | Example |
 | --- | --- | --- |
 | Host unit test | Pure algorithms, parsers, formats, and low-level libraries | `tests/net_test.swift` |
-| Static guard | Source-level invariants and contracts | `tests/smp_release_guard_test.sh` |
+| Static guard | Rules about the source text that no running program can show: style, the audit of shared state, build inputs | `tests/smp_state_audit_test.sh` |
 | QEMU acceptance test | Boot, userland, VFS, networking, packages, services, and devices | `tests/boot_test.sh` |
 
 The primary full gate is:
@@ -163,9 +163,8 @@ entries for every program staged into the base image's `/bin`. It also checks
 that every executable host Swift tool built from `tools/*.swift` is covered by
 [HOST_TOOL_REFERENCE.md](HOST_TOOL_REFERENCE.md), and that every checked
 `ports/*/*/Port.json` recipe is visible from the ports/package reference docs.
-`make docs-test` then also runs `make phase1-roadmap-test`,
-`make api-complete-examples-test`, `make examples-verification-test`, and
-`make stability-coverage-test`.
+`make docs-test` then also runs `make api-complete-examples-test`,
+`make examples-verification-test`, and `make stability-coverage-test`.
 
 ## Full Gate
 
@@ -197,8 +196,7 @@ Current full-gate coverage includes:
 - Host tests for page allocation, base image format, packages, package store,
   FDT parsing, networking stack, crypto, handles, TLS primitives, LLM engine,
   model bundles, package header integrity, and Ed25519.
-- Static SMP guards for mailbox layout, release contracts, state audit, and
-  preflight checks.
+- Static SMP guards for mailbox layout, state audit, and preflight checks.
 - Direct QEMU boot and userland smoke.
 - SMP boot smoke with `SMP_CPUS=4`.
 - UEFI disk boot in single-core and SMP profiles.
@@ -332,7 +330,6 @@ Run the narrowest test that proves the path you changed.
 | Metadata-only device grant rights | `make device-rights-test` |
 | Device discovery/claim capability gate | `make device-authority-cap-test` |
 | Aggregate driver-service readiness | `make device-authority-test` |
-| Phase 1 roadmap/test alignment | `make phase1-roadmap-test` |
 | SMP readiness | `make smp-readiness-test` |
 
 When a focused test passes but the full gate fails, the failure is probably in a
@@ -551,8 +548,6 @@ Common commands:
 ```sh
 make smp-state-audit
 make smp-mailbox-layout
-make smp-release-guard
-make smp-release-contract
 make smp-preflight
 make smp-test
 make smp-headroom-test
@@ -561,6 +556,7 @@ make resource-stress-test
 make el0-fault-backtrace-test
 make qemu-virt-hardware-map-test
 make smp-cpu-utilization-test
+make sysinfo-test
 make smp-readiness-test
 make driver-service-test
 make device-rights-test
@@ -568,8 +564,7 @@ make device-authority-test
 make swpkg-header-integrity-test
 ```
 
-Pick the target that covers the change. `smp-release-contract`
-is the review-facing alias for `smp-release-guard`; `smp-state-audit` is the narrow
+Pick the target that covers the change. `smp-state-audit` is the narrow
 state-audit target. For broad SMP readiness, `make smp-readiness-test` runs
 the static gates, the kernel self-tests, and the per-CPU utilization gate.
 For broad driver-service/device-authority readiness, use `make device-authority-test`.
@@ -587,7 +582,14 @@ Everything that a program can check belongs in `/bin` and a shell test instead.
 
 The shipped kernel checks only the machine at boot: that the firmware describes CPUs it
 can use, that they all start and their timers tick, that they answer interrupts, and that
-the devices respond. `tests/smp_release_guard_test.sh` lists these checks.
+the devices respond.
+
+## Do Not Search The Source
+
+A test that greps the kernel for a line of code fails when the line is renamed and passes
+when the line stays and the behaviour breaks. Test what the system does. To see whether a
+test covers a rule, break the rule in the kernel and run the test: it has to fail. Rules
+that only concern the text belong in `make kernel-style-test`.
 
 ## Reading Failures
 

@@ -40,6 +40,7 @@ expected_lines() {
 [I] smp: every CPU answers interrupts
 [I] smp: CPUs that run processes detail=$SMP_CPUS
 [I] selftest: atomic operations work
+[I] selftest: a spinlock keeps interrupts out
 [I] selftest: a class instance is freed with its last reference
 [I] selftest: address spaces are separate and give their pages back
 [I] selftest: a copy from unmapped user memory is an error

@@ -36,6 +36,10 @@
 //              run outside of the cell instead, and the cell must stay while it runs.
 //   setuid     a setuid program is started. It must have the rights of its owner
 //              from its first instruction on.
+//   turns      twice as many threads as CPUs compute without a system call. Each must
+//              get to run, so the threads of one CPU have to take turns.
+//   pipe       a thread closes the pipe that another one is blocked reading from. The
+//              read must still get the next byte, and only then is the pipe closed.
 //
 // Prints `vmraceprobe: <MODE>-OK` and exits with 0, or says what went wrong and exits
 // with 1. With one CPU most modes pass trivially; tests/vm_race_test.sh uses four.
@@ -1040,6 +1044,75 @@ private func destroy() -> Bool {
     return ok
 }
 
+// ---- turns --------------------------------------------------------------------
+
+private let turnThreads = 2 * workers
+
+private func turnWorker(_: UInt) {
+    _ = swiftos_atomic_add(&arrived, 1)
+    while swiftos_atomic_load(&go) == 0 {}
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func turns() -> Bool {
+    for _ in 0..<turnThreads where !startThread(turnWorker, 0) {
+        say("vmraceprobe: no thread\n"); return false
+    }
+    for _ in 0..<300 where swiftos_atomic_load(&arrived) < UInt32(turnThreads) {
+        swiftos_nanosleep(0, 10_000_000)
+    }
+    let ran = swiftos_atomic_load(&arrived)
+    swiftos_atomic_store(&go, 1)
+    waitDone(turnThreads)
+    if ran == UInt32(turnThreads) { return true }
+    say("vmraceprobe: threads that never got their turn: ")
+    printUInt(UInt(turnThreads) - UInt(ran)); say("\n")
+    return false
+}
+
+// ---- pipe ----------------------------------------------------------------------
+
+private let sent: UInt8 = 0x5A
+private let ebadf: Int32 = -9
+private var pipeEnds: (Int32, Int32) = (-1, -1)
+private var received: UInt8 = 0
+private var readResult: Int32 = 0
+
+private func pipeReader(_: UInt) {
+    swiftos_atomic_store(&arrived, 1)
+    readResult = Int32(swiftos_read(pipeEnds.0, &received, 1))
+    finishThread()
+    swiftos_thread_exit()
+}
+
+private func closeWhileReading() -> Bool {
+    let wanted = 2 * workers // the thread lands on each CPU twice
+    var rounds = 0
+    var tries = 0
+    while rounds < wanted {
+        tries += 1
+        if tries > 10 * wanted { say("vmraceprobe: the reader was always late\n"); return false }
+        swiftos_atomic_store(&arrived, 0)
+        swiftos_atomic_store(&done, 0)
+        received = 0
+        guard openPipe(&pipeEnds), startThread(pipeReader, 0) else { return false }
+        while swiftos_atomic_load(&arrived) == 0 { swiftos_nanosleep(0, 1_000_000) }
+        swiftos_nanosleep(0, 20_000_000) // let it call read
+        if swiftos_close(pipeEnds.0) != 0 { say("vmraceprobe: close failed\n"); return false }
+        var byte = sent
+        let written = swiftos_write(pipeEnds.1, &byte, 1)
+        _ = swiftos_close(pipeEnds.1)
+        waitDone(1)
+        if readResult == ebadf { continue } // it called read only after the close
+        if written != 1 || readResult != 1 || received != sent {
+            say("vmraceprobe: the pipe was gone while a thread was reading\n"); return false
+        }
+        rounds += 1
+    }
+    return true
+}
+
 private func setuid() -> Bool {
     // Root without the right that sudo needs, so that it depends on its owner.
     let capConsole: UInt = 1, allCaps: UInt = 0x3F
@@ -1068,6 +1141,8 @@ func main(_ argc: Int32,
     case 0x6C: name = "LOAD"; ok = loadAtOnce()
     case 0x6D: name = "MEMBER"; ok = member()
     case 0x6F: name = "ORPHANS"; ok = orphans()
+    case 0x70: name = "PIPE"; ok = closeWhileReading()
+    case 0x74: name = "TURNS"; ok = turns()
     case 0x72: name = "REMOTE"; ok = killBeforeFirstRun() && killFromOtherCpu()
     default:
         switch argc == 2 && argv![1]![0] == 0x73 ? argv![1]![1] : 0 { // the modes with an s
@@ -1076,7 +1151,7 @@ func main(_ argc: Int32,
         case 0x6C: name = "SLOTS"; ok = slots()
         case 0x74: name = "STALE"; ok = stale()
         default:
-            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans|load|member|destroy|setuid\n")
+            say("usage: vmraceprobe shootdown|stale|arena|cow|fork|kill|slots|exec|remote|orphans|load|member|destroy|setuid|turns|pipe\n")
             return 2
         }
     }

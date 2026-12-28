@@ -692,6 +692,9 @@ static int g_top_count;
 int swiftos_sysinfo_refresh(void) {
     return (int)__syscall3(SYS_SYSINFO, (long)&g_sys, sizeof(g_sys), 0);
 }
+int swiftos_sysinfo_raw(void *buf, unsigned long capacity) {
+    return (int)__syscall3(SYS_SYSINFO, (long)buf, (long)capacity, 0);
+}
 unsigned long swiftos_sys_uptime_ticks(void) { return g_sys.uptime_ticks; }
 unsigned long swiftos_sys_idle_ticks(void)   { return g_sys.idle_ticks; }
 unsigned long swiftos_sys_mem_total(void)    { return g_sys.mem_total; }

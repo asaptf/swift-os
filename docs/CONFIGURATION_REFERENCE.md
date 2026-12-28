@@ -206,20 +206,19 @@ busybox, the packed base image, and the newlib sysroot are kept.
 | `make selftest-kernel` | Build `build/kernel-selftest.elf`: the kernel plus the self-tests of `kernel/selftest/`. |
 | `make boot-test` | Run the kernel self-tests and the programs they start on one CPU. |
 | `make smp-test` | Run the kernel self-tests under `-smp 4`: process and thread placement, resource churn on every CPU, leaks, orphans, clean kernel tables. |
-| `make smp-release-guard` | Run static SMP release-readiness contract checks. |
-| `make smp-release-contract` | Alias for the SMP release-readiness guard. |
-| `make phase1-roadmap-test` | Check Phase 1 roadmap, notes, Makefile target, docs, and executable-marker alignment. |
+| `make sysinfo-test` | Check on one and four CPUs that `sysinfo` respects the size of the buffer and counts the time of every CPU. |
+| `make pkg-writer-test` | Check that the package store has one writer at a time and that a killed writer lets go of it. |
 | `make qemu-virt-hardware-map-test` | Validate QEMU `virt` PL011, GIC, timer, PSCI, CPU topology, and virtio-mmio DTB facts for the supported SMP profiles. |
 | `make uart-rx-test` | Boot QEMU, send a serial byte before the kernel enables receive and then a 61 KB burst, and require every byte to arrive. |
 | `make tcp-close-loss-test` | Boot QEMU (one and four CPUs) against a scripted TCP peer that loses segments, shuts its window, never ACKs or never closes, and require closed connections to finish delivery and stay bounded, and `/bin/tcpget` to connect although handshake segments are lost. |
 | `make resource-stress-test` | Run the SMP resource-boundary stress gate under `-smp 4`. |
 | `make smp-cpu-utilization-test` | Run the per-CPU utilization `top` gate under `-smp 4`. |
 | `make driver-service-test` | Run the driver-service gate (restart, handle handoff, discovery, metadata, withheld authority) under `-smp 4`. |
-| `make device-rights-test` | Run the metadata-only device-grant rights guard. |
+| `make device-rights-test` | Run the host test of handle rights, including those of a metadata-only device grant. |
 | `make device-authority-cap-test` | Run the guest denial gate for device discovery and claim authority. |
 | `make device-authority-test` | Run the aggregate driver-service/device-authority gate. |
 | `make smp-state-audit` | Run only the SMP state-audit target. |
-| `make smp-readiness-test` | Run every SMP gate: state audit, mailbox layout, release contract, preflight, self-tests, headroom, UEFI, CPU utilization. |
+| `make smp-readiness-test` | Run every SMP gate: state audit, mailbox layout, preflight, self-tests, headroom, UEFI, CPU utilization. |
 | `make newlib` | Build the local newlib sysroot. |
 | `make busybox` | Build the static busybox binary used as the shell. |
 | `make busybox-check` | Validate the busybox configuration. |

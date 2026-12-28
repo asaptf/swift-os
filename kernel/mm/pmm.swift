@@ -230,17 +230,8 @@ func pmmFrameRef(_ addr: UInt) {
     }
 }
 
-/// Drop one COW reference to `addr`. Returns true when this was the last
-/// reference and the caller should raw-free the frame with pmm_free_page().
-@_cdecl("pmm_frame_unref")
-func pmmFrameUnref(_ addr: UInt) -> Bool {
-    pmmWithAllocator(default: false) { allocator in
-        allocator.unref(addr)
-    }
-}
-
-/// Drop one COW reference and raw-free the frame when it was the last owner.
-/// This keeps the last-unref -> free transition under one PMM lock.
+/// Drop one COW reference and free the frame when it was the last one. There is no way
+/// to do only the first half: between two calls, another CPU could free the frame too.
 @_cdecl("pmm_frame_release")
 func pmmFrameRelease(_ addr: UInt) {
     let _: Void = pmmWithAllocator(default: ()) { allocator in
@@ -291,12 +282,11 @@ private func pmmExerciseOnePage() -> Bool {
 
     pmmFrameRef(page)
     let sharedCount = pmmFrameRefcount(page)
-    let sharedDropWasLast = pmmFrameUnref(page)
+    pmmFrameRelease(page)
     let finalCount = pmmFrameRefcount(page)
     pmmFrameRelease(page)
 
     return sharedCount == 2 &&
-           !sharedDropWasLast &&
            finalCount == 1
 }
 

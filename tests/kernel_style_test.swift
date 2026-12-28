@@ -161,8 +161,8 @@ let kernel = sources(in: "kernel")
 // node-compat holds headers with Linux's names, which are not ours to choose.
 let userland = sources(in: "userland").filter { !$0.path.hasPrefix("userland/node-compat/") }
 
-// These two hold milestone codes as data: the roadmap's own headings and this check.
-let codesAreData = ["tests/phase1_roadmap_test.swift", "tests/kernel_style_test.swift"]
+// This check holds milestone codes as data.
+let codesAreData = ["tests/kernel_style_test.swift"]
 let toolingSuffixes = [".swift", ".c", ".h", ".S", ".sh", ".py", "Makefile"]
 let tooling = [("tests", 200), ("scripts", 20), ("tools", 10), ("boot", 3), ("Makefile", 1)]
     .flatMap { sources(in: $0.0, suffixes: toolingSuffixes, atLeast: $0.1) }

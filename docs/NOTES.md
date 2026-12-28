@@ -10888,3 +10888,33 @@ Makefile. A script is named like its target: `cell-create-test` runs
 
 `smp-readiness-test` runs everything that `s1-test` and `s5-test` ran. The SSH fixture key
 `sshd_hc5_ed25519` is `sshd_login_ed25519`. The `SC` codes of SwiftCube are still in use.
+
+### Tests check behaviour, not source text (2026-12-28)
+
+`tests/smp_release_guard_test.sh` searched the kernel, the Makefile, the docs and other
+tests for some 300 pieces of text. `tests/device_authority_guard_test.sh` and
+`tests/phase1_roadmap_test.swift` did the same on a smaller scale. All three are gone, with
+the targets `smp-release-guard`, `smp-release-contract` and `phase1-roadmap-test`.
+
+To find out what they were the only ones to check, the rules were broken in the kernel one
+at a time and the tests that boot it were run. Most breaks were caught already. What was
+not, is now:
+
+| Broken rule | Caught by |
+| --- | --- |
+| `sysinfo` keeps to the size of the buffer; every CPU counts its idle time | `sysinfo-test` |
+| The package store has one writer | `pkg-writer-test` |
+| The threads of every CPU are preempted | `vmraceprobe turns` |
+| A blocked read outlives the descriptor it was called with | `vmraceprobe pipe` |
+| A spinlock masks interrupts | self-test "a spinlock keeps interrupts out" |
+| The futex table, the run queues and the heap are locked | the kernel panics when the lock is not held; for the heap, the self-test fails |
+| The last reference and the frame go together | `pmm_frame_unref` no longer exists |
+
+Two breaks are caught by nothing, as before: the flush between the two steps of a
+copy-on-write fault, whose gap is too short to hit, and the first of the two checks that
+keep a device without a register window from being mapped, because the second one holds.
+
+The new tests found two bugs. A process that was killed in the middle of a streamed
+install, as Ctrl-C does to `pkg install`, kept the package store busy until the next
+boot. And only CPU 0 counted idle ticks once the others ran threads, so `top` showed idle
+CPUs as busy.

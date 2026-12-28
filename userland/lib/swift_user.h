@@ -345,6 +345,9 @@ int swiftos_tcset_lflag(int fd, unsigned int lflag);
 
 // Refresh the cached system-stats blob (SYS_SYSINFO). 0 on success, else < 0.
 int swiftos_sysinfo_refresh(void);
+// The syscall itself, into a buffer of the caller. For tests of its layout; programs use
+// the refresh above.
+int swiftos_sysinfo_raw(void *buf, unsigned long capacity);
 unsigned long swiftos_sys_uptime_ticks(void);
 unsigned long swiftos_sys_idle_ticks(void);
 unsigned long swiftos_sys_mem_total(void);   // bytes of physical RAM

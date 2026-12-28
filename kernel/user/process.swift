@@ -1277,7 +1277,9 @@ private func processValidSchedulerCpu(_ cpu: UInt32) -> Bool {
     cpu < processRunQueueCpuCount && cpu < UInt32(processSchedulerCpuSlots)
 }
 
-private func processMirrorRunQueueForCpu(_ cpu: UInt32) {
+/// Called after every change of a run queue, which its lock protects.
+private func processMirrorRunQueueLocked(_ cpu: UInt32) {
+    withUnsafeMutablePointer(to: &processRunQueueSpinLocks[Int(cpu)]) { spinLockAssertHeld($0) }
     let idx = Int(cpu)
     _ = smpSetProcessRunQueueForCpu(cpu, head: processRunQueueHead[idx],
                                     tail: processRunQueueTail[idx])
@@ -1416,7 +1418,7 @@ private func markProcessReady(_ slot: Int, cpu: UInt32, onlyIfBlocked: Bool = fa
     }
     processRunQueueTail[idx] = Int32(slot)
     pRunQueued[slot] = true
-    processMirrorRunQueueForCpu(cpu)
+    processMirrorRunQueueLocked(cpu)
     let wasIdle = processCpuIdle[idx]
     processCpuIdle[idx] = false
     processRunQueueUnlock(cpu, daif)
@@ -1459,7 +1461,7 @@ private func pickReady() -> Int {
     }
     pRunNext[slot] = noProcessSlot
     pRunQueued[slot] = false
-    processMirrorRunQueueForCpu(cpu)
+    processMirrorRunQueueLocked(cpu)
 
     let corrupted = pState[slot] != pReady || pHomeCpu[slot] != cpu
     processRunQueueUnlock(cpu, daif)

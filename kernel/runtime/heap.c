@@ -198,7 +198,8 @@ static bool heap_lock_boundary_self_test(void) {
     }
 
     uint64_t daif = heap_lock();
-    bool ok = heap_initialized &&
+    bool ok = smp_atomic_load_u64(&heap_lock_word) == 1 &&
+              heap_initialized &&
               heap_limit == (uintptr_t)__heap_end &&
               heap_cursor >= (uintptr_t)__heap_start &&
               heap_cursor <= heap_limit;

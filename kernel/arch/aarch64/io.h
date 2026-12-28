@@ -32,7 +32,6 @@ uintptr_t pmm_alloc_page_high(void);
 uintptr_t pmm_alloc_pages(long count);
 void pmm_free_page(uintptr_t addr);
 void pmm_frame_ref(uintptr_t addr);
-bool pmm_frame_unref(uintptr_t addr);
 void pmm_frame_release(uintptr_t addr);
 long pmm_frame_refcount(uintptr_t addr);
 long pmm_free_count(void);
