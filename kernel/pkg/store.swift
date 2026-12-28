@@ -43,6 +43,7 @@ private struct PackageStoreActivation {
     var size: UInt64 = 0
 }
 
+private let noPkgStreamOwner = -1
 private var pkgPayloads = [PackageStorePayload](repeating: PackageStorePayload(), count: pkgStoreMaxPayloads)
 private var pkgActivations = [PackageStoreActivation](repeating: PackageStoreActivation(), count: pkgStoreMaxActivations)
 private var pkgActivePayloadIndex = [Int](repeating: -1, count: pkgStoreMaxPayloads)
@@ -52,8 +53,9 @@ private var pkgMaxGeneration: UInt64 = 0
 private var pkgNextRecordOffset: UInt64 = UInt64(pkgStoreHeaderSize)
 private var pkgStoreSpinLock = SpinLock("pkg-store")
 private var pkgStoreMutationInProgress = false
-private var pkgStreamActive = false
-private var pkgStreamOwnerPid = -1
+/// The pid of the process whose streamed install is in progress. Only that process touches
+/// the other pkgStream variables; any other may ask who it is.
+private var pkgStreamOwnerPid = noPkgStreamOwner
 private var pkgStreamGeneration: UInt64 = 0
 private var pkgStreamRecordOffset: UInt64 = 0
 private var pkgStreamDataOffset: UInt64 = 0
@@ -158,8 +160,7 @@ private func pkgClear() {
     pkgActiveGeneration = 0
     pkgMaxGeneration = 0
     pkgNextRecordOffset = UInt64(pkgStoreHeaderSize)
-    pkgStreamActive = false
-    pkgStreamOwnerPid = -1
+    pkgStreamOwnerPid = noPkgStreamOwner
     pkgStreamGeneration = 0
     pkgStreamRecordOffset = 0
     pkgStreamDataOffset = 0
@@ -219,9 +220,20 @@ private func pkgRecordHashParts(_ p: UnsafePointer<UInt8>, _ off: Int) -> (UInt6
     (pkgLe64(p, off), pkgLe64(p, off + 8), pkgLe64(p, off + 16), pkgLe64(p, off + 24))
 }
 
+private func pkgStreamOwner() -> Int {
+    let daif = pkgStoreLock()
+    defer { pkgStoreUnlock(daif) }
+    return pkgStreamOwnerPid
+}
+
+private func pkgSetStreamOwner(_ pid: Int) {
+    let daif = pkgStoreLock()
+    pkgStreamOwnerPid = pid
+    pkgStoreUnlock(daif)
+}
+
 private func pkgResetStreamState() {
-    pkgStreamActive = false
-    pkgStreamOwnerPid = -1
+    pkgSetStreamOwner(noPkgStreamOwner)
     pkgStreamGeneration = 0
     pkgStreamRecordOffset = 0
     pkgStreamDataOffset = 0
@@ -1196,8 +1208,7 @@ func pkgStoreStreamBegin(descVA: UInt) -> Int {
 
     let reserved = pkgReserveRecord(dataSize: payloadSize)
     if reserved.rc != 0 { return reserved.rc }
-    pkgStreamActive = true
-    pkgStreamOwnerPid = processCurrentPid()
+    pkgSetStreamOwner(processCurrentPid())
     pkgStreamGeneration = pkgStoreNextGeneration()
     pkgStreamRecordOffset = reserved.recordOffset
     pkgStreamDataOffset = reserved.dataOffset
@@ -1214,7 +1225,7 @@ func pkgStoreStreamBegin(descVA: UInt) -> Int {
 
 func pkgStoreStreamWrite(bufVA: UInt, count: UInt) -> Int {
     if processCurrentPrincipal() != 1 { return Errno.access.code }
-    if !pkgStreamActive || pkgStreamOwnerPid != processCurrentPid() { return Errno.again.code }
+    if pkgStreamOwner() != processCurrentPid() { return Errno.again.code }
     if count == 0 { return 0 }
     if count > UInt(pkgStoreInstallChunkSize) { pkgFailStreamMutation(); return Errno.invalid.code }
     guard let src = userReadableBuffer(bufVA, count) else {
@@ -1246,7 +1257,7 @@ func pkgStoreStreamWrite(bufVA: UInt, count: UInt) -> Int {
 
 func pkgStoreStreamCommit() -> Int {
     if processCurrentPrincipal() != 1 { return Errno.access.code }
-    if !pkgStreamActive || pkgStreamOwnerPid != processCurrentPid() { return Errno.again.code }
+    if pkgStreamOwner() != processCurrentPid() { return Errno.again.code }
     if pkgStreamWritten != pkgStreamPayloadSize {
         pkgFailStreamMutation()
         return Errno.invalid.code
@@ -1317,10 +1328,17 @@ func pkgStoreStreamCommit() -> Int {
     return 0
 }
 
+/// Give up the streamed install of a process that ends, so that others can write to the
+/// store again.
+func pkgStoreForgetWriter(_ pid: Int) {
+    if pkgStreamOwner() == pid { pkgFailStreamMutation() }
+}
+
 func pkgStoreStreamAbort() -> Int {
     if processCurrentPrincipal() != 1 { return Errno.access.code }
-    if !pkgStreamActive { return 0 }
-    if pkgStreamOwnerPid != processCurrentPid() { return Errno.again.code }
+    let owner = pkgStreamOwner()
+    if owner == noPkgStreamOwner { return 0 }
+    if owner != processCurrentPid() { return Errno.again.code }
     pkgFailStreamMutation()
     return 0
 }

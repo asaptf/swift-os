@@ -287,7 +287,6 @@ manifest entries left behind after globals move or disappear.
 - `kernel/pkg/store.swift:pkgPayloads`
 - `kernel/pkg/store.swift:pkgStoreMutationInProgress`
 - `kernel/pkg/store.swift:pkgStoreSpinLock`
-- `kernel/pkg/store.swift:pkgStreamActive`
 - `kernel/pkg/store.swift:pkgStreamDataOffset`
 - `kernel/pkg/store.swift:pkgStreamFirstByteCount`
 - `kernel/pkg/store.swift:pkgStreamFirstBytes`

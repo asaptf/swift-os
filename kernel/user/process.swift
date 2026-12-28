@@ -3041,6 +3041,7 @@ func processExit(_ code: Int) -> Never {
     let me = currentProcessSlot()
     if !pIsThread[me] { processStopSiblingThreads(me) }
     vfsProcessCloseAll(slot: me)
+    pkgStoreForgetWriter(processCurrentPid())
     // A thread has no waitpid joiner (siblings join via futex), so it must
     // not linger as an unreapable zombie — free its slot directly. The shared
     // address space stays mapped for the surviving threads. Drop any stale futex
@@ -3116,6 +3117,7 @@ func processTerminateBySignal(_ sig: Int) -> Never {
     }
     processStopSiblingThreads(me)
     vfsProcessCloseAll(slot: me)
+    pkgStoreForgetWriter(processCurrentPid())
     pExit[me] = 128 + sig
     pKilled[me] = true
     pState[me] = pZombie
