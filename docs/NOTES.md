@@ -10918,3 +10918,15 @@ The new tests found two bugs. A process that was killed in the middle of a strea
 install, as Ctrl-C does to `pkg install`, kept the package store busy until the next
 boot. And only CPU 0 counted idle ticks once the others ran threads, so `top` showed idle
 CPUs as busy.
+
+### The system call table (2026-12-28)
+
+`syscallDispatch` was a chain of 121 comparisons with a constant for each number, and the
+longer handlers were written out inside it. The numbers are now an enum and the dispatcher
+one switch without a default, so a call that has a number and no handler does not compile.
+The function stays longer than the style limit: it is a table, and splitting it would lose
+that check.
+
+To compare the two versions, both were built on the host against stubs that record which
+kernel function was called, with what, and what was left in the registers: 131 numbers
+with 200 sets of arguments each, no difference.

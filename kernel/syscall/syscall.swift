@@ -1,517 +1,441 @@
 // SPDX-License-Identifier: Apache-2.0
-// syscall.swift — tiny POSIX-like syscall dispatcher.
+// syscall.swift — the system call table: what each number means and which part of
+// the kernel answers it.
 
-private let sysOpen: UInt = 1
-private let sysRead: UInt = 2
-private let sysWrite: UInt = 3
-private let sysClose: UInt = 4
-private let sysExit: UInt = 5
-private let sysLseek: UInt = 6
-private let sysTcGetAttr: UInt = 7  // tcgetattr(fd, termios*)
-private let sysTcSetAttr: UInt = 8  // tcsetattr(fd, actions, termios*)
-private let sysSigaction: UInt = 9  // sigaction(sig, handler)
-private let sysKill: UInt = 10      // kill(pid, sig)
-private let sysGetpid: UInt = 11    // getpid()
-private let sysSpawn: UInt = 12     // spawn(path, argv) -> child exit status
-private let sysWaitpid: UInt = 13   // waitpid(pid, status*, options)
-private let sysFork: UInt = 20      // fork() -> child pid (0 in child)
-private let sysStat: UInt = 14      // stat(path, statbuf)
-private let sysFstat: UInt = 15     // fstat(fd, statbuf)
-private let sysGetdents: UInt = 16  // getdents(fd, buf, count)
-private let sysChdir: UInt = 17     // chdir(path)
-private let sysGetcwd: UInt = 18    // getcwd(buf, size)
-private let sysSbrk: UInt = 19      // sbrk(incr) -> previous break
-private let sysExecve: UInt = 21    // execve(path, argv, envp)
-private let sysPsInfo: UInt = 22    // psinfo(buffer, capacity) -> total processes
-private let sysDup: UInt = 23       // dup(fd)
-private let sysDup2: UInt = 24      // dup2(oldfd, newfd)
-private let sysPipe: UInt = 25      // pipe(int fds[2])
-private let sysPoll: UInt = 26      // poll(pollfd*, nfds, timeout_ms)
-private let sysUnlink: UInt = 27    // unlink(path)
-private let sysRename: UInt = 28    // rename(old, new)
-private let sysMkdir: UInt = 29     // mkdir(path, mode)
-private let sysRmdir: UInt = 30     // rmdir(path)
-private let sysSecurityInfo: UInt = 31 // security_info(struct security_info*)
-private let sysLogin: UInt = 32        // login(principal, session, caps) — needs capConsole
-private let sysFtruncate: UInt = 33    // ftruncate(fd, length) — tmpfs file resize (busybox vi)
-private let sysFcntl: UInt = 34        // fcntl(fd, cmd, arg) — F_DUPFD(_CLOEXEC)/GETFD/SETFD/GETFL (shell redirects)
-private let sysChmod: UInt = 35        // chmod(path, mode) — tmpfs only
-private let sysChown: UInt = 36        // chown(path, owner) — tmpfs only
-private let sysTime: UInt = 37         // time() — Unix seconds from the PL031 RTC
-private let sysSocket: UInt = 38       // socket(domain, type, proto) → fd (capNet)
-private let sysBind: UInt = 39         // bind(fd, port) — local UDP port
-private let sysSendto: UInt = 40       // sendto(fd, &msg) — UDP datagram out
-private let sysRecvfrom: UInt = 41     // recvfrom(fd, &msg) — UDP datagram in
-private let sysListen: UInt = 42       // listen(fd, backlog) — TCP
-private let sysAccept: UInt = 43       // accept(fd) → connection fd — TCP
-private let sysConnect: UInt = 44      // connect(fd, ip, port) — TCP active open
-private let sysResolve: UInt = 45      // resolve(name, server_ip, server_port) -> ip — DNS
-private let sysSysInfo: UInt = 46      // sysinfo(buffer) — system stats for /bin/top
-private let sysProcStat: UInt = 47     // procstat(buffer, capacity) — rich per-proc records
-private let sysThreadCreate: UInt = 48 // thread_create(entry, arg, stackTop) -> tid
-private let sysFutex: UInt = 49        // futex(uaddr, op, val) — minimal WAIT/WAKE
-private let sysConfine: UInt = 50      // confine(path) — restrict FS access to a subtree
-private let sysEndpointCreate: UInt = 51 // endpoint_create(ends[2]) — IPC endpoint pair
-private let sysIpcSend: UInt = 52      // ipc_send(fd, &msg) — bytes + optional handle
-private let sysIpcRecv: UInt = 53      // ipc_recv(fd, &msg) -> bytes; installs any handle
-private let sysMmap: UInt = 54         // mmap(addr, len, prot, flags) -> base VA — anonymous mmap
-private let sysMunmap: UInt = 55       // munmap(addr, len) — unmap+free anonymous pages
-private let sysMprotect: UInt = 56     // mprotect(addr, len, prot) — change prot, W^X
-private let sysNanosleep: UInt = 57    // nanosleep(seconds, nanos) — block on the timer tick
-private let sysSpawnHandles: UInt = 58 // spawn_handles(path, argv, specs, count) — only the named handles are inherited
-private let sysMmapFile: UInt = 59     // mmap_file(fd, len, prot) -> base VA — file-backed read-only
-private let sysPkgInstall: UInt = 60   // pkg_install(fd, name, version_revision) — append+activate package
-private let sysPkgInfo: UInt = 61      // pkg_info(index, buf, cap) — active package summary
-private let sysDeviceClaim: UInt = 62  // device_claim(name, info*) -> fd (opaque grant)
-private let sysDeviceInfo: UInt = 63   // device_info(fd, info*) -> 0 (metadata)
-private let sysDeviceDiscover: UInt = 64 // device_discover(index, info*) -> 0 (what is present)
-private let sysUpdateConfirm: UInt = 65 // update_confirm() — mark the booted A/B slot healthy; needs capConsole
-private let sysUpdateActivate: UInt = 66 // update_activate() — promote the inactive A/B slot; needs capConsole
-private let sysUpdateStage: UInt = 67    // update_stage() — copy the payload disk into the inactive A/B slot; needs capConsole
-private let sysKernelStage: UInt = 68    // kernel_stage() — copy the active kernel slot image into the inactive ESP slot; needs capConsole
-private let sysKernelActivate: UInt = 69 // kernel_activate() — flip the active kernel slot in kernel-state; needs capConsole
-private let sysKernelConfirm: UInt = 70  // kernel_confirm() — mark the booted ESP kernel slot healthy; needs capConsole
-private let sysEventfd: UInt = 71         // eventfd(initval, flags) — event notification counter
-private let sysPkgStreamBegin: UInt = 72  // pkg_stream_begin(desc) — start streamed package payload install
-private let sysPkgStreamWrite: UInt = 73  // pkg_stream_write(buf, len) — append payload bytes to package store
-private let sysPkgStreamCommit: UInt = 74 // pkg_stream_commit() — verify, publish, and activate streamed package
-private let sysPkgStreamAbort: UInt = 75  // pkg_stream_abort() — discard the active streamed package install
-private let sysSigreturn: UInt = 76       // sigreturn() — restore a kernel-built user signal frame
-private let sysLogRead: UInt = 77         // log_read(buf, cap, max_count) — needs capLogExport
-private let sysSocketpair: UInt = 78      // socketpair(fds, flags) — local full-duplex fd pair
-private let sysPkgFiles: UInt = 79        // pkg_files(name, buf, cap) — list active package payload files
-private let sysRandom: UInt = 80          // random(buf, cap) — runtime entropy from virtio-rng
-private let sysPkgRemove: UInt = 81       // pkg_remove(name) — deactivate package on next boot
-private let sysLogStats: UInt = 82        // log_stats(buf, cap) — needs capLogExport
-private let sysNetInfo: UInt = 83         // netinfo(buffer, cap) — network status snapshot
-private let sysOpenpty: UInt = 84         // openpty(master*, slave*) — pseudo-terminal pair
-private let sysPtySetForeground: UInt = 85 // pty_set_foreground(fd, pid) — tty signal target
-private let sysSecurityInfoEx: UInt = 86   // security_info_ex(struct*) — effective + real identity (sudo)
-private let sysFsync: UInt = 87           // fsync(fd)/fdatasync(fd) — flush the fd's filesystem to media
-private let sysSync: UInt = 88            // sync() — flush all writable filesystems to media
-private let sysRecv: UInt = 89            // recv(fd, buf, len) MSG_PEEK on TCP — peek without consuming
-private let sysReboot: UInt = 90          // reboot(cmd) — 0=SYSTEM_RESET, 1=SYSTEM_OFF; needs capConsole
-private let sysIpcCall: UInt = 91         // ipc_call(fd, &msg) — send + block for reply
-private let sysIpcReplyRecv: UInt = 92    // ipc_reply_recv(fd, &msg) — reply then receive
-private let sysIpcBadge: UInt = 93        // ipc_badge(fd, badge) — stamp a server-chosen client tag
-private let sysUpdateStageBegin: UInt = 94 // update_stage_begin(version, total) — reserve inactive A/B slot for streaming; needs capConsole
-private let sysUpdateStageWrite: UInt = 95 // update_stage_write(buf, count) — append base-image bytes to the inactive slot; needs capConsole
-private let sysUpdateStageCommit: UInt = 96 // update_stage_commit() — validate, flush, mark slot present+untried; needs capConsole
-private let sysUpdateStageAbort: UInt = 97 // update_stage_abort() — discard an in-progress stage; needs capConsole
-private let sysSpawnHandlesAsync: UInt = 98 // spawn_handles_async(path, argv, specs, count) — non-blocking spawn_handles → child pid
-private let sysNameRegister: UInt = 99     // name_register(name, endpoint_fd) — publish a recv-end endpoint under a name; needs capConsole
-private let sysNameLookup: UInt = 100      // name_lookup(name) → fresh send-end fd — capability grant-by-lookup
-private let sysDeviceMmap: UInt = 101      // device_mmap(fd, len) -> base VA — map a claimed device's MMIO window, gated on the grant's .map right
-private let sysShmRingCreate: UInt = 102   // shmring_create(pages) → channel id — shared-memory SPSC ring; needs capNet
-private let sysShmRingMap: UInt = 103      // shmring_map(id) → base user VA (or negative errno) — map a channel's pages
-private let sysShmRingClose: UInt = 104    // shmring_close(id) — drop the creator's base reference to a channel
-private let sysVirtToPhys: UInt = 105      // virt_to_phys(va, handle_fd) -> PA — resolve a VA to its physical address for a userland device driver's DMA/virtqueue setup, gated on owning a mappable device grant
-private let sysTtyInject: UInt = 106       // tty_inject(byte) — feed one byte to the kernel tty input as if typed on the console; the userland input driver's path to the line discipline; needs capConsole
-private let sysCellStat: UInt = 107        // cell_stat(cellId, buffer, cap) -> live process count; aggregate per-cell resource-accounting domain {processes, residentPages, cpuTicks, handles}; needs capProcessInspect
-private let sysCellCreate: UInt = 108       // cell_create(root_path, page_cap, handle_cap, out_cell_id) -> .cell control handle fd; allocate a fresh CellId with an optional namespace root + page/handle caps; needs capConsole
-private let sysCellSpawn: UInt = 109        // cell_spawn(cell_fd, path, argv, specs, count) -> child pid; launch a process into the cell named by the control handle
-private let sysCellPids: UInt = 110         // cell_pids(cell_fd, buf, cap) -> live member count; enumerate a cell's processes by tag for teardown
-private let sysCellDestroy: UInt = 111      // cell_destroy(cell_fd) -> 0/EBUSY; free the CellId once the cell has no live members
-private let sysKernelInstallBegin: UInt = 112  // kernel_install_begin() — reserve the inactive ESP kernel slot for a streamed NEW-kernel install; needs capConsole
-private let sysKernelInstallWrite: UInt = 113  // kernel_install_write(buf, count) — append kernel-image bytes to the inactive ESP slot; needs capConsole
-private let sysKernelInstallCommit: UInt = 114 // kernel_install_commit(entry) — verify (hash + per-slot sig) and write the signed manifest entry; needs capConsole
-private let sysKernelInstallAbort: UInt = 115  // kernel_install_abort() — discard an in-progress kernel install; needs capConsole
-private let sysRecoveryMode: UInt = 116        // recovery_mode() -> 1 if the kernel command line requested recovery, else 0
-private let sysGetWinsize: UInt = 117          // get_winsize() -> (rows<<16)|cols of the framebuffer text console (0 if serial-only); backs ioctl(TIOCGWINSZ)
-private let sysMount: UInt = 118               // mount(selector, mountpoint, flags) — runtime capability-gated datafs mount; needs capConsole
-private let sysUnmount: UInt = 119             // unmount(mountpoint) — tear down a runtime graft, release the datafs slot; needs capConsole
-private let sysSigprocmask: UInt = 120         // sigprocmask(how, set) -> old mask; how: 0 = set, 1 = block, 2 = unblock
-private let sysSigsuspend: UInt = 121          // sigsuspend(mask) -> -EINTR; sleep under `mask` until a signal is delivered
+/// Every system call. userland/lib/syscall.h has the same numbers.
+private enum Syscall: UInt {
+    case open = 1 // open(path, flags) -> fd
+    case read = 2 // read(fd, buf, count)
+    case write = 3 // write(fd, buf, count)
+    case close = 4 // close(fd)
+    case exit = 5 // exit(status)
+    case lseek = 6 // lseek(fd, offset, whence)
+    case tcGetAttr = 7 // tcgetattr(fd, termios*)
+    case tcSetAttr = 8 // tcsetattr(fd, actions, termios*)
+    case sigaction = 9 // sigaction(sig, handler)
+    case kill = 10 // kill(pid, sig)
+    case getpid = 11 // getpid()
+    case spawn = 12 // spawn(path, argv) -> child exit status
+    case waitpid = 13 // waitpid(pid, status*, options)
+    case stat = 14 // stat(path, statbuf)
+    case fstat = 15 // fstat(fd, statbuf)
+    case getdents = 16 // getdents(fd, buf, count)
+    case chdir = 17 // chdir(path)
+    case getcwd = 18 // getcwd(buf, size)
+    case sbrk = 19 // sbrk(incr) -> previous break
+    case fork = 20 // fork() -> child pid (0 in child)
+    case execve = 21 // execve(path, argv, envp)
+    case psInfo = 22 // psinfo(buffer, capacity) -> total processes
+    case dup = 23 // dup(fd)
+    case dup2 = 24 // dup2(oldfd, newfd)
+    case pipe = 25 // pipe(int fds[2])
+    case poll = 26 // poll(pollfd*, nfds, timeout_ms)
+    case unlink = 27 // unlink(path)
+    case rename = 28 // rename(old, new)
+    case mkdir = 29 // mkdir(path, mode)
+    case rmdir = 30 // rmdir(path)
+    case securityInfo = 31 // security_info(struct security_info*)
+    case login = 32 // login(principal, session, caps) — needs capConsole
+    case ftruncate = 33 // ftruncate(fd, length) — tmpfs file resize (busybox vi)
+    case fcntl = 34 // fcntl(fd, cmd, arg) — F_DUPFD(_CLOEXEC)/GETFD/SETFD/GETFL (shell redirects)
+    case chmod = 35 // chmod(path, mode) — tmpfs only
+    case chown = 36 // chown(path, owner) — tmpfs only
+    case time = 37 // time() — Unix seconds from the PL031 RTC
+    case socket = 38 // socket(domain, type, proto) → fd (capNet)
+    case bind = 39 // bind(fd, port) — local UDP port
+    case sendto = 40 // sendto(fd, &msg) — UDP datagram out
+    case recvfrom = 41 // recvfrom(fd, &msg) — UDP datagram in
+    case listen = 42 // listen(fd, backlog) — TCP
+    case accept = 43 // accept(fd) → connection fd — TCP
+    case connect = 44 // connect(fd, ip, port) — TCP active open
+    case resolve = 45 // resolve(name, server_ip, server_port) -> ip — DNS
+    case sysInfo = 46 // sysinfo(buffer) — system stats for /bin/top
+    case procStat = 47 // procstat(buffer, capacity) — rich per-proc records
+    case threadCreate = 48 // thread_create(entry, arg, stackTop) -> tid
+    case futex = 49 // futex(uaddr, op, val) — minimal WAIT/WAKE
+    case confine = 50 // confine(path) — restrict FS access to a subtree
+    case endpointCreate = 51 // endpoint_create(ends[2]) — IPC endpoint pair
+    case ipcSend = 52 // ipc_send(fd, &msg) — bytes + optional handle
+    case ipcRecv = 53 // ipc_recv(fd, &msg) -> bytes; installs any handle
+    case mmap = 54 // mmap(addr, len, prot, flags) -> base VA — anonymous mmap
+    case munmap = 55 // munmap(addr, len) — unmap+free anonymous pages
+    case mprotect = 56 // mprotect(addr, len, prot) — change prot, W^X
+    case nanosleep = 57 // nanosleep(seconds, nanos) — block on the timer tick
+    case spawnHandles = 58 // spawn_handles(path, argv, specs, count) — only the named handles are inherited
+    case mmapFile = 59 // mmap_file(fd, len, prot) -> base VA — file-backed read-only
+    case pkgInstall = 60 // pkg_install(fd, name, version_revision) — append+activate package
+    case pkgInfo = 61 // pkg_info(index, buf, cap) — active package summary
+    case deviceClaim = 62 // device_claim(name, info*) -> fd (opaque grant)
+    case deviceInfo = 63 // device_info(fd, info*) -> 0 (metadata)
+    case deviceDiscover = 64 // device_discover(index, info*) -> 0 (what is present)
+    case updateConfirm = 65 // update_confirm() — mark the booted A/B slot healthy; needs capConsole
+    case updateActivate = 66 // update_activate() — promote the inactive A/B slot; needs capConsole
+    case updateStage = 67 // update_stage() — copy the payload disk into the inactive A/B slot; needs capConsole
+    case kernelStage = 68 // kernel_stage() — copy the active kernel slot image into the inactive ESP slot; needs capConsole
+    case kernelActivate = 69 // kernel_activate() — flip the active kernel slot in kernel-state; needs capConsole
+    case kernelConfirm = 70 // kernel_confirm() — mark the booted ESP kernel slot healthy; needs capConsole
+    case eventfd = 71 // eventfd(initval, flags) — event notification counter
+    case pkgStreamBegin = 72 // pkg_stream_begin(desc) — start streamed package payload install
+    case pkgStreamWrite = 73 // pkg_stream_write(buf, len) — append payload bytes to package store
+    case pkgStreamCommit = 74 // pkg_stream_commit() — verify, publish, and activate streamed package
+    case pkgStreamAbort = 75 // pkg_stream_abort() — discard the active streamed package install
+    case sigreturn = 76 // sigreturn() — restore a kernel-built user signal frame
+    case logRead = 77 // log_read(buf, cap, max_count) — needs capLogExport
+    case socketpair = 78 // socketpair(fds, flags) — local full-duplex fd pair
+    case pkgFiles = 79 // pkg_files(name, buf, cap) — list active package payload files
+    case random = 80 // random(buf, cap) — runtime entropy from virtio-rng
+    case pkgRemove = 81 // pkg_remove(name) — deactivate package on next boot
+    case logStats = 82 // log_stats(buf, cap) — needs capLogExport
+    case netInfo = 83 // netinfo(buffer, cap) — network status snapshot
+    case openpty = 84 // openpty(master*, slave*) — pseudo-terminal pair
+    case ptySetForeground = 85 // pty_set_foreground(fd, pid) — tty signal target
+    case securityInfoEx = 86 // security_info_ex(struct*) — effective + real identity (sudo)
+    case fsync = 87 // fsync(fd)/fdatasync(fd) — flush the fd's filesystem to media
+    case sync = 88 // sync() — flush all writable filesystems to media
+    case recv = 89 // recv(fd, buf, len) MSG_PEEK on TCP — peek without consuming
+    case reboot = 90 // reboot(cmd) — 0=SYSTEM_RESET, 1=SYSTEM_OFF; needs capConsole
+    case ipcCall = 91 // ipc_call(fd, &msg) — send + block for reply
+    case ipcReplyRecv = 92 // ipc_reply_recv(fd, &msg) — reply then receive
+    case ipcBadge = 93 // ipc_badge(fd, badge) — stamp a server-chosen client tag
+    case updateStageBegin = 94 // update_stage_begin(version, total) — reserve inactive A/B slot for streaming; needs capConsole
+    case updateStageWrite = 95 // update_stage_write(buf, count) — append base-image bytes to the inactive slot; needs capConsole
+    case updateStageCommit = 96 // update_stage_commit() — validate, flush, mark slot present+untried; needs capConsole
+    case updateStageAbort = 97 // update_stage_abort() — discard an in-progress stage; needs capConsole
+    case spawnHandlesAsync = 98 // spawn_handles_async(path, argv, specs, count) — non-blocking spawn_handles → child pid
+    case nameRegister = 99 // name_register(name, endpoint_fd) — publish a recv-end endpoint under a name; needs capConsole
+    case nameLookup = 100 // name_lookup(name) → fresh send-end fd — capability grant-by-lookup
+    case deviceMmap = 101 // device_mmap(fd, len) -> base VA — map a claimed device's MMIO window, gated on the grant's .map right
+    case shmRingCreate = 102 // shmring_create(pages) → channel id — shared-memory SPSC ring; needs capNet
+    case shmRingMap = 103 // shmring_map(id) → base user VA (or negative errno) — map a channel's pages
+    case shmRingClose = 104 // shmring_close(id) — drop the creator's base reference to a channel
+    case virtToPhys = 105 // virt_to_phys(va, handle_fd) -> PA — resolve a VA to its physical address for a userland device driver's DMA/virtqueue setup, gated on owning a mappable device grant
+    case ttyInject = 106 // tty_inject(byte) — feed one byte to the kernel tty input as if typed on the console; the userland input driver's path to the line discipline; needs capConsole
+    case cellStat = 107 // cell_stat(cellId, buffer, cap) -> live process count; aggregate per-cell resource-accounting domain {processes, residentPages, cpuTicks, handles}; needs capProcessInspect
+    case cellCreate = 108 // cell_create(root_path, page_cap, handle_cap, out_cell_id) -> .cell control handle fd; allocate a fresh CellId with an optional namespace root + page/handle caps; needs capConsole
+    case cellSpawn = 109 // cell_spawn(cell_fd, path, argv, specs, count) -> child pid; launch a process into the cell named by the control handle
+    case cellPids = 110 // cell_pids(cell_fd, buf, cap) -> live member count; enumerate a cell's processes by tag for teardown
+    case cellDestroy = 111 // cell_destroy(cell_fd) -> 0/EBUSY; free the CellId once the cell has no live members
+    case kernelInstallBegin = 112 // kernel_install_begin() — reserve the inactive ESP kernel slot for a streamed NEW-kernel install; needs capConsole
+    case kernelInstallWrite = 113 // kernel_install_write(buf, count) — append kernel-image bytes to the inactive ESP slot; needs capConsole
+    case kernelInstallCommit = 114 // kernel_install_commit(entry) — verify (hash + per-slot sig) and write the signed manifest entry; needs capConsole
+    case kernelInstallAbort = 115 // kernel_install_abort() — discard an in-progress kernel install; needs capConsole
+    case recoveryMode = 116 // recovery_mode() -> 1 if the kernel command line requested recovery, else 0
+    case getWinsize = 117 // get_winsize() -> (rows<<16)|cols of the framebuffer text console (0 if serial-only); backs ioctl(TIOCGWINSZ)
+    case mount = 118 // mount(selector, mountpoint, flags) — runtime capability-gated datafs mount; needs capConsole
+    case unmount = 119 // unmount(mountpoint) — tear down a runtime graft, release the datafs slot; needs capConsole
+    case sigprocmask = 120 // sigprocmask(how, set) -> old mask; how: 0 = set, 1 = block, 2 = unblock
+    case sigsuspend = 121 // sigsuspend(mask) -> -EINTR; sleep under `mask` until a signal is delivered
+
+    /// These return an address or another value that is not a plain errno. Signals wait
+    /// for the next call or interrupt.
+    var returnsValue: Bool {
+        switch self {
+        case .sbrk, .time, .resolve, .mmap, .mmapFile, .deviceMmap, .shmRingMap, .virtToPhys: true
+        default: false
+        }
+    }
+}
+
+/// The caller's registers x0, x1, ... read as arguments.
+private struct SyscallArguments {
+    let frame: UnsafeMutablePointer<UInt>
+
+    subscript(_ index: Int) -> UInt { frame[index] }
+    func int(_ index: Int) -> Int { Int(bitPattern: frame[index]) }
+    func int32(_ index: Int) -> Int32 { Int32(truncatingIfNeeded: frame[index]) }
+    func uint32(_ index: Int) -> UInt32 { UInt32(truncatingIfNeeded: frame[index]) }
+}
 
 // Our termios layout (must match userland/lib/termios.h): four 32-bit flag
 // words; only c_lflag (offset 12) is interpreted today.
 private let termiosLflagOffset = 12
 private let logStatsSize = 32
 
+/// The one place that connects a number to its handler. The switch has no default, so
+/// a new call without a handler does not compile.
 func syscallDispatch(number: UInt, frame: UnsafeMutablePointer<UInt>) {
+    guard let call = Syscall(rawValue: number) else {
+        frame[0] = UInt(bitPattern: Errno.noSys.code)
+        signalDeliverToCurrentFrame(frame)
+        return
+    }
+    let args = SyscallArguments(frame: frame)
     let result: Int
 
-    if number == sysOpen {
-        result = vfsOpen(path: frame[0], flags: frame[1])
-    } else if number == sysRead {
-        result = vfsRead(fd: Int(bitPattern: frame[0]), buffer: frame[1], count: frame[2])
-    } else if number == sysWrite {
-        result = vfsWrite(fd: Int(bitPattern: frame[0]), buffer: frame[1], count: frame[2])
-    } else if number == sysClose {
-        result = vfsClose(fd: Int(bitPattern: frame[0]))
-    } else if number == sysExit {
-        processExit(Int(bitPattern: frame[0]))
-    } else if number == sysLseek {
-        result = vfsLseek(fd: Int(bitPattern: frame[0]),
-                          offset: Int(bitPattern: frame[1]),
-                          whence: Int(bitPattern: frame[2]))
-    } else if number == sysTcGetAttr {
-        result = syscallTcGetAttr(fd: Int(bitPattern: frame[0]), termios: frame[1])
-    } else if number == sysTcSetAttr {
-        result = syscallTcSetAttr(fd: Int(bitPattern: frame[0]), termios: frame[2])
-    } else if number == sysSigaction {
-        let sig = Int(bitPattern: frame[0])
-        // POSIX: SIGKILL and SIGSTOP can be neither caught nor ignored.
-        if signalIsValid(sig) && sig != SIGKILL && sig != SIGSTOP {
-            let me = processCurrentSlot()
-            processSignalSetHandler(me, sig, frame[1], frame[2])
-            // POSIX: ignoring a signal also drops one that is already waiting.
-            if signalIsIgnored(sig, by: frame[1]) { processSignalClearPendingInGroup(of: me, sig) }
-            result = 0
-        } else {
-            result = Errno.invalid.code
-        }
-    } else if number == sysSigreturn {
-        processSignalReturn(frame)
+    switch call {
+    // Files and directories
+    case .open: result = vfsOpen(path: args[0], flags: args[1])
+    case .read: result = vfsRead(fd: args.int(0), buffer: args[1], count: args[2])
+    case .write: result = vfsWrite(fd: args.int(0), buffer: args[1], count: args[2])
+    case .close: result = vfsClose(fd: args.int(0))
+    case .lseek: result = vfsLseek(fd: args.int(0), offset: args.int(1), whence: args.int(2))
+    case .stat: result = vfsStat(path: args[0], statbuf: args[1])
+    case .fstat: result = vfsFstat(fd: args.int(0), statbuf: args[1])
+    case .getdents: result = vfsGetdents(fd: args.int(0), buffer: args[1], count: args[2])
+    case .chdir: result = vfsChdir(path: args[0])
+    case .getcwd: result = vfsGetcwd(buffer: args[0], size: args[1])
+    case .confine: result = vfsConfine(path: args[0])
+    case .unlink: result = vfsUnlink(path: args[0])
+    case .rename: result = vfsRename(old: args[0], new: args[1])
+    case .mkdir: result = vfsMkdir(path: args[0])
+    case .rmdir: result = vfsRmdir(path: args[0])
+    case .chmod: result = vfsChmod(path: args[0], mode: args[1])
+    case .chown: result = vfsChown(path: args[0], owner: args[1])
+    case .ftruncate: result = vfsFtruncate(fd: args.int(0), length: args.int(1))
+    case .fsync: result = vfsFsync(fd: args.int(0))
+    case .sync: result = vfsSyncAll()
+    case .mount: result = vfsMount(selector: args[0], mountpoint: args[1], flags: args[2])
+    case .unmount: result = vfsUnmount(mountpoint: args[0])
+
+    // Descriptors, pipes, events
+    case .dup: result = vfsDup(fd: args.int(0))
+    case .dup2: result = vfsDup2(oldfd: args.int(0), newfd: args.int(1))
+    case .fcntl: result = vfsFcntl(fd: args.int(0), cmd: args.int(1), arg: args.int(2))
+    case .pipe: result = vfsPipe(fdsVA: args[0])
+    case .socketpair: result = vfsSocketpair(fdsVA: args[0], flags: args.int(1))
+    case .eventfd: result = vfsEventfd(initval: args[0], flags: args[1])
+    case .poll: result = vfsPoll(fds: args[0], nfds: args[1], timeout: args.int(2))
+
+    // Terminals
+    case .tcGetAttr: result = syscallTcGetAttr(fd: args.int(0), termios: args[1])
+    case .tcSetAttr: result = syscallTcSetAttr(fd: args.int(0), termios: args[2])
+    case .getWinsize: result = syscallGetWinsize()
+    case .openpty: result = vfsOpenpty(masterVA: args[0], slaveVA: args[1])
+    case .ptySetForeground: result = vfsPtySetForeground(fd: args.int(0), pid: args.int(1))
+    case .ttyInject: result = syscallTtyInject(byte: args[0])
+
+    // Processes and threads
+    case .exit: processExit(args.int(0))
+    case .fork: result = processFork(frame)
+    case .execve: result = syscallExecve(path: args[0], argv: args[1], envp: args[2], frame: frame)
+    case .spawn: result = syscallSpawn(path: args[0], argv: args[1])
+    case .spawnHandles:
+        result = syscallSpawnHandles(path: args[0], argv: args[1], specs: args[2], count: args[3])
+    case .spawnHandlesAsync:
+        result = syscallSpawnHandlesAsync(path: args[0], argv: args[1], specs: args[2], count: args[3])
+    case .waitpid: result = processWaitpid(args.int(0), args[1], args.uint32(2))
+    case .getpid: result = processCurrentPid()
+    case .psInfo: result = syscallPsInfo(buffer: args[0], capacity: args[1])
+    case .procStat: result = processStatSnapshot(buffer: args[0], capacity: args[1])
+    case .threadCreate:
+        result = processThreadCreate(entryVA: args[0], argVA: args[1], stackTopVA: args[2])
+    case .futex: result = futexOp(uaddrVA: args[0], op: args.int(1), val: args[2])
+    case .nanosleep: result = processNanosleep(seconds: args[0], nanos: args[1])
+
+    // Signals
+    case .kill: result = processKill(args.int(0), args.int(1))
+    case .sigaction:
+        result = syscallSigaction(signal: args.int(0), handler: args[1], restorer: args[2])
+    case .sigprocmask: result = processSignalChangeMask(how: args.int(0), set: UInt64(args[1]))
+    case .sigsuspend: result = processSignalSuspend(UInt64(args[0]))
+    case .sigreturn:
+        processSignalReturn(frame) // restores every register, x0 included
         return
-    } else if number == sysSigprocmask {
-        result = processSignalChangeMask(how: Int(bitPattern: frame[0]), set: UInt64(frame[1]))
-    } else if number == sysSigsuspend {
-        result = processSignalSuspend(UInt64(frame[0]))
-    } else if number == sysKill {
-        result = processKill(Int(bitPattern: frame[0]), Int(bitPattern: frame[1]))
-    } else if number == sysGetpid {
-        result = processCurrentPid()
-    } else if number == sysRecoveryMode {
-        result = recoveryMode ? 1 : 0
-    } else if number == sysGetWinsize {
-        let (cols, rows) = fbConsoleDims()
-        result = (cols == 0 || rows == 0) ? 0 : Int((rows << 16) | cols)
-    } else if number == sysFork {
-        result = processFork(frame)
-    } else if number == sysExecve && processCurrentIsThread() {
-        result = Errno.invalid.code // only the main thread may, see processExec
-    } else if number == sysExecve {
-        if let image = execResolve(frame[0]) {
-            let (packed, packedLen, argc) = packUserArgv(frame[1])
-            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            let (envPacked, envPackedLen, envc) = packUserArgv(frame[2])
-            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: envPacked)) }
-            result = processExec(image: image, packed: packed,
-                                 packedLen: packedLen, argc: argc,
-                                 envPacked: envPacked, envPackedLen: envPackedLen,
-                                 envc: envc, frame: frame)
-        } else {
-            result = Errno.noEntry.code
-        }
-    } else if number == sysSpawn {
-        // Resolve + run a child synchronously (spawn = fork+exec+wait combined).
-        if let image = execResolve(frame[0]) {
-            let (packed, packedLen, argc) = packUserArgv(frame[1])
-            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChild(image, packed: packed, packedLen: packedLen,
-                                       argc: argc)
-        } else {
-            result = Errno.noEntry.code
-        }
-    } else if number == sysSpawnHandles {
-        // Same synchronous spawn shape, but the child starts empty and receives
-        // exactly the explicit handle specs named by the caller.
-        if let image = execResolve(frame[0]) {
-            let (packed, packedLen, argc) = packUserArgv(frame[1])
-            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChildWithHandles(image, packed: packed,
-                                                  packedLen: packedLen, argc: argc,
-                                                  specsVA: frame[2], specCount: frame[3])
-        } else {
-            result = Errno.noEntry.code
-        }
-    } else if number == sysWaitpid {
-        result = processWaitpid(Int(bitPattern: frame[0]), frame[1], UInt32(truncatingIfNeeded: frame[2]))
-    } else if number == sysStat {
-        result = vfsStat(path: frame[0], statbuf: frame[1])
-    } else if number == sysFstat {
-        result = vfsFstat(fd: Int(bitPattern: frame[0]), statbuf: frame[1])
-    } else if number == sysGetdents {
-        result = vfsGetdents(fd: Int(bitPattern: frame[0]), buffer: frame[1], count: frame[2])
-    } else if number == sysChdir {
-        result = vfsChdir(path: frame[0])
-    } else if number == sysGetcwd {
-        result = vfsGetcwd(buffer: frame[0], size: frame[1])
-    } else if number == sysSbrk {
-        frame[0] = processSbrk(Int(bitPattern: frame[0]))
-        return // result already written (sbrk returns an address, not errno)
-    } else if number == sysPsInfo {
-        result = processSnapshot(buffer: frame[0], capacity: frame[1])
-        klogRing(.info, "proc", "psinfo")
-    } else if number == sysDup {
-        result = vfsDup(fd: Int(bitPattern: frame[0]))
-    } else if number == sysDup2 {
-        result = vfsDup2(oldfd: Int(bitPattern: frame[0]), newfd: Int(bitPattern: frame[1]))
-    } else if number == sysPipe {
-        result = vfsPipe(fdsVA: frame[0])
-    } else if number == sysPoll {
-        result = vfsPoll(fds: frame[0], nfds: frame[1], timeout: Int(bitPattern: frame[2]))
-    } else if number == sysUnlink {
-        result = vfsUnlink(path: frame[0])
-    } else if number == sysRename {
-        result = vfsRename(old: frame[0], new: frame[1])
-    } else if number == sysMkdir {
-        result = vfsMkdir(path: frame[0])
-    } else if number == sysRmdir {
-        result = vfsRmdir(path: frame[0])
-    } else if number == sysSecurityInfo {
-        result = processSecurityInfo(buffer: frame[0])
-    } else if number == sysSecurityInfoEx {
-        result = processSecurityInfoEx(buffer: frame[0])
-    } else if number == sysLogin {
-        result = processLogin(principal: UInt32(truncatingIfNeeded: frame[0]),
-                              session: UInt32(truncatingIfNeeded: frame[1]),
-                              caps: UInt64(frame[2]))
-    } else if number == sysFtruncate {
-        result = vfsFtruncate(fd: Int(bitPattern: frame[0]), length: Int(bitPattern: frame[1]))
-    } else if number == sysFsync {
-        result = vfsFsync(fd: Int(bitPattern: frame[0]))
-    } else if number == sysSync {
-        result = vfsSyncAll()
-    } else if number == sysRecv {
-        result = vfsRecvPeek(fd: Int(bitPattern: frame[0]), buffer: frame[1], count: frame[2])
-    } else if number == sysFcntl {
-        result = vfsFcntl(fd: Int(bitPattern: frame[0]), cmd: Int(bitPattern: frame[1]),
-                          arg: Int(bitPattern: frame[2]))
-    } else if number == sysChmod {
-        result = vfsChmod(path: frame[0], mode: frame[1])
-    } else if number == sysChown {
-        result = vfsChown(path: frame[0], owner: frame[1])
-    } else if number == sysTime {
-        frame[0] = UInt(rtcNow())
-        return // returns a time value, not an errno
-    } else if number == sysSocket {
-        result = vfsSocket(domain: Int(bitPattern: frame[0]),
-                           type: Int(bitPattern: frame[1]),
-                           proto: Int(bitPattern: frame[2]))
-    } else if number == sysBind {
-        result = vfsSocketBind(fd: Int(bitPattern: frame[0]), port: Int(bitPattern: frame[1]))
-    } else if number == sysSendto {
-        result = vfsSendto(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysRecvfrom {
-        result = vfsRecvfrom(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysListen {
-        result = vfsListen(fd: Int(bitPattern: frame[0]), backlog: Int(bitPattern: frame[1]))
-    } else if number == sysAccept {
-        result = vfsAccept(fd: Int(bitPattern: frame[0]))
-    } else if number == sysConnect {
-        result = vfsConnect(fd: Int(bitPattern: frame[0]), ip: frame[1], port: Int(bitPattern: frame[2]))
-    } else if number == sysResolve {
-        frame[0] = UInt(vfsResolve(nameVA: frame[0], serverIP: frame[1], serverPort: Int(bitPattern: frame[2])))
-        return  // returns an IPv4 value (0 = failure), not an errno
-    } else if number == sysSysInfo {
-        result = processSysInfo(buffer: frame[0], capacity: frame[1])
-    } else if number == sysProcStat {
-        result = processStatSnapshot(buffer: frame[0], capacity: frame[1])
-    } else if number == sysThreadCreate {
-        result = processThreadCreate(entryVA: frame[0], argVA: frame[1], stackTopVA: frame[2])
-    } else if number == sysFutex {
-        result = futexOp(uaddrVA: frame[0], op: Int(bitPattern: frame[1]), val: frame[2])
-    } else if number == sysConfine {
-        result = vfsConfine(path: frame[0])
-    } else if number == sysEndpointCreate {
-        result = vfsEndpointCreate(endsVA: frame[0])
-    } else if number == sysIpcSend {
-        result = vfsIpcSend(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysIpcRecv {
-        result = vfsIpcRecv(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysIpcCall {
-        result = vfsIpcCall(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysIpcReplyRecv {
-        result = vfsIpcReplyRecv(fd: Int(bitPattern: frame[0]), msgVA: frame[1])
-    } else if number == sysIpcBadge {
-        result = vfsIpcBadge(fd: Int(bitPattern: frame[0]), badge: UInt32(truncatingIfNeeded: frame[1]))
-    } else if number == sysMmap {
-        // Returns a base VA on success or a negative errno (encoded in the UInt,
-        // in [-4095, -1]); the userland bridge maps that to MAP_FAILED + errno.
-        frame[0] = processMmap(frame[0], frame[1], Int32(truncatingIfNeeded: frame[2]),
-                               Int32(truncatingIfNeeded: frame[3]))
-        return // result is an address, not an errno
-    } else if number == sysMmapFile {
-        // File-backed read-only mmap. Like mmap, the result is an address
-        // (base VA) or a negative errno encoded in the UInt, not a plain errno.
-        frame[0] = processMmapFile(Int(bitPattern: frame[0]), frame[1], Int32(truncatingIfNeeded: frame[2]))
-        return
-    } else if number == sysPkgInstall {
-        result = pkgStoreInstall(fd: Int(bitPattern: frame[0]), nameVA: frame[1], versionVA: frame[2])
-    } else if number == sysPkgInfo {
-        result = pkgStoreActiveInfo(Int(bitPattern: frame[0]), frame[1], frame[2])
-    } else if number == sysPkgFiles {
-        result = pkgStoreActiveFiles(nameVA: frame[0], outVA: frame[1], cap: frame[2])
-    } else if number == sysPkgRemove {
-        result = pkgStoreRemove(nameVA: frame[0])
-    } else if number == sysNetInfo {
-        result = netInfoSnapshot(buffer: frame[0], capacity: frame[1])
-    } else if number == sysPkgStreamBegin {
-        result = pkgStoreStreamBegin(descVA: frame[0])
-    } else if number == sysPkgStreamWrite {
-        result = pkgStoreStreamWrite(bufVA: frame[0], count: frame[1])
-    } else if number == sysPkgStreamCommit {
-        result = pkgStoreStreamCommit()
-    } else if number == sysPkgStreamAbort {
-        result = pkgStoreStreamAbort()
-    } else if number == sysDeviceClaim {
-        result = vfsDeviceClaim(name: frame[0], info: frame[1])
-    } else if number == sysDeviceInfo {
-        result = vfsDeviceInfo(fd: Int(bitPattern: frame[0]), info: frame[1])
-    } else if number == sysDeviceDiscover {
-        result = vfsDeviceDiscover(index: Int(bitPattern: frame[0]), info: frame[1])
-    } else if number == sysMunmap {
-        result = processMunmap(frame[0], frame[1])
-    } else if number == sysMprotect {
-        result = processMprotect(frame[0], frame[1], Int32(truncatingIfNeeded: frame[2]))
-    } else if number == sysNanosleep {
-        result = processNanosleep(seconds: frame[0], nanos: frame[1])
-    } else if number == sysEventfd {
-        result = vfsEventfd(initval: frame[0], flags: frame[1])
-    } else if number == sysUpdateConfirm {
-        result = updateStoreConfirm() // capConsole-gated A/B health-confirm
-    } else if number == sysUpdateActivate {
-        result = updateStoreActivateOther() // capConsole-gated promote inactive slot
-    } else if number == sysUpdateStage {
-        result = updateStoreStagePayload() // capConsole-gated payload→inactive slot copy
-    } else if number == sysKernelStage {
-        result = espStageActiveToInactive() // capConsole-gated kernel-slot stage on the ESP
-    } else if number == sysKernelActivate {
-        result = espActivateOtherKernel() // capConsole-gated kernel-slot flip via kernel-state
-    } else if number == sysKernelConfirm {
-        result = espConfirmBootedKernel() // capConsole-gated kernel-slot health-confirm
-    } else if number == sysUpdateStageBegin {
-        result = updateStoreStageBegin(version: UInt64(frame[0]), totalBytes: UInt64(frame[1]))
-    } else if number == sysUpdateStageWrite {
-        result = updateStoreStageWrite(bufVA: frame[0], count: frame[1])
-    } else if number == sysUpdateStageCommit {
-        result = updateStoreStageCommit()
-    } else if number == sysUpdateStageAbort {
-        result = updateStoreStageAbort()
-    } else if number == sysLogRead {
-        result = syscallLogRead(buffer: frame[0], capacity: frame[1], maxCount: frame[2])
-    } else if number == sysLogStats {
-        result = syscallLogStats(buffer: frame[0], capacity: frame[1])
-    } else if number == sysOpenpty {
-        result = vfsOpenpty(masterVA: frame[0], slaveVA: frame[1])
-    } else if number == sysPtySetForeground {
-        result = vfsPtySetForeground(fd: Int(bitPattern: frame[0]), pid: Int(bitPattern: frame[1]))
-    } else if number == sysSocketpair {
-        result = vfsSocketpair(fdsVA: frame[0], flags: Int(bitPattern: frame[1]))
-    } else if number == sysRandom {
-        result = syscallRandom(buffer: frame[0], capacity: frame[1])
-    } else if number == sysReboot {
-        result = powerControl(command: frame[0]) // 90: capConsole-gated reboot/poweroff
-    } else if number == sysSpawnHandlesAsync {
-        // Non-blocking explicit-handle spawn. Same handle-inheritance ABI
-        // as spawn_handles, but returns the child pid immediately (no block/wait/
-        // reap) so a persistent supervisor can drive the child over IPC and reap
-        // it itself via waitpid.
-        if let image = execResolve(frame[0]) {
-            let (packed, packedLen, argc) = packUserArgv(frame[1])
-            defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-            result = processSpawnChildWithHandlesAsync(image, packed: packed,
-                                                       packedLen: packedLen, argc: argc,
-                                                       specsVA: frame[2], specCount: frame[3])
-        } else {
-            result = Errno.noEntry.code
-        }
-    } else if number == sysNameRegister {
-        result = vfsNameRegister(nameVA: frame[0], fd: Int(bitPattern: frame[1]))
-    } else if number == sysNameLookup {
-        result = vfsNameLookup(nameVA: frame[0])
-    } else if number == sysDeviceMmap {
-        // Returns a base VA on success or a negative errno encoded in the
-        // UInt (in [-4095, -1]), exactly like sysMmap; the userland bridge maps
-        // that error range to MAP_FAILED.
-        frame[0] = processDeviceMmap(Int(bitPattern: frame[0]), frame[1])
-        return // result is an address, not an errno
-    } else if number == sysShmRingCreate {
-        // Gate on capNet — the shared-memory ring is the net-service data
-        // path's prerequisite (and reusable by the Node/AI data planes, which run
-        // with the net capability). Bad pages args are rejected inside.
-        if (processCurrentCaps() & capNet) == 0 {
-            result = Errno.perm.code
-        } else {
-            result = shmRingChannelCreate(pages: frame[0])
-        }
-    } else if number == sysShmRingMap {
-        // Returns a base VA on success or a negative errno encoded in the UInt,
-        // exactly like mmap; the userland bridge maps that to a failure.
-        frame[0] = shmRingChannelMap(id: Int(bitPattern: frame[0]))
-        return
-    } else if number == sysShmRingClose {
-        result = shmRingChannelClose(id: Int(bitPattern: frame[0]))
-    } else if number == sysVirtToPhys {
-        // Returns a physical address on success or a negative errno encoded
-        // in the UInt (in [-4095, -1]); a real PA is >= RAM base, far outside the
-        // errno range, so the userland bridge distinguishes them by sign.
-        frame[0] = processVirtToPhys(frame[0], Int(bitPattern: frame[1]))
-        return // result is a physical address, not an errno
-    } else if number == sysTtyInject {
-        // capConsole-gated. Feed the byte to the same line-discipline entry
-        // the UART IRQ uses, so injected keystrokes reach console-login / the
-        // foreground reader exactly like typed serial input.
-        if (processCurrentCaps() & capConsole) == 0 {
-            result = Errno.perm.code
-        } else {
-            ttyOnInput(UInt8(truncatingIfNeeded: frame[0]))
-            result = 0
-        }
-    } else if number == sysKernelInstallBegin {
-        result = kernelInstallBegin() // reserve the inactive ESP kernel slot
-    } else if number == sysKernelInstallWrite {
-        result = kernelInstallWrite(bufVA: frame[0], count: frame[1])
-    } else if number == sysKernelInstallCommit {
-        result = kernelInstallCommit(entryVA: frame[0])
-    } else if number == sysKernelInstallAbort {
-        result = kernelInstallAbort()
-    } else if number == sysCellStat {
-        // Aggregate the resource-accounting domain of one CellId.
-        result = processCellStat(cell: UInt32(truncatingIfNeeded: frame[0]),
-                                 buffer: frame[1], capacity: frame[2])
-    } else if number == sysCellCreate {
-        // Allocate a fresh CellId rooted at frame[0] (a namespace
-        // root path, NULL = unconfined) with an optional resident-page cap frame[1]
-        // and handle cap frame[2], return a .cell control handle fd (capConsole).
-        result = vfsCellCreate(root: frame[0], pageCap: frame[1], handleCap: frame[2], outId: frame[3])
-    } else if number == sysCellSpawn {
-        // Launch a child into the cell named by the control handle at frame[0].
-        // Authority is by handle — resolve it first; a caller without the handle
-        // cannot name the cell. Then the same explicit-handle async spawn ABI as
-        // spawn_handles_async, but the child is a member of the cell.
-        let (error, cell) = vfsCellTarget(controlFD: Int(bitPattern: frame[0]))
-        if error < 0 {
-            result = error
-        } else {
-            if let image = execResolve(frame[1]) {
-                let (packed, packedLen, argc) = packUserArgv(frame[2])
-                defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: packed)) }
-                result = processSpawnIntoCellAsync(cell, image,
-                                                   packed: packed, packedLen: packedLen,
-                                                   argc: argc, specsVA: frame[3],
-                                                   specCount: frame[4])
-            } else {
-                result = Errno.noEntry.code
-            }
-        }
-    } else if number == sysCellPids {
-        // Enumerate the cell's live members (by tag) so a supervisor can walk +
-        // tear down the job tree. Authority is by the control handle at frame[0].
-        let cellRaw = vfsCellResolveControl(fd: Int(bitPattern: frame[0]))
-        if cellRaw < 0 {
-            result = cellRaw
-        } else {
-            result = processCellPids(UInt32(cellRaw), buffer: frame[1], capacity: frame[2])
-        }
-    } else if number == sysCellDestroy {
-        // Free a cell's CellId. Refuse (EBUSY) while any member is still live — the
-        // supervisor must reap the job tree first; the per-process CellId tag is the
-        // backstop that keeps a missed member contained + accounted (§5.3).
-        result = vfsCellFree(fd: Int(bitPattern: frame[0]))
-    } else if number == sysMount {
-        // Runtime capability-gated datafs mount (capConsole gate inside).
-        result = vfsMount(selector: frame[0], mountpoint: frame[1], flags: frame[2])
-    } else if number == sysUnmount {
-        result = vfsUnmount(mountpoint: frame[0])
-    } else {
-        result = Errno.noSys.code
+
+    // Memory
+    case .sbrk: result = Int(bitPattern: processSbrk(args.int(0)))
+    case .mmap:
+        result = Int(bitPattern: processMmap(args[0], args[1], args.int32(2), args.int32(3)))
+    case .mmapFile: result = Int(bitPattern: processMmapFile(args.int(0), args[1], args.int32(2)))
+    case .munmap: result = processMunmap(args[0], args[1])
+    case .mprotect: result = processMprotect(args[0], args[1], args.int32(2))
+
+    // Identity
+    case .securityInfo: result = processSecurityInfo(buffer: args[0])
+    case .securityInfoEx: result = processSecurityInfoEx(buffer: args[0])
+    case .login:
+        result = processLogin(principal: args.uint32(0), session: args.uint32(1), caps: UInt64(args[2]))
+
+    // Network
+    case .socket: result = vfsSocket(domain: args.int(0), type: args.int(1), proto: args.int(2))
+    case .bind: result = vfsSocketBind(fd: args.int(0), port: args.int(1))
+    case .listen: result = vfsListen(fd: args.int(0), backlog: args.int(1))
+    case .accept: result = vfsAccept(fd: args.int(0))
+    case .connect: result = vfsConnect(fd: args.int(0), ip: args[1], port: args.int(2))
+    case .sendto: result = vfsSendto(fd: args.int(0), msgVA: args[1])
+    case .recvfrom: result = vfsRecvfrom(fd: args.int(0), msgVA: args[1])
+    case .recv: result = vfsRecvPeek(fd: args.int(0), buffer: args[1], count: args[2])
+    case .resolve: // an IPv4 address, 0 on failure
+        result = vfsResolve(nameVA: args[0], serverIP: args[1], serverPort: args.int(2))
+    case .netInfo: result = netInfoSnapshot(buffer: args[0], capacity: args[1])
+
+    // Message passing and shared memory
+    case .endpointCreate: result = vfsEndpointCreate(endsVA: args[0])
+    case .ipcSend: result = vfsIpcSend(fd: args.int(0), msgVA: args[1])
+    case .ipcRecv: result = vfsIpcRecv(fd: args.int(0), msgVA: args[1])
+    case .ipcCall: result = vfsIpcCall(fd: args.int(0), msgVA: args[1])
+    case .ipcReplyRecv: result = vfsIpcReplyRecv(fd: args.int(0), msgVA: args[1])
+    case .ipcBadge: result = vfsIpcBadge(fd: args.int(0), badge: args.uint32(1))
+    case .nameRegister: result = vfsNameRegister(nameVA: args[0], fd: args.int(1))
+    case .nameLookup: result = vfsNameLookup(nameVA: args[0])
+    case .shmRingCreate: result = syscallShmRingCreate(pages: args[0])
+    case .shmRingMap: result = Int(bitPattern: shmRingChannelMap(id: args.int(0)))
+    case .shmRingClose: result = shmRingChannelClose(id: args.int(0))
+
+    // Cells
+    case .cellCreate:
+        result = vfsCellCreate(root: args[0], pageCap: args[1], handleCap: args[2], outId: args[3])
+    case .cellSpawn:
+        result = syscallCellSpawn(control: args.int(0), path: args[1], argv: args[2],
+                                  specs: args[3], count: args[4])
+    case .cellPids:
+        result = syscallCellPids(control: args.int(0), buffer: args[1], capacity: args[2])
+    case .cellStat:
+        result = processCellStat(cell: args.uint32(0), buffer: args[1], capacity: args[2])
+    case .cellDestroy: result = vfsCellFree(fd: args.int(0))
+
+    // Devices, for drivers in userland
+    case .deviceDiscover: result = vfsDeviceDiscover(index: args.int(0), info: args[1])
+    case .deviceClaim: result = vfsDeviceClaim(name: args[0], info: args[1])
+    case .deviceInfo: result = vfsDeviceInfo(fd: args.int(0), info: args[1])
+    case .deviceMmap: result = Int(bitPattern: processDeviceMmap(args.int(0), args[1]))
+    case .virtToPhys: result = Int(bitPattern: processVirtToPhys(args[0], args.int(1)))
+
+    // Packages
+    case .pkgInstall:
+        result = pkgStoreInstall(fd: args.int(0), nameVA: args[1], versionVA: args[2])
+    case .pkgInfo: result = pkgStoreActiveInfo(args.int(0), args[1], args[2])
+    case .pkgFiles: result = pkgStoreActiveFiles(nameVA: args[0], outVA: args[1], cap: args[2])
+    case .pkgRemove: result = pkgStoreRemove(nameVA: args[0])
+    case .pkgStreamBegin: result = pkgStoreStreamBegin(descVA: args[0])
+    case .pkgStreamWrite: result = pkgStoreStreamWrite(bufVA: args[0], count: args[1])
+    case .pkgStreamCommit: result = pkgStoreStreamCommit()
+    case .pkgStreamAbort: result = pkgStoreStreamAbort()
+
+    // Updates of the base image and of the kernel
+    case .updateConfirm: result = updateStoreConfirm()
+    case .updateActivate: result = updateStoreActivateOther()
+    case .updateStage: result = updateStoreStagePayload()
+    case .updateStageBegin:
+        result = updateStoreStageBegin(version: UInt64(args[0]), totalBytes: UInt64(args[1]))
+    case .updateStageWrite: result = updateStoreStageWrite(bufVA: args[0], count: args[1])
+    case .updateStageCommit: result = updateStoreStageCommit()
+    case .updateStageAbort: result = updateStoreStageAbort()
+    case .kernelStage: result = espStageActiveToInactive()
+    case .kernelActivate: result = espActivateOtherKernel()
+    case .kernelConfirm: result = espConfirmBootedKernel()
+    case .kernelInstallBegin: result = kernelInstallBegin()
+    case .kernelInstallWrite: result = kernelInstallWrite(bufVA: args[0], count: args[1])
+    case .kernelInstallCommit: result = kernelInstallCommit(entryVA: args[0])
+    case .kernelInstallAbort: result = kernelInstallAbort()
+
+    // The machine
+    case .time: result = Int(rtcNow())
+    case .random: result = syscallRandom(buffer: args[0], capacity: args[1])
+    case .sysInfo: result = processSysInfo(buffer: args[0], capacity: args[1])
+    case .logRead:
+        result = syscallLogRead(buffer: args[0], capacity: args[1], maxCount: args[2])
+    case .logStats: result = syscallLogStats(buffer: args[0], capacity: args[1])
+    case .recoveryMode: result = recoveryMode ? 1 : 0
+    case .reboot: result = powerControl(command: args[0])
     }
 
     frame[0] = UInt(bitPattern: result)
-    signalDeliverToCurrentFrame(frame)
+    if !call.returnsValue { signalDeliverToCurrentFrame(frame) }
+}
+
+// MARK: - Starting programs
+
+private typealias PackedStrings = (bytes: UInt, length: UInt, count: Int)
+
+/// Loads the program at `path`, copies its arguments out of user memory and hands
+/// both to `start`.
+private func withProgram(path: UInt, argv: UInt,
+                         _ start: (consuming ProgramImage, PackedStrings) -> Int) -> Int {
+    guard let image = execResolve(path) else { return Errno.noEntry.code }
+    let arguments: PackedStrings = packUserArgv(argv)
+    defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: arguments.bytes)) }
+    return start(image, arguments)
+}
+
+private func syscallExecve(path: UInt, argv: UInt, envp: UInt,
+                           frame: UnsafeMutablePointer<UInt>) -> Int {
+    if processCurrentIsThread() { return Errno.invalid.code } // only the main thread may, see processExec
+    return withProgram(path: path, argv: argv) { image, arguments in
+        let environment: PackedStrings = packUserArgv(envp)
+        defer { swiftos_kernel_free(UnsafeMutableRawPointer(bitPattern: environment.bytes)) }
+        return processExec(image: image, packed: arguments.bytes, packedLen: arguments.length,
+                           argc: arguments.count, envPacked: environment.bytes,
+                           envPackedLen: environment.length, envc: environment.count, frame: frame)
+    }
+}
+
+/// Returns when the child has ended: fork, exec and wait in one.
+private func syscallSpawn(path: UInt, argv: UInt) -> Int {
+    withProgram(path: path, argv: argv) { image, arguments in
+        processSpawnChild(image, packed: arguments.bytes, packedLen: arguments.length,
+                          argc: arguments.count)
+    }
+}
+
+/// Like spawn, but the child gets only the handles that `specs` names.
+private func syscallSpawnHandles(path: UInt, argv: UInt, specs: UInt, count: UInt) -> Int {
+    withProgram(path: path, argv: argv) { image, arguments in
+        processSpawnChildWithHandles(image, packed: arguments.bytes, packedLen: arguments.length,
+                                     argc: arguments.count, specsVA: specs, specCount: count)
+    }
+}
+
+/// Returns the pid at once, so that a supervisor can talk to the child while it runs
+/// and collect it with waitpid.
+private func syscallSpawnHandlesAsync(path: UInt, argv: UInt, specs: UInt, count: UInt) -> Int {
+    withProgram(path: path, argv: argv) { image, arguments in
+        processSpawnChildWithHandlesAsync(image, packed: arguments.bytes, packedLen: arguments.length,
+                                          argc: arguments.count, specsVA: specs, specCount: count)
+    }
+}
+
+/// Like spawn_handles_async, into the cell whose control handle the caller holds.
+private func syscallCellSpawn(control: Int, path: UInt, argv: UInt, specs: UInt, count: UInt) -> Int {
+    let (error, cell) = vfsCellTarget(controlFD: control)
+    if error < 0 { return error }
+    return withProgram(path: path, argv: argv) { image, arguments in
+        processSpawnIntoCellAsync(cell, image, packed: arguments.bytes, packedLen: arguments.length,
+                                  argc: arguments.count, specsVA: specs, specCount: count)
+    }
+}
+
+// MARK: - Calls with a rule of their own
+
+private func syscallCellPids(control: Int, buffer: UInt, capacity: UInt) -> Int {
+    let cell = vfsCellResolveControl(fd: control)
+    if cell < 0 { return cell }
+    return processCellPids(UInt32(cell), buffer: buffer, capacity: capacity)
+}
+
+private func syscallPsInfo(buffer: UInt, capacity: UInt) -> Int {
+    let total = processSnapshot(buffer: buffer, capacity: capacity)
+    klogRing(.info, "proc", "psinfo")
+    return total
+}
+
+private func syscallSigaction(signal: Int, handler: UInt, restorer: UInt) -> Int {
+    // POSIX: SIGKILL and SIGSTOP can be neither caught nor ignored.
+    guard signalIsValid(signal) && signal != SIGKILL && signal != SIGSTOP else {
+        return Errno.invalid.code
+    }
+    let me = processCurrentSlot()
+    processSignalSetHandler(me, signal, handler, restorer)
+    // POSIX: ignoring a signal also drops one that is already waiting.
+    if signalIsIgnored(signal, by: handler) { processSignalClearPendingInGroup(of: me, signal) }
+    return 0
+}
+
+private func syscallShmRingCreate(pages: UInt) -> Int {
+    if (processCurrentCaps() & capNet) == 0 { return Errno.perm.code }
+    return shmRingChannelCreate(pages: pages)
+}
+
+/// The byte takes the way of one from the UART, so it reaches whoever reads the console.
+private func syscallTtyInject(byte: UInt) -> Int {
+    if (processCurrentCaps() & capConsole) == 0 { return Errno.perm.code }
+    ttyOnInput(UInt8(truncatingIfNeeded: byte))
+    return 0
+}
+
+private func syscallGetWinsize() -> Int {
+    let (cols, rows) = fbConsoleDims()
+    return (cols == 0 || rows == 0) ? 0 : Int((rows << 16) | cols)
 }
 
 private func syscallTcGetAttr(fd: Int, termios ptr: UInt) -> Int {
